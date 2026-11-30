@@ -1,0 +1,46 @@
+{
+  "id": "hourly-valuation",
+  "system_prompt": "system.md",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "tags": {
+        "type": "array",
+        "description": "卖家当前的完整标签，每条标签单独填写。",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "tags"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "suggested_hourly_rate_cents": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "建议时薪，单位为人民币分/小时。"
+      },
+      "explanation": {
+        "type": "string",
+        "minLength": 1,
+        "description": "给卖家的估价说明。"
+      }
+    },
+    "required": [
+      "suggested_hourly_rate_cents",
+      "explanation"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	ErrInvalidRequest       = errors.New("invalid agent input")
-	ErrSceneNotFound        = errors.New("agent scene not found")
-	ErrInvalidOutput        = errors.New("invalid agent output")
-	ErrOutputTruncated      = errors.New("agent output truncated")
-	ErrMaxStepsExceeded     = errors.New("agent model call limit exceeded")
-	ErrMaxToolCallsExceeded = errors.New("agent tool call limit exceeded")
+	ErrInvalidRequest         = errors.New("invalid agent input")
+	ErrAuthenticationRequired = errors.New("agent capability requires an authenticated user")
+	ErrSceneNotFound          = errors.New("agent scene not found")
+	ErrInvalidOutput          = errors.New("invalid agent output")
+	ErrOutputTruncated        = errors.New("agent output truncated")
+	ErrMaxStepsExceeded       = errors.New("agent model call limit exceeded")
+	ErrMaxToolCallsExceeded   = errors.New("agent tool call limit exceeded")
 )
 
 type Completer interface {
@@ -32,6 +33,14 @@ type Output struct {
 	Text string          `json:"text,omitempty"`
 	JSON json.RawMessage `json:"json,omitempty"`
 }
+
+type ContractError struct {
+	kind   error
+	detail error
+}
+
+func (e *ContractError) Error() string { return e.detail.Error() }
+func (e *ContractError) Unwrap() error { return e.kind }
 
 type TraceEvent struct {
 	Kind       string `json:"kind"`
@@ -92,10 +101,14 @@ func (t *turn) start(ctx context.Context, s *scene, reg *Registry, actor Actor, 
 				values[name] = value
 				t.trace = append(t.trace, event)
 			}
+			var message any = input
+			if s.config.Input.Type == "object" {
+				message = json.RawMessage(input)
+			}
 			raw, err := json.Marshal(struct {
 				Context map[string]json.RawMessage `json:"preloaded_context"`
-				Message string                     `json:"user_message"`
-			}{values, input})
+				Message any                        `json:"user_message"`
+			}{values, message})
 			if err != nil {
 				return err
 			}
@@ -110,7 +123,7 @@ func (t *turn) start(ctx context.Context, s *scene, reg *Registry, actor Actor, 
 	return nil
 }
 
-func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, call llm.ToolCall) (err error) {
+func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, actor Actor, call llm.ToolCall) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -148,7 +161,7 @@ func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, ca
 		if !ok {
 			return ErrForbiddenToolCall
 		}
-		content, err = tool.run(ctx, call.Function.Arguments)
+		content, err = tool.Run(ctx, actor, call.Function.Arguments)
 		if err != nil {
 			return err
 		}
@@ -158,21 +171,24 @@ func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, ca
 	return nil
 }
 
-func finalOutput(format string, content *string) (Output, error) {
+func finalOutput(schema Schema, content *string) (Output, error) {
 	if content == nil {
 		return Output{}, ErrInvalidOutput
 	}
-	if format == "text" {
+	if schema.Type == "string" {
 		if !utf8.ValidString(*content) || strings.TrimSpace(*content) == "" {
 			return Output{}, ErrInvalidOutput
 		}
-		return Output{Type: format, Text: *content}, nil
+		if err := withinLength("output", utf8.RuneCountInString(*content), schema.MinLength, schema.MaxLength); err != nil {
+			return Output{}, &ContractError{ErrInvalidOutput, err}
+		}
+		return Output{Type: "text", Text: *content}, nil
 	}
-	raw := []byte(*content)
-	if !llm.ValidJSONObject(raw) {
-		return Output{}, ErrInvalidOutput
+	raw, err := schema.normalize(json.RawMessage(*content), "output")
+	if err != nil {
+		return Output{}, &ContractError{ErrInvalidOutput, err}
 	}
-	return Output{Type: format, JSON: bytes.TrimSpace(raw)}, nil
+	return Output{Type: "json_object", JSON: raw}, nil
 }
 
 func (r *Runtime) Run(ctx context.Context, sceneID string, actor Actor, history []json.RawMessage, input string) (RunResult, error) {
@@ -183,15 +199,27 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, err
 	}
-	if actor.UserID <= 0 {
-		return RunResult{}, ErrInvalidRequest
-	}
 	s, ok := r.catalog.scenes[sceneID]
 	if !ok {
 		return RunResult{}, ErrSceneNotFound
 	}
+	if s.userRequiredBy != "" && actor.UserID <= 0 {
+		return RunResult{}, fmt.Errorf("%w: %s", ErrAuthenticationRequired, s.userRequiredBy)
+	}
 	if !utf8.ValidString(input) || strings.TrimSpace(input) == "" {
 		return RunResult{}, ErrInvalidRequest
+	}
+	if s.config.Input.Type == "object" {
+		raw, err := s.config.Input.normalize(json.RawMessage(input), "input")
+		if err != nil {
+			return RunResult{}, &ContractError{ErrInvalidRequest, err}
+		}
+		input = string(raw)
+	} else if err := withinLength("input", utf8.RuneCountInString(input), s.config.Input.MinLength, s.config.Input.MaxLength); err != nil {
+		return RunResult{}, &ContractError{ErrInvalidRequest, err}
+	}
+	if s.config.SingleTurn {
+		history = nil
 	}
 	baseLen := len(history)
 	t := turn{messages: slices.Clone(history), trace: []TraceEvent{}, loadedBefore: make(map[string]bool), loadedInTurn: make(map[string]bool), observe: observe}
@@ -199,7 +227,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 		return RunResult{}, err
 	}
 	req := llm.Request{Model: s.config.Model, ExtraBody: s.config.ModelParams, Tools: s.tools}
-	if s.config.Output.Type == "json_object" {
+	if s.config.Output.Type == "object" {
 		req.ResponseFormat = &llm.ResponseFormat{Type: "json_object"}
 	}
 	toolCalls := 0
@@ -235,7 +263,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 		}
 		switch choice.FinishReason {
 		case llm.FinishStop:
-			out, err := finalOutput(s.config.Output.Type, assistant.Content)
+			out, err := finalOutput(s.config.Output, assistant.Content)
 			if err != nil {
 				return RunResult{}, err
 			}
@@ -251,7 +279,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 			toolCalls += len(assistant.ToolCalls)
 			t.messages = append(t.messages, choice.Message)
 			for _, call := range assistant.ToolCalls {
-				if err := t.execute(ctx, s, r.catalog.skillTool, call); err != nil {
+				if err := t.execute(ctx, s, r.catalog.skillTool, actor, call); err != nil {
 					return RunResult{}, err
 				}
 			}

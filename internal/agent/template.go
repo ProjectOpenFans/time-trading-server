@@ -162,7 +162,7 @@ func assemblePrompt(sections []promptSection, scenePrompt string, config sceneCo
 		case "scene":
 			block = strings.Replace(block, "{{runtime:scene_prompt}}", scenePrompt, 1)
 		case "json_output":
-			if config.Output.Type != "json_object" {
+			if config.Output.Type != "object" {
 				continue
 			}
 		}

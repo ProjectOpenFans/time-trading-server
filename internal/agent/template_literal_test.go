@@ -10,7 +10,7 @@ func TestCatalogPreservesNestedJSONExamples(t *testing.T) {
 	files := catalogFiles(t)
 	files["infra.md"].Data = []byte(strings.Replace(testInfra, "JSON", "JSON "+example, 1))
 	files[promptFile].Data = []byte(example + " {{ctx:get_self_profile}} " + example)
-	changeConfig(t, files, sceneFile, map[string]any{"output": map[string]string{"type": "json_object"}})
+	changeConfig(t, files, sceneFile, map[string]any{"output": map[string]string{"type": "object"}})
 	catalog, err := LoadCatalogFromFS(files, NewRegistry(nil, nil))
 	if err != nil {
 		t.Fatal(err)

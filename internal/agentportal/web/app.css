@@ -109,6 +109,10 @@
 .step-data strong { font-size: .85rem; }
 .step-data pre { max-height: 19rem; }
 #composer { display: grid; gap: .5rem; }
+.contract-field { min-width: 0; padding: .5rem .65rem .65rem; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.contract-field legend { padding: 0 .25rem; font-weight: 500; font-size: .85rem; overflow-wrap: anywhere; }
+.contract-list-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .4rem; }
+#structured-input { max-height: 38vh; overflow: auto; }
 #composer textarea { min-height: 3.25rem; max-height: 25vh; }
 
 @media (max-width: 68rem) {

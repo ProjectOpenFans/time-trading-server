@@ -45,21 +45,29 @@ func conflict(msg string) *problem { return &problem{409, "resource_conflict", m
 func classify(err error) *problem {
 	var p *problem
 	var timeout net.Error
+	var violation *agent.ContractError
 	switch {
 	case errors.As(err, &p):
 		return p
+	case errors.As(err, &violation):
+		if errors.Is(violation, agent.ErrInvalidRequest) {
+			return invalid(violation.Error())
+		}
+		return &problem{502, "agent_invalid_output", violation.Error()}
 	case errors.Is(err, context.Canceled):
 		return &problem{408, "llm_request_canceled", "本轮请求已取消"}
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
 		return &problem{504, "llm_timeout", "模型请求超时"}
 	case errors.Is(err, llm.ErrNotConfigured):
 		return &problem{503, "llm_not_configured", "请检查 LLM_API_KEY 和本地模型配置后重启 Portal"}
+	case errors.Is(err, agent.ErrAuthenticationRequired):
+		return &problem{401, "unauthorized", "当前 Agent 使用了需要登录的能力"}
 	case errors.Is(err, agent.ErrInvalidRequest), errors.Is(err, llm.ErrInvalidRequest):
 		return invalid("请检查消息和模型参数")
 	case errors.Is(err, agent.ErrInvalidToolArgs):
 		return &problem{422, "invalid_tool_arguments", "工具入参无效 · " + err.Error()}
 	case errors.Is(err, agent.ErrForbiddenToolCall), errors.Is(err, agent.ErrForbiddenSkill):
-		return &problem{422, "tool_unavailable", "当前场景未启用请求的工具或 Skill"}
+		return &problem{422, "tool_unavailable", "当前 Agent 未启用请求的工具或 Skill"}
 	case errors.Is(err, agent.ErrOutputTruncated), errors.Is(err, llm.ErrTruncated):
 		return &problem{502, "agent_output_truncated", "模型回复被截断"}
 	case errors.Is(err, agent.ErrInvalidOutput), errors.Is(err, llm.ErrInvalidResponse):
@@ -220,7 +228,7 @@ func (p *Portal) router() *gin.Engine {
 	})
 	r.POST("/api/scenes", change(p, func(s *inventory, _ string, in createSceneInput) error {
 		if !resourceID(in.ID) {
-			return invalid("场景 ID 无效")
+			return invalid("Agent ID 无效")
 		}
 		return p.ws.saveScene(s, in.ID, "create", "", in.Config, in.Prompt)
 	}))
@@ -312,12 +320,12 @@ func (p *Portal) createChat(c *gin.Context) {
 	p.mu.Lock()
 	p.chats[id] = chat
 	p.mu.Unlock()
-	c.JSON(201, gin.H{"id": id, "system": prompt})
+	c.JSON(201, gin.H{"id": id, "system": prompt, "input": chat.input, "single_turn": chat.catalog.IsSingleTurn(chat.id)})
 }
 
 func (p *Portal) send(c *gin.Context) {
 	var input struct {
-		Message string `json:"message"`
+		Message json.RawMessage `json:"message"`
 	}
 	if err := readBody(c, &input); err != nil {
 		fail(c, err)
@@ -330,7 +338,14 @@ func (p *Portal) send(c *gin.Context) {
 		fail(c, missing("会话不存在，请重新开始试聊"))
 		return
 	}
-	reply, err := chat.run(c.Request.Context(), p.client, input.Message)
+	message := string(input.Message)
+	if chat.input.Type == "string" {
+		if err := json.Unmarshal(input.Message, &message); err != nil || string(input.Message) == "null" {
+			fail(c, invalid("message 需要文本"))
+			return
+		}
+	}
+	reply, err := chat.run(c.Request.Context(), p.client, message)
 	if err != nil {
 		e := classify(err)
 		c.JSON(e.Status, struct {

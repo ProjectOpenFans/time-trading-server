@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -74,24 +76,31 @@ func (cfg runtimeConfig) validate(reg *Registry) error {
 	return nil
 }
 
+type Definition struct {
+	ID     string `json:"id"`
+	Input  Schema `json:"input"`
+	Output Schema `json:"output"`
+}
+
 type sceneConfig struct {
-	ID           string                     `json:"id"`
+	Definition
 	SystemPrompt string                     `json:"system_prompt"`
+	SingleTurn   bool                       `json:"single_turn,omitempty"`
 	Skills       []string                   `json:"skills"`
 	Tools        []string                   `json:"tools"`
-	Output       llm.ResponseFormat         `json:"output"`
 	Model        string                     `json:"model"`
 	ModelParams  map[string]json.RawMessage `json:"model_params"`
 	Limits       limits                     `json:"limits"`
 }
 
 type scene struct {
-	config    sceneConfig
-	system    json.RawMessage
-	preloads  []string
-	tools     []llm.Tool
-	functions map[string]registeredTool
-	skills    map[string]skill
+	config         sceneConfig
+	system         json.RawMessage
+	preloads       []string
+	userRequiredBy string
+	tools          []llm.Tool
+	functions      map[string]Tool
+	skills         map[string]skill
 }
 
 type Catalog struct {
@@ -101,6 +110,32 @@ type Catalog struct {
 }
 
 func LoadCatalog(reg *Registry) (*Catalog, error) { return LoadCatalogFromFS(assets, reg) }
+
+func (c *Catalog) IDs() []string { return slices.Sorted(maps.Keys(c.scenes)) }
+
+func (c *Catalog) Definition(id string) (Definition, error) {
+	s, ok := c.scenes[id]
+	if !ok {
+		return Definition{}, ErrSceneNotFound
+	}
+	data, err := json.Marshal(s.config.Definition)
+	if err != nil {
+		return Definition{}, err
+	}
+	var def Definition
+	err = json.Unmarshal(data, &def)
+	return def, err
+}
+
+func (c *Catalog) AllowsAnonymous(id string) bool {
+	s, ok := c.scenes[id]
+	return ok && s.userRequiredBy == ""
+}
+
+func (c *Catalog) IsSingleTurn(id string) bool {
+	s, ok := c.scenes[id]
+	return ok && s.config.SingleTurn
+}
 
 func (c *Catalog) SystemPrompt(id string) (string, error) {
 	s, ok := c.scenes[id]
@@ -192,6 +227,7 @@ func LoadCatalogFromFS(fsys fs.FS, reg *Registry) (*Catalog, error) {
 		return nil, err
 	}
 	catalog := &Catalog{scenes: make(map[string]*scene), reg: reg, skillTool: cfg.SkillTool}
+	names := make(map[string]string)
 	for _, dir := range dirs {
 		if !dir.IsDir() {
 			continue
@@ -201,6 +237,14 @@ func LoadCatalogFromFS(fsys fs.FS, reg *Registry) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("scenes/%s: %w", id, err)
 		}
+		name, err := GoName(id)
+		if err != nil {
+			return nil, fmt.Errorf("scenes/%s: %w", id, err)
+		}
+		if other, exists := names[name]; exists {
+			return nil, fmt.Errorf("Agent %s 和 %s 会生成相同的 Go 方法 %s", other, id, name)
+		}
+		names[name] = id
 		catalog.scenes[id] = s
 	}
 	return catalog, nil
@@ -209,14 +253,25 @@ func LoadCatalogFromFS(fsys fs.FS, reg *Registry) (*Catalog, error) {
 func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infra []promptSection, skills map[string]skill) (*scene, error) {
 	dir := path.Join("scenes", id)
 	cfg := sceneConfig{Limits: runtime.Defaults.Limits}
-	if err := loadJSON(fsys, path.Join(dir, "scene.json"), &cfg); err != nil {
+	if err := loadJSON(fsys, path.Join(dir, "agent.json"), &cfg); err != nil {
 		return nil, err
 	}
 	if cfg.ID != id || !sceneIDPattern.MatchString(id) {
 		return nil, fmt.Errorf("invalid or mismatched scene ID %q", cfg.ID)
 	}
-	if !cfg.Output.Valid() {
-		return nil, fmt.Errorf("invalid output type %q", cfg.Output.Type)
+	for _, entry := range []struct {
+		name   string
+		schema Schema
+	}{{"input", cfg.Input}, {"output", cfg.Output}} {
+		if entry.schema.Type != "string" && entry.schema.Type != "object" {
+			return nil, fmt.Errorf("agent.json: %s 需要 string 或 object 类型", entry.name)
+		}
+		if err := entry.schema.check(entry.name); err != nil {
+			return nil, fmt.Errorf("agent.json: %w", err)
+		}
+	}
+	if strings.EqualFold(cfg.SystemPrompt, "agent.json") {
+		return nil, fmt.Errorf("agent.json: 提示词文件与定义文件重名")
 	}
 	if err := llm.ValidateModel(cfg.Model); err != nil {
 		return nil, err
@@ -224,7 +279,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 	if err := llm.ValidateExtraBody(cfg.ModelParams); err != nil {
 		return nil, err
 	}
-	s := &scene{config: cfg, functions: make(map[string]registeredTool), skills: make(map[string]skill)}
+	s := &scene{config: cfg, functions: make(map[string]Tool), skills: make(map[string]skill)}
 	for _, name := range cfg.Tools {
 		tool, ok := reg.tools[name]
 		_, duplicate := s.functions[name]
@@ -232,7 +287,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 			return nil, fmt.Errorf("unknown, duplicate or reserved tool %q", name)
 		}
 		s.functions[name] = tool
-		s.tools = append(s.tools, llm.Tool{Type: "function", Function: llm.Function{Name: name, Description: runtime.Tools[name].Description, Parameters: tool.parameters}})
+		s.tools = append(s.tools, llm.Tool{Type: "function", Function: llm.Function{Name: name, Description: runtime.Tools[name].Description, Parameters: tool.Parameters}})
 	}
 	for _, id := range cfg.Skills {
 		skill, ok := skills[id]
@@ -260,7 +315,25 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 	if err != nil {
 		return nil, err
 	}
+	for _, part := range []struct {
+		title  string
+		schema Schema
+	}{{"输入", cfg.Input}, {"输出", cfg.Output}} {
+		if part.schema.Type == "object" || part.schema.Description != "" || part.schema.MinLength != nil || part.schema.MaxLength != nil {
+			data, err := json.Marshal(part.schema)
+			if err != nil {
+				return nil, err
+			}
+			system += "\n\n" + part.title + " JSON Schema\n" + string(data)
+		}
+	}
 	s.preloads = preloads
+	for _, name := range slices.Concat(preloads, cfg.Tools) {
+		if reg.privateProviders[name] || reg.tools[name].RequiresUser {
+			s.userRequiredBy = name
+			break
+		}
+	}
 	s.system = llm.NewSystemMessage(system)
 	return s, nil
 }

@@ -314,7 +314,7 @@ func (b *sampleBank) lookup(raw string) (sample, error) {
 	return example, nil
 }
 
-func (b *sampleBank) run(_ context.Context, raw string) (json.RawMessage, error) {
+func (b *sampleBank) run(_ context.Context, _ agent.Actor, raw string) (json.RawMessage, error) {
 	example, err := b.lookup(raw)
 	return example.Result, err
 }

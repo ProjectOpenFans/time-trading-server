@@ -21,8 +21,8 @@ func TestPromptSectionOrderAndActivation(t *testing.T) {
 		format, start       string
 		hasTools, hasSkills bool
 	}{
-		{nil, nil, "text", "SCENE", false, false}, {[]string{"clock"}, nil, "text", "SCENE", true, false},
-		{nil, []string{"b", "a"}, "text", "SCENE", true, true}, {nil, nil, "json_object", "JSON\n\nSCENE", false, false},
+		{nil, nil, "string", "SCENE", false, false}, {[]string{"clock"}, nil, "string", "SCENE", true, false},
+		{nil, []string{"b", "a"}, "string", "SCENE", true, true}, {nil, nil, "object", "JSON\n\nSCENE", false, false},
 	} {
 		var cfg sceneConfig
 		cfg.Tools, cfg.Skills, cfg.Output.Type = tc.tools, tc.skills, tc.format

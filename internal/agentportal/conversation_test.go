@@ -112,7 +112,7 @@ func TestProposalsSamplesAndSnapshotIsolation(t *testing.T) {
 	if !ok || !proposed.Proposed || len(proposed.Fields) != 2 || len(proposed.Samples) != 2 || proposed.Revision == "" {
 		t.Fatal(proposed)
 	}
-	api(t, p, "PUT", "/api/scenes/support/settings", settingsInput{doc.Revision, json.RawMessage(`{"id":"support","system_prompt":"system.md","output":{"type":"text"},"tools":["lookup"]}`)}, 400)
+	api(t, p, "PUT", "/api/scenes/support/settings", settingsInput{doc.Revision, json.RawMessage(`{"id":"support","system_prompt":"system.md","input":{"type":"string"},"output":{"type":"string"},"tools":["lookup"]}`)}, 400)
 	doc.Prompt = "草稿提示 {{ctx:get_self_profile}}"
 	setup := chatSetup{SceneID: "support", Scene: &doc, Skills: []skillDoc{{ID: "rules", Body: "草稿规则", Description: "草稿说明"}}, Proposals: []string{"lookup"}}
 	api(t, p, "POST", "/api/conversations", setup, 400)
@@ -185,7 +185,7 @@ func TestUnsavedToolDraftsAreSessionLocal(t *testing.T) {
 	}
 	setup := chatSetup{
 		SceneID: "scratch", Scene: &sceneDoc{ID: "scratch", Prompt: "试聊",
-			Config: json.RawMessage(`{"id":"scratch","system_prompt":"system.md","tools":["get_current_time"],"output":{"type":"text"}}`)},
+			Config: json.RawMessage(`{"id":"scratch","system_prompt":"system.md","tools":["get_current_time"],"input":{"type":"string"},"output":{"type":"string"}}`)},
 		Proposals: []string{"lookup"}, ProposalDrafts: []proposalInput{proposal},
 		FixtureDrafts: map[string][]sample{"get_current_time": {{"时间草稿", json.RawMessage("{}"), json.RawMessage(`{"current_time":"draft time"}`)}}},
 		Selections:    map[string][]string{"get_current_time": {"时间草稿"}},
@@ -309,7 +309,7 @@ func TestPortalUpstreamProtocolAndMissingKey(t *testing.T) {
 	p := openPortal(t, dir, client)
 	newScene(t, p, "one", "prompt", nil, nil)
 	scene := list(t, p).Scenes[0]
-	config, err := setJSONField(scene.Config, "output", map[string]string{"type": "json_object"})
+	config, err := setJSONField(scene.Config, "output", map[string]string{"type": "object"})
 	if err != nil {
 		t.Fatal(err)
 	}

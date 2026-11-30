@@ -1,5 +1,6 @@
 import {api, canonicalJSON, checkbox, element as el, field, parseJSON, printJSON, section, select} from "./ui.js";
 import {sceneValue, skillValue, toolValue} from "./editors.js";
+import {inputForm} from "./contracts.js";
 
 const byID = id => document.getElementById(id);
 const eventNames = {
@@ -68,6 +69,7 @@ function stepView(steps, duration) {
 export function createTrial(source) {
   const options = byID("trial-options");
   const question = byID("question");
+  const structured = byID("structured-input");
   const start = byID("start-chat");
   const send = byID("send-chat");
   const stop = byID("stop-chat");
@@ -94,10 +96,25 @@ export function createTrial(source) {
     const hasScene = source.sceneOptions().some(([key]) => key === target);
     start.disabled = starting || !!pending || !hasScene;
     start.textContent = starting ? "正在创建…" : active ? "用草稿新开对话" : "用草稿试聊";
-    question.disabled = !active || starting || !!pending;
+    const disabled = !active || starting || !!pending;
+    question.hidden = !!active?.form;
+    question.disabled = disabled || question.hidden;
+    structured.hidden = !active?.form;
+    if (active?.form) {
+      if (structured.firstChild !== active.form.element) structured.replaceChildren(active.form.element);
+      active.form.element.disabled = disabled;
+    } else {
+      structured.replaceChildren();
+    }
     question.placeholder = active ? "给 Agent 发消息…" : "先用草稿开启试聊";
-    send.disabled = question.disabled;
+    send.textContent = active?.singleTurn ? "独立运行" : "发送";
+    send.disabled = disabled;
     stop.hidden = !pending;
+  }
+
+  function focusInput() {
+    if (active?.form) structured.querySelector("input:enabled, select:enabled, textarea:enabled, button:enabled")?.focus();
+    else question.focus();
   }
 
   function updateOptions() {
@@ -107,10 +124,10 @@ export function createTrial(source) {
     byID("trial-target").textContent = d ? d.id || "未命名草稿" : "";
     options.replaceChildren();
     if (!d) {
-      options.append(el("p", {class: "hint"}, "新建场景后即可试聊。"));
+      options.append(el("p", {class: "hint"}, "新建 Agent 后即可试聊。"));
       updateControls(); return;
     }
-    options.append(field("试聊场景", select(scenes, target, value => { target = value; updateOptions(); })));
+    options.append(field("试聊 Agent", select(scenes, target, value => { target = value; updateOptions(); })));
     const proposed = source.tools().filter(tool => tool.proposed);
     const state = targetState();
     if (proposed.length) {
@@ -151,7 +168,7 @@ export function createTrial(source) {
 
   function payload() {
     const draft = source.scene(target);
-    if (!draft?.id.trim()) throw new Error("请先为试聊场景填写 ID。");
+    if (!draft?.id.trim()) throw new Error("请先为试聊 Agent 填写 ID。");
     const state = targetState();
     const tools = enabledTools(draft);
     const result = {scene_id: draft.id, proposals: tools.filter(t => t.proposed).map(t => t.name)};
@@ -235,7 +252,8 @@ export function createTrial(source) {
       const body = payload();
       const result = await api("/api/conversations", "POST", body);
       if (active) active.question = question.value;
-      active = {id: result.id, system: result.system, scene: body.scene_id, question: "", turns: []};
+      active = {id: result.id, system: result.system, singleTurn: result.single_turn, scene: body.scene_id, question: "", turns: [],
+        form: result.input.type === "object" ? inputForm(result.input) : null};
       sessions.push(active);
       question.value = "";
       byID("trial-setup").open = false;
@@ -245,37 +263,45 @@ export function createTrial(source) {
     } finally {
       starting = false;
       showSession(true);
-      if (active) question.focus();
+      if (active) focusInput();
     }
   });
 
   byID("composer").addEventListener("submit", async event => {
     event.preventDefault();
-    if (!active || pending || starting || !question.value.trim()) return;
+    if (!active || pending || starting) return;
     const session = active;
-    const turn = {message: question.value, waiting: true};
+    let message;
+    try {
+      message = session.form ? session.form.read() : question.value;
+      if (typeof message === "string" && !message.trim()) return;
+    } catch (error) {
+      source.notify(error.message, true); return;
+    }
+    source.notify("");
+    const turn = {message: session.form ? printJSON(message) : message, waiting: true};
     session.turns.push(turn);
     question.value = "";
     pending = new AbortController();
     showSession(true);
     try {
       const data = await api("/api/conversations/" + encodeURIComponent(session.id) + "/turns",
-        "POST", {message: turn.message}, pending.signal);
+        "POST", {message}, pending.signal);
       Object.assign(turn, data);
     } catch (error) {
       turn.steps = error.details?.steps;
       turn.duration_ms = error.details?.duration_ms;
       turn.error = error.name === "AbortError" ? "本轮已取消。" : error.message;
-      if (session === active && !question.value) question.value = turn.message;
+      if (session === active && !session.form && !question.value) question.value = turn.message;
     } finally {
       turn.waiting = false;
       pending = null;
       showSession(true);
-      question.focus();
+      focusInput();
     }
   });
   stop.addEventListener("click", () => pending?.abort());
-  question.addEventListener("keydown", event => {
+  byID("composer").addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.isComposing && (event.ctrlKey || event.metaKey)) {
       event.preventDefault(); byID("composer").requestSubmit();
     }

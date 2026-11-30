@@ -41,8 +41,8 @@
       </details>
       <div id="chat-history" aria-label="会话记录"></div>
       <form id="composer">
-        <label for="question" class="sr-only">给 Agent 的消息</label>
-        <textarea id="question" rows="3" placeholder="先用草稿开启试聊" disabled required></textarea>
+        <textarea id="question" aria-label="给 Agent 的消息" rows="3" placeholder="先用草稿开启试聊" disabled required></textarea>
+        <div id="structured-input" hidden></div>
         <div class="composer-actions">
           <button id="stop-chat" class="quiet" type="button" hidden>取消本轮</button>
           <button id="send-chat" class="primary" type="submit" disabled>发送</button>

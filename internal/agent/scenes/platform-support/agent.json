@@ -1,0 +1,16 @@
+{
+  "id": "platform-support",
+  "system_prompt": "system.md",
+  "skills": [
+    "platform-policy-guide"
+  ],
+  "tools": [
+    "get_current_time"
+  ],
+  "input": {
+    "type": "string"
+  },
+  "output": {
+    "type": "string"
+  }
+}

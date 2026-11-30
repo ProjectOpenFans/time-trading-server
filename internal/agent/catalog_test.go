@@ -10,7 +10,7 @@ import (
 const (
 	supportID  = "platform-support"
 	policyID   = "platform-policy-guide"
-	sceneFile  = "scenes/platform-support/scene.json"
+	sceneFile  = "scenes/platform-support/agent.json"
 	promptFile = "scenes/platform-support/system.md"
 	skillFile  = "skills/platform-policy-guide/SKILL.md"
 )
@@ -23,7 +23,7 @@ func catalogFiles(t *testing.T) fstest.MapFS {
 			"skill_tool":{"description":"read","id_description":"id","already_loaded_message":"loaded","superseded_note":"latest"},
 			"defaults":{"limits":{"max_llm_calls":10,"max_tool_calls":10}}}`)},
 		"infra.md": {Data: []byte(testInfra)},
-		sceneFile:  {Data: []byte(`{"id":"platform-support","system_prompt":"system.md","skills":["platform-policy-guide"],"tools":["get_current_time"],"output":{"type":"text"}}`)},
+		sceneFile:  {Data: []byte(`{"id":"platform-support","system_prompt":"system.md","skills":["platform-policy-guide"],"tools":["get_current_time"],"input":{"type":"string"},"output":{"type":"string"}}`)},
 		promptFile: {Data: []byte("Test scene {{ctx:get_self_profile}}")},
 		skillFile:  {Data: []byte("---\nname: platform-policy-guide\ndescription: test policy\n---\n\nFirst rule.\n\nSecond rule.\n")},
 	}
@@ -51,7 +51,7 @@ func TestSceneCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := catalog.scenes[supportID]
-	if s == nil || s.config.Output.Type != "text" || s.config.Limits != (limits{10, 10}) || len(s.tools) != 2 || !slices.Equal(s.preloads, []string{"get_self_profile"}) {
+	if s == nil || s.config.Output.Type != "string" || s.config.Limits != (limits{10, 10}) || len(s.tools) != 2 || !slices.Equal(s.preloads, []string{"get_self_profile"}) {
 		t.Fatalf("scene = %+v", s)
 	}
 	if s.tools[0].Function.Name != "get_current_time" || s.tools[1].Function.Name != readSkill {
@@ -149,8 +149,8 @@ func TestCatalogRejectsInvalidConfig(t *testing.T) {
 		t.Error("used a directory as a system prompt")
 	}
 	files = catalogFiles(t)
-	files["scenes/Bad_ID/scene.json"] = files[sceneFile]
-	changeConfig(t, files, "scenes/Bad_ID/scene.json", map[string]any{"id": "Bad_ID"})
+	files["scenes/Bad_ID/agent.json"] = files[sceneFile]
+	changeConfig(t, files, "scenes/Bad_ID/agent.json", map[string]any{"id": "Bad_ID"})
 	files["scenes/Bad_ID/system.md"] = files[promptFile]
 	if _, err := LoadCatalogFromFS(files, reg); err == nil {
 		t.Error("accepted invalid scene slug")

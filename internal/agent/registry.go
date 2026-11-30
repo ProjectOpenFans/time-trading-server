@@ -11,20 +11,24 @@ import (
 	"time-trading-server/internal/profile"
 )
 
+const selfProfile = "get_self_profile"
+
 type Actor struct {
 	UserID int64
 }
 
 type contextProvider func(context.Context, Actor) (json.RawMessage, string, error)
 
-type registeredTool struct {
-	parameters json.RawMessage
-	run        func(context.Context, string) (json.RawMessage, error)
+type Tool struct {
+	Parameters   json.RawMessage
+	RequiresUser bool
+	Run          func(context.Context, Actor, string) (json.RawMessage, error)
 }
 
 type Registry struct {
-	providers map[string]contextProvider
-	tools     map[string]registeredTool
+	providers        map[string]contextProvider
+	tools            map[string]Tool
+	privateProviders map[string]bool
 }
 
 type ProfileReader interface {
@@ -33,24 +37,26 @@ type ProfileReader interface {
 
 func NewRegistry(profiles ProfileReader, now func() time.Time) *Registry {
 	return &Registry{
-		providers: map[string]contextProvider{"get_self_profile": selfProfileProvider(profiles)},
-		tools:     map[string]registeredTool{"get_current_time": currentTimeTool(now)},
+		providers:        map[string]contextProvider{selfProfile: selfProfileProvider(profiles)},
+		tools:            map[string]Tool{"get_current_time": currentTimeTool(now)},
+		privateProviders: map[string]bool{selfProfile: true},
 	}
 }
 
 func (r *Registry) ToolParameters() map[string]json.RawMessage {
 	result := make(map[string]json.RawMessage, len(r.tools))
 	for name, tool := range r.tools {
-		result[name] = append(json.RawMessage(nil), tool.parameters...)
+		result[name] = append(json.RawMessage(nil), tool.Parameters...)
 	}
 	return result
 }
 
-func (r *Registry) BindTool(name string, parameters json.RawMessage, run func(context.Context, string) (json.RawMessage, error)) error {
-	if name == "" || name == readSkill || r.providers[name] != nil || !llm.ValidJSONObject(parameters) || run == nil {
+func (r *Registry) BindTool(name string, tool Tool) error {
+	if name == "" || name == readSkill || r.providers[name] != nil || !llm.ValidJSONObject(tool.Parameters) || tool.Run == nil {
 		return fmt.Errorf("invalid tool definition %q", name)
 	}
-	r.tools[name] = registeredTool{parameters: parameters, run: run}
+	tool.RequiresUser = tool.RequiresUser || r.tools[name].RequiresUser
+	r.tools[name] = tool
 	return nil
 }
 

@@ -64,8 +64,8 @@ type sceneHeader struct {
 
 func header(id string, config json.RawMessage) (sceneHeader, error) {
 	var h sceneHeader
-	if err := json.Unmarshal(config, &h); err != nil || h.ID != id || !localPath(h.PromptFile) || strings.EqualFold(h.PromptFile, "scene.json") {
-		return h, invalid("场景 ID 或提示词文件路径无效")
+	if err := json.Unmarshal(config, &h); err != nil || h.ID != id || !localPath(h.PromptFile) || strings.EqualFold(h.PromptFile, "agent.json") {
+		return h, invalid("Agent ID 或提示词文件路径无效")
 	}
 	return h, nil
 }
@@ -228,7 +228,7 @@ func (w *workspace) snapshot() (*inventory, error) {
 				s.Skills = append(s.Skills, skillDoc{ID: id, Description: desc, Body: body, Revision: version(data), UsedBy: references[id]})
 				continue
 			}
-			filename := path.Join(dir, "scene.json")
+			filename := path.Join(dir, "agent.json")
 			config, err := w.readFile(filename)
 			if err != nil {
 				return nil, err
@@ -289,7 +289,7 @@ func (s *inventory) setScene(doc sceneDoc) (sceneHeader, error) {
 		return h, err
 	}
 	dir := path.Join("scenes", doc.ID)
-	s.put(path.Join(dir, "scene.json"), doc.Config)
+	s.put(path.Join(dir, "agent.json"), doc.Config)
 	s.put(path.Join(dir, h.PromptFile), []byte(doc.Prompt))
 	return h, nil
 }
@@ -385,7 +385,7 @@ func (w *workspace) saveScene(s *inventory, id, part, rev string, config json.Ra
 	doc, exists := s.scene(id)
 	if part == "create" {
 		if exists {
-			return conflict("场景 ID 已存在")
+			return conflict("Agent ID 已存在")
 		}
 		if prompt == nil {
 			return invalid("需要提示词")
@@ -393,7 +393,7 @@ func (w *workspace) saveScene(s *inventory, id, part, rev string, config json.Ra
 		doc = sceneDoc{ID: id, Config: config, Prompt: *prompt}
 	} else {
 		if !exists {
-			return absentResource("场景", rev)
+			return absentResource("Agent", rev)
 		}
 		if err := compareRevision(rev, doc.Revision); err != nil {
 			return err
@@ -408,7 +408,7 @@ func (w *workspace) saveScene(s *inventory, id, part, rev string, config json.Ra
 			old, _ := header(id, doc.Config)
 			next, err := header(id, config)
 			if err != nil || old.PromptFile != next.PromptFile {
-				return invalid("场景 ID 和提示词路径必须与原文件一致")
+				return invalid("Agent ID 和提示词路径必须与原文件一致")
 			}
 			doc.Config = config
 		}
@@ -422,7 +422,7 @@ func (w *workspace) saveScene(s *inventory, id, part, rev string, config json.Ra
 	}
 	dir := path.Join("scenes", id)
 	if part != "create" {
-		if err := w.checkRevision(rev, path.Join(dir, "scene.json"), path.Join(dir, h.PromptFile)); err != nil {
+		if err := w.checkRevision(rev, path.Join(dir, "agent.json"), path.Join(dir, h.PromptFile)); err != nil {
 			return err
 		}
 	}
@@ -435,11 +435,11 @@ func (w *workspace) saveScene(s *inventory, id, part, rev string, config json.Ra
 	}
 	if part == "create" {
 		if h.PromptFile != "system.md" {
-			return invalid("新场景使用 system.md 作为提示词文件")
+			return invalid("新建 Agent 使用 system.md 作为提示词文件")
 		}
-		return w.createDir(dir, map[string][]byte{"scene.json": data, "system.md": []byte(doc.Prompt)})
+		return w.createDir(dir, map[string][]byte{"agent.json": data, "system.md": []byte(doc.Prompt)})
 	}
-	return w.writeFile(path.Join(dir, "scene.json"), data, false)
+	return w.writeFile(path.Join(dir, "agent.json"), data, false)
 }
 
 func (w *workspace) saveSkill(s *inventory, doc skillDoc, create bool) error {
@@ -476,7 +476,7 @@ func (w *workspace) deleteAsset(s *inventory, kind, id, rev string) error {
 	case "scenes":
 		doc, ok := s.scene(id)
 		if !ok {
-			return absentResource("场景", rev)
+			return absentResource("Agent", rev)
 		}
 		if err := compareRevision(rev, doc.Revision); err != nil {
 			return err
@@ -485,7 +485,7 @@ func (w *workspace) deleteAsset(s *inventory, kind, id, rev string) error {
 		if err != nil {
 			return err
 		}
-		filenames = []string{path.Join(dir, "scene.json"), path.Join(dir, h.PromptFile)}
+		filenames = []string{path.Join(dir, "agent.json"), path.Join(dir, h.PromptFile)}
 	case "skills":
 		doc, ok := s.skill(id)
 		if !ok {
@@ -495,7 +495,7 @@ func (w *workspace) deleteAsset(s *inventory, kind, id, rev string) error {
 			return err
 		}
 		if len(doc.UsedBy) > 0 {
-			return conflict("请先从以下场景解除引用：" + strings.Join(doc.UsedBy, "、"))
+			return conflict("请先解除这些 Agent 的引用 · " + strings.Join(doc.UsedBy, "、"))
 		}
 		filenames = []string{path.Join(dir, "SKILL.md")}
 	}

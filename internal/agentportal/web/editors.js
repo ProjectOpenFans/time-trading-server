@@ -1,7 +1,8 @@
 import {element as el, button, field, input, area, select, checkbox, section, parseJSON, printJSON, cloneJSON} from "./ui.js";
+import {contractEditor, schemaDraft, schemaValue} from "./contracts.js";
 
 const scalarTypes = [["string","文本"], ["integer","整数"], ["number","数值"], ["boolean","布尔"]];
-const newConfig = () => ({system_prompt: "system.md", output: {type: "text"}});
+const newConfig = () => ({system_prompt: "system.md", input: {type: "string"}, output: {type: "string"}});
 const stack = (...items) => el("div", {class: "stack"}, ...items);
 const hint = text => el("p", {class: "hint"}, text);
 
@@ -11,6 +12,8 @@ export function makeDraft(kind, resource) {
     base: resource, id, dirty: new Set(), tab: "prompt"};
   if (kind === "scene") {
     draft.config = cloneJSON(resource?.config || newConfig());
+    draft.contracts = {};
+    draft.editedContracts = new Set();
     draft.params = draft.config.model_params == null ? "" : printJSON(draft.config.model_params);
     draft.prompt = resource?.prompt || "";
   } else if (kind === "skill") {
@@ -31,6 +34,7 @@ export function makeDraft(kind, resource) {
 export function sceneValue(draft) {
   const config = cloneJSON(draft.config);
   config.id = draft.id;
+  for (const key of draft.editedContracts) config[key] = schemaValue(draft.contracts[key]);
   if (draft.paramsEdited) {
     if (draft.params.trim()) config.model_params = parseJSON(draft.params, "模型参数", true);
     else delete config.model_params;
@@ -83,9 +87,11 @@ function settingLimits(d, ui, key, title) {
 
 function sceneSettings(d, ui) {
   const config = d.config;
-  const format = select([["text","文本"],["json_object","JSON 对象"]], config.output?.type || "text", value => {
-    config.output = {...config.output, type: value};
-    ui.changed("settings");
+  const contracts = [["input","输入"], ["output","输出"]].map(([key, title]) => {
+    d.contracts[key] ||= schemaDraft(config[key] || {type:"string"});
+    return section(title + "契约", contractEditor(title + "格式", d.contracts[key], () => {
+      d.editedContracts.add(key); ui.changed("settings");
+    }));
   });
   const model = input(config.model || "", value => {
     if (value) config.model = value; else delete config.model;
@@ -96,7 +102,11 @@ function sceneSettings(d, ui) {
     mark(d, ui, "params", value, "settings");
   }, {class: "code-input", spellcheck: "false", placeholder: "{}"});
   return stack(
-    field("回复格式", format),
+    checkbox("每次独立运行", config.single_turn === true, enabled => {
+      config.single_turn = enabled;
+      ui.changed("settings");
+    }),
+    ...contracts,
     sceneOptions("启用 Skill", ui.skillIDs, d, "skills", ui),
     sceneOptions("启用已实现工具", ui.tools.filter(tool => !tool.proposed).map(tool => tool.name), d, "tools", ui),
     section("高级设置", stack(field("模型", model), field("模型参数（JSON）", params),
@@ -105,17 +115,17 @@ function sceneSettings(d, ui) {
 }
 
 function drawScene(d, ui, root) {
-  const tabs = el("div", {class: "editor-tabs", "aria-label": "场景编辑内容"});
-  for (const [value, title] of [["prompt","提示词"],["settings","场景设置"]]) {
+  const tabs = el("div", {class: "editor-tabs", "aria-label": "Agent 编辑内容"});
+  for (const [value, title] of [["prompt","提示词"],["settings","Agent 设置"]]) {
     const tab = button(title, () => { d.tab = value; ui.redraw(); });
     tab.setAttribute("aria-pressed", String(d.tab === value));
     tabs.append(tab);
   }
   root.append(tabs, d.tab === "prompt"
-    ? field("场景提示词", area(d.prompt, value => mark(d, ui, "prompt", value, "prompt"),
+    ? field("Agent 提示词", area(d.prompt, value => mark(d, ui, "prompt", value, "prompt"),
         {class: "prompt-input", placeholder: "描述这个 Agent 的角色、任务和回答要求"}))
     : sceneSettings(d, ui));
-  const action = d.origin == null ? "创建场景" : d.tab === "prompt" ? "保存提示词" : "保存设置";
+  const action = d.origin == null ? "创建 Agent" : d.tab === "prompt" ? "保存提示词" : "保存设置";
   root.append(actions(d, ui, action, d.tab));
 }
 
@@ -139,7 +149,7 @@ function drawSkill(d, ui, root) {
       {rows: 2, placeholder: "帮助模型判断何时读取这个 Skill"})),
     field("正文（Markdown）", area(d.body, value => mark(d, ui, "body", value, "skill"),
       {class: "prompt-input", placeholder: "写下模型读取这个 Skill 时获得的规则或步骤"})),
-    hint(used.length ? "引用它的场景　" + used.join("、") : "当前没有已保存的场景引用这个 Skill。")
+    hint(used.length ? "引用它的 Agent　" + used.join("、") : "当前没有已保存的 Agent 引用这个 Skill。")
   ), actions(d, ui, d.origin == null ? "创建 Skill" : "保存 Skill", "skill"));
 }
 
@@ -252,11 +262,11 @@ function toolSamples(d, ui) {
 
 export function drawEditor(root, d, ui) {
   root.replaceChildren();
-  const kind = {scene:"场景",skill:"Skill",tool:d.proposed ? "提案工具" : "已实现工具"}[d.kind];
+  const kind = {scene:"Agent",skill:"Skill",tool:d.proposed ? "提案工具" : "已实现工具"}[d.kind];
   const note = el("span", {class: "dirty-note", id: "dirty-note"}, d.dirty.size ? "未保存草稿" : "");
   const heading = el("div", {class: "editor-heading"},
     el("div", {class: "kind-line"}, kind, el("a", {class:"mobile-chat",href:"#chat"}, "试聊"), note),
-    el("h1", {id:"editor-title"}, d.origin == null ? "新建" + kind : d.origin));
+    el("h1", {id:"editor-title"}, d.origin == null ? "新建 " + kind : d.origin));
   root.append(heading);
   if (d.origin == null || (d.kind === "tool" && d.proposed)) {
     const idField = field(d.kind === "tool" ? "工具名称" : kind + " ID",

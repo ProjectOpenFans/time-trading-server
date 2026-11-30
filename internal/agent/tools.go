@@ -66,10 +66,10 @@ func skillArgument(raw string) (string, error) {
 	return *id, nil
 }
 
-func currentTimeTool(now func() time.Time) registeredTool {
-	return registeredTool{
-		parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-		run: func(ctx context.Context, raw string) (json.RawMessage, error) {
+func currentTimeTool(now func() time.Time) Tool {
+	return Tool{
+		Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		Run: func(ctx context.Context, _ Actor, raw string) (json.RawMessage, error) {
 			fields, err := ToolArguments(raw)
 			if err != nil || len(fields) != 0 {
 				return nil, ErrInvalidToolArgs

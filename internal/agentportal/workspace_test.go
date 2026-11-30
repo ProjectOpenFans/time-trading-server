@@ -70,7 +70,7 @@ func list(t *testing.T, p *Portal) inventory {
 
 func newScene(t *testing.T, p *Portal, id, prompt string, skills, tools []string) {
 	t.Helper()
-	api(t, p, "POST", "/api/scenes", map[string]any{"id": id, "prompt": prompt, "config": map[string]any{"id": id, "system_prompt": "system.md", "output": map[string]string{"type": "text"}, "tools": tools, "skills": skills}}, 204)
+	api(t, p, "POST", "/api/scenes", map[string]any{"id": id, "prompt": prompt, "config": map[string]any{"id": id, "system_prompt": "system.md", "input": map[string]string{"type": "string"}, "output": map[string]string{"type": "string"}, "tools": tools, "skills": skills}}, 204)
 }
 
 func TestWorkspaceLifecycleAndRevisions(t *testing.T) {
@@ -104,8 +104,8 @@ func TestWorkspaceLifecycleAndRevisions(t *testing.T) {
 	if err := os.Rename(filepath.Join(sceneDir, "system.md"), promptName); err != nil {
 		t.Fatal(err)
 	}
-	config := `{"id":"support","system_prompt":"prompts/own.md","skills":["policy"],"output":{"type":"text"},"model":"custom","limits":{"max_tool_calls":5}}`
-	if err := os.WriteFile(filepath.Join(sceneDir, "scene.json"), []byte(config), 0644); err != nil {
+	config := `{"id":"support","system_prompt":"prompts/own.md","skills":["policy"],"input":{"type":"string"},"output":{"type":"string"},"model":"custom","limits":{"max_tool_calls":5}}`
+	if err := os.WriteFile(filepath.Join(sceneDir, "agent.json"), []byte(config), 0644); err != nil {
 		t.Fatal(err)
 	}
 	s = list(t, p)
@@ -117,7 +117,7 @@ func TestWorkspaceLifecycleAndRevisions(t *testing.T) {
 	rev = list(t, p).Scenes[0].Revision
 	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "{{ctx:missing}}"}, 400)
 	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "合法新稿"}, 204)
-	raw, err := os.ReadFile(filepath.Join(sceneDir, "scene.json"))
+	raw, err := os.ReadFile(filepath.Join(sceneDir, "agent.json"))
 	if err != nil || string(raw) != config {
 		t.Fatalf("prompt save changed settings: %s %v", raw, err)
 	}

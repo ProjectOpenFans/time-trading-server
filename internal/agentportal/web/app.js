@@ -4,7 +4,7 @@ import {createTrial} from "./trial.js";
 
 const byID = id => document.getElementById(id);
 const groups = [
-  {kind:"scene", title:"场景", collection:"scenes", add:"新建场景"},
+  {kind:"scene", title:"Agent", collection:"scenes", add:"新建 Agent"},
   {kind:"skill", title:"Skill", collection:"skills", add:"新建 Skill"},
   {kind:"tool", title:"工具", collection:"tools", add:"新建提案工具"}
 ];
@@ -215,6 +215,8 @@ function save(d, part) {
       if (part === "prompt" && d.dirty.has("settings")) {
         concurrent = canonicalJSON(d.base.config) !== canonicalJSON(next.base.config);
         next.config = d.config;
+        next.contracts = d.contracts;
+        next.editedContracts = d.editedContracts;
         next.params = d.params;
         next.paramsEdited = d.paramsEdited;
         next.dirty.add("settings");
@@ -253,7 +255,7 @@ function discard(d) {
 function remove(d) {
   return withWorkspace(async () => {
     const referenced = d.kind === "skill" ? d.base?.used_by || [] : [];
-    const suffix = referenced.length ? "\n已有场景引用它：" + referenced.join("、") : "";
+    const suffix = referenced.length ? "\n已有 Agent 引用它：" + referenced.join("、") : "";
     if (!window.confirm("从项目删除「" + d.origin + "」？" + suffix)) return;
     await api(resourcePath(d), "DELETE", {revision:d.revision});
     trial.rekey(d.kind, keyOf(d.kind, d.origin));

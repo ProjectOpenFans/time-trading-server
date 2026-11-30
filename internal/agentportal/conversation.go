@@ -30,6 +30,7 @@ type chatSetup struct {
 
 type conversation struct {
 	id      string
+	input   agent.Schema
 	catalog *agent.Catalog
 	banks   map[string]*sampleBank
 	gate    chan struct{}
@@ -80,16 +81,16 @@ func trialTools(s *inventory, enabled []string, setup chatSetup) (map[string]too
 
 func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conversation, string, error) {
 	if !resourceID(input.SceneID) {
-		return nil, "", invalid("请选择有效的场景")
+		return nil, "", invalid("请选择有效的 Agent")
 	}
 	doc, exists := s.scene(input.SceneID)
 	if input.Scene != nil {
 		if input.Scene.ID != input.SceneID {
-			return nil, "", invalid("草稿与当前场景 ID 不一致")
+			return nil, "", invalid("草稿与当前 Agent ID 不一致")
 		}
 		doc = *input.Scene
 	} else if !exists {
-		return nil, "", missing("场景不存在")
+		return nil, "", missing("Agent 不存在")
 	}
 	h, err := s.setScene(doc)
 	if err != nil {
@@ -140,7 +141,7 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 		if err = bank.selectSamples(input.Selections[name]); err != nil {
 			return nil, "", err
 		}
-		if err = reg.BindTool(name, tool.Parameters, bank.run); err != nil {
+		if err = reg.BindTool(name, agent.Tool{Parameters: tool.Parameters, Run: bank.run}); err != nil {
 			return nil, "", invalid(err.Error())
 		}
 		banks[name] = bank
@@ -167,7 +168,11 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 	if err != nil {
 		return nil, "", err
 	}
-	return &conversation{id: doc.ID, catalog: catalog, banks: banks, gate: make(chan struct{}, 1)}, system, nil
+	def, err := catalog.Definition(doc.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	return &conversation{id: doc.ID, input: def.Input, catalog: catalog, banks: banks, gate: make(chan struct{}, 1)}, system, nil
 }
 
 type step struct {
@@ -258,7 +263,11 @@ func (c *conversation) run(ctx context.Context, client agent.Completer, message 
 	defer func() { <-c.gate }()
 	record := recorder{client: client, banks: c.banks, steps: []step{}}
 	runtime := agent.NewRuntime(c.catalog, &record)
-	result, err := runtime.RunObserved(ctx, c.id, agent.Actor{UserID: 1}, c.history, message, record.observe)
+	actor := agent.Actor{}
+	if !c.catalog.AllowsAnonymous(c.id) {
+		actor.UserID = 1
+	}
+	result, err := runtime.RunObserved(ctx, c.id, actor, c.history, message, record.observe)
 	reply := turnReply{Steps: record.steps, DurationMS: time.Since(started).Milliseconds()}
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -269,7 +278,9 @@ func (c *conversation) run(ctx context.Context, client agent.Completer, message 
 		}
 		return reply, err
 	}
-	c.history = append(c.history, result.NewMessages...)
+	if !c.catalog.IsSingleTurn(c.id) {
+		c.history = append(c.history, result.NewMessages...)
+	}
 	reply.Output = &result.Output
 	return reply, nil
 }

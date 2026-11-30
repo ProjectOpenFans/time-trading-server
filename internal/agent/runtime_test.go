@@ -135,6 +135,27 @@ func TestRuntimeCallsAndPlainFollowups(t *testing.T) {
 	}
 }
 
+func TestSingleTurnUsesCurrentInputAndToolResults(t *testing.T) {
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishToolCalls, nil, toolCall("clock", "get_current_time", "{}")),
+		reply(llm.FinishStop, "done"),
+	}}
+	r := testRuntime(t, NewRegistry(nil, time.Now), model, "current system", map[string]any{"single_turn": true})
+	previous := []json.RawMessage{llm.NewSystemMessage("old system"), llm.NewUserMessage("old tags")}
+	result, err := r.Run(t.Context(), supportID, Actor{}, previous, "current tags")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := model.requests[0].Messages
+	if len(first) != 2 || !strings.Contains(contentOf(t, first[0]), "current system") || contentOf(t, first[1]) != "current tags" {
+		t.Fatalf("first model request: %s", first)
+	}
+	next := model.requests[1].Messages
+	if len(next) != 4 || !strings.Contains(contentOf(t, next[3]), "current_time") || len(result.NewMessages) != 5 {
+		t.Fatalf("tool exchange: %s, completed turn: %s", next, result.NewMessages)
+	}
+}
+
 func TestRuntimeFinalOutputs(t *testing.T) {
 	for _, tc := range []struct {
 		name, format   string
@@ -157,7 +178,11 @@ func TestRuntimeFinalOutputs(t *testing.T) {
 				}
 				return tc.response, tc.upstream
 			})
-			r := testRuntime(t, NewRegistry(nil, nil), model, "plain", map[string]any{"output": map[string]string{"type": tc.format}})
+			schemaType := "string"
+			if tc.format == "json_object" {
+				schemaType = "object"
+			}
+			r := testRuntime(t, NewRegistry(nil, nil), model, "plain", map[string]any{"output": map[string]string{"type": schemaType}})
 			res, err := r.Run(t.Context(), supportID, Actor{1}, nil, "hi")
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("%v want %v", err, tc.want)
@@ -236,12 +261,76 @@ func TestRuntimeFailureIsolationAndCancellation(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		id    string
-		actor Actor
 		input string
 		err   error
-	}{{supportID, Actor{}, "hi", ErrInvalidRequest}, {"missing", Actor{1}, "hi", ErrSceneNotFound}, {supportID, Actor{1}, strings.Repeat(" ", 3), ErrInvalidRequest}, {supportID, Actor{1}, "\xff", ErrInvalidRequest}} {
-		if _, err := r.Run(t.Context(), tc.id, tc.actor, nil, tc.input); !errors.Is(err, tc.err) {
+	}{{"missing", "hi", ErrSceneNotFound}, {supportID, strings.Repeat(" ", 3), ErrInvalidRequest}, {supportID, "\xff", ErrInvalidRequest}} {
+		if _, err := r.Run(t.Context(), tc.id, Actor{1}, nil, tc.input); !errors.Is(err, tc.err) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAnonymousRunWithPublicTool(t *testing.T) {
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishToolCalls, nil, toolCall("clock", "get_current_time", "{}")),
+		reply(llm.FinishStop, "done"),
+	}}
+	r := testRuntime(t, NewRegistry(nil, time.Now), model, "plain", nil)
+	result, err := r.Run(t.Context(), supportID, Actor{}, nil, "time?")
+	if err != nil || result.Output.Text != "done" || len(result.Trace) != 1 || result.Trace[0].Name != "get_current_time" {
+		t.Fatalf("anonymous run: %+v, %v", result, err)
+	}
+}
+
+func TestSelfProfileRequiresUserOnEveryTurn(t *testing.T) {
+	model := &scriptedModel{}
+	r := testRuntime(t, NewRegistry(nil, nil), model, "{{ctx:get_self_profile}}", nil)
+	for _, history := range [][]json.RawMessage{nil, {llm.NewSystemMessage("previous turn")}} {
+		result, err := r.Run(t.Context(), supportID, Actor{}, history, "hi")
+		if !errors.Is(err, ErrAuthenticationRequired) || len(result.NewMessages) != 0 || len(model.requests) != 0 {
+			t.Fatalf("anonymous self profile: %+v, %v, model calls %d", result, err, len(model.requests))
+		}
+	}
+}
+
+func TestPrivateToolRequiresUserAndReceivesActor(t *testing.T) {
+	const name = "list_my_bookings"
+	var calledAs int64
+	reg := NewRegistry(nil, nil)
+	tool := Tool{
+		Parameters: json.RawMessage(`{"type":"object"}`), RequiresUser: true,
+		Run: func(_ context.Context, actor Actor, _ string) (json.RawMessage, error) {
+			calledAs = actor.UserID
+			return json.RawMessage(`[]`), nil
+		},
+	}
+	if err := reg.BindTool(name, tool); err != nil {
+		t.Fatal(err)
+	}
+	tool.RequiresUser = false
+	if err := reg.BindTool(name, tool); err != nil {
+		t.Fatal(err)
+	}
+	files := catalogFiles(t)
+	files[promptFile].Data = []byte("plain")
+	changeConfig(t, files, "runtime.json", map[string]any{"tools": map[string]any{
+		"get_current_time": map[string]string{"description": "clock"},
+		name:               map[string]string{"description": "my bookings"},
+	}})
+	changeConfig(t, files, sceneFile, map[string]any{"tools": []string{name}})
+	catalog, err := LoadCatalogFromFS(files, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishToolCalls, nil, toolCall("bookings", name, "{}")),
+		reply(llm.FinishStop, "done"),
+	}}
+	r := NewRuntime(catalog, model)
+	if _, err := r.Run(t.Context(), supportID, Actor{}, nil, "check"); !errors.Is(err, ErrAuthenticationRequired) || len(model.requests) != 0 {
+		t.Fatalf("anonymous private tool: err %v, model calls %d", err, len(model.requests))
+	}
+	if _, err := r.Run(t.Context(), supportID, Actor{UserID: 42}, nil, "check"); err != nil || calledAs != 42 {
+		t.Fatalf("private tool: err %v, user %d", err, calledAs)
 	}
 }
