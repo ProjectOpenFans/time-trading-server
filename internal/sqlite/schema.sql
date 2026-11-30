@@ -58,11 +58,13 @@ CREATE TABLE IF NOT EXISTS profile_tags (
 CREATE TABLE IF NOT EXISTS calendar_availabilities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
-    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    kind TEXT NOT NULL DEFAULT 'once' CHECK (kind IN ('once', 'weekly', 'offer_gap')),
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    CHECK (end_at > start_at AND end_at - start_at <= 31 * 86400)
+    CHECK (end_at - start_at BETWEEN 60 AND 31 * 86400),
+    CHECK (kind = 'offer_gap' OR end_at - start_at >= 300)
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_calendar_availabilities_user_time
@@ -91,15 +93,15 @@ CREATE TABLE IF NOT EXISTS booking_offers (
     offer_no INTEGER NOT NULL CHECK (offer_no BETWEEN 1 AND 6),
     proposer_role TEXT NOT NULL CHECK (proposer_role IN ('buyer', 'seller')),
     proposer_no INTEGER NOT NULL CHECK (proposer_no BETWEEN 1 AND 3),
-    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
-    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
     price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 1 AND 100000000),
     title TEXT NOT NULL CHECK (title != ''),
     created_at INTEGER NOT NULL,
     PRIMARY KEY (booking_id, offer_no),
     UNIQUE (booking_id, proposer_role, proposer_no),
     CHECK (offer_no != 1 OR (proposer_role = 'buyer' AND proposer_no = 1)),
-    CHECK (end_at > start_at AND end_at - start_at <= 86400)
+    CHECK (end_at - start_at BETWEEN 300 AND 86400)
 ) STRICT;
 
 CREATE TRIGGER IF NOT EXISTS booking_offers_immutable
@@ -120,11 +122,11 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
     title TEXT NOT NULL CHECK (title != ''),
-    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
-    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
     created_at INTEGER NOT NULL,
     UNIQUE (booking_id, user_id),
-    CHECK (end_at > start_at AND end_at - start_at <= 86400)
+    CHECK (end_at - start_at BETWEEN 300 AND 86400)
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_calendar_events_user_time

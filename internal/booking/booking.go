@@ -98,8 +98,7 @@ func (in Input) normalize(buyerID int64) (Input, error) {
 func (terms Terms) normalize() (Terms, error) {
 	terms.StartAt = terms.StartAt.UTC()
 	terms.EndAt = terms.EndAt.UTC()
-	if !calendar.OnQuarterHour(terms.StartAt) || !calendar.OnQuarterHour(terms.EndAt) ||
-		!terms.StartAt.Before(terms.EndAt) || terms.EndAt.Sub(terms.StartAt) > 24*time.Hour {
+	if !terms.Slot.Valid(24 * time.Hour) {
 		return Terms{}, ErrInvalidRequest
 	}
 	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 {
@@ -145,7 +144,7 @@ func (b Summary) allowTransition(role Role, next Status, now time.Time) error {
 		if role == b.LatestOffer.ProposerRole {
 			return ErrForbidden
 		}
-		if next == Accepted && b.LatestOffer.StartAt.Before(calendar.CeilToQuarterHour(now)) {
+		if next == Accepted && b.LatestOffer.StartAt.Before(now) {
 			return ErrBookingExpired
 		}
 	case Cancelled:

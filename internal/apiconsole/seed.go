@@ -20,16 +20,23 @@ import (
 var testSeedJSON string
 
 type seedSlot struct {
-	DaysAhead int `json:"days_ahead"`
-	StartHour int `json:"start_hour"`
-	EndHour   int `json:"end_hour"`
+	DaysAhead   int `json:"days_ahead"`
+	StartHour   int `json:"start_hour"`
+	StartMinute int `json:"start_minute"`
+	EndHour     int `json:"end_hour"`
+	EndMinute   int `json:"end_minute"`
+}
+
+type seedAvailability struct {
+	seedSlot
+	Repeat string `json:"repeat"`
 }
 
 func (s seedSlot) relativeTo(now time.Time) calendar.Slot {
 	year, month, day := now.Date()
 	return calendar.Slot{
-		StartAt: time.Date(year, month, day+s.DaysAhead, s.StartHour, 0, 0, 0, now.Location()),
-		EndAt:   time.Date(year, month, day+s.DaysAhead, s.EndHour, 0, 0, 0, now.Location()),
+		StartAt: time.Date(year, month, day+s.DaysAhead, s.StartHour, s.StartMinute, 0, 0, now.Location()),
+		EndAt:   time.Date(year, month, day+s.DaysAhead, s.EndHour, s.EndMinute, 0, 0, now.Location()),
 	}
 }
 
@@ -49,10 +56,10 @@ type testSeed struct {
 	Password    string       `json:"password"`
 	LLMExamples []llmExample `json:"llm_examples"`
 	Accounts    []struct {
-		Key            string         `json:"key"`
-		Email          string         `json:"email"`
-		Profile        *profile.Input `json:"profile"`
-		Availabilities []seedSlot     `json:"availabilities"`
+		Key            string             `json:"key"`
+		Email          string             `json:"email"`
+		Profile        *profile.Input     `json:"profile"`
+		Availabilities []seedAvailability `json:"availabilities"`
 	} `json:"accounts"`
 	Bookings []struct {
 		Buyer      string   `json:"buyer"`
@@ -74,7 +81,7 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		return pageData{}, fmt.Errorf("read test-seed.json: unexpected trailing data")
 	}
-	now := time.Now()
+	now := time.Now().In(time.FixedZone("北京时间", 8*60*60))
 	examples := pageData{Password: seed.Password, LLMExamples: seed.LLMExamples}
 	userIDs := make(map[string]int64)
 	for _, account := range seed.Accounts {
@@ -95,7 +102,8 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			}
 		}
 		for _, available := range account.Availabilities {
-			if _, err := calendars.Create(ctx, id, available.relativeTo(now)); err != nil {
+			input := calendar.AvailabilityInput{Slot: available.relativeTo(now), Repeat: available.Repeat}
+			if _, err := calendars.Create(ctx, id, input); err != nil {
 				return pageData{}, fmt.Errorf("create availability for %s: %w", account.Key, err)
 			}
 		}

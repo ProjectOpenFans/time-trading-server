@@ -101,7 +101,7 @@ func TestBookingHTTPCalendarFlow(t *testing.T) {
 	buyer, buyerID := profileAccount(t, router, "buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "seller@example.com")
 	other, otherID := profileAccount(t, router, "other@example.com")
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	open := calendar.Slot{StartAt: start, EndAt: start.Add(3 * time.Hour)}
 	slot := calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}
 	query := calendarQuery(open.StartAt, open.EndAt)
@@ -195,7 +195,7 @@ func TestBookingHTTPSellerSlotsStayPublicAfterReschedulingAndRejection(t *testin
 	buyer, _ := profileAccount(t, router, "offer-buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "offer-seller@example.com")
 	other, _ := profileAccount(t, router, "offer-other@example.com")
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	first := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	second := calendar.Slot{StartAt: start.Add(24 * time.Hour), EndAt: first.EndAt.Add(24 * time.Hour)}
 	third := calendar.Slot{StartAt: start.Add(48 * time.Hour), EndAt: first.EndAt.Add(48 * time.Hour)}
@@ -258,7 +258,7 @@ func TestBookingHTTPAccessAndTransitions(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at=0 WHERE user_id=?", expiredID); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(8 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(8 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
 	create := func(who *http.Cookie) string {
@@ -325,7 +325,7 @@ func TestBookingHTTPList(t *testing.T) {
 	first := seedPastBooking(t, db, actor, peer)
 	second := seedPastBooking(t, db, peer, actor)
 	seedPastBooking(t, db, peer, third)
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(48 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(48 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), who, ""), 201, slot)
 	counter := expectHTTPBooking(t, profileRequest(router, "POST", fmt.Sprintf("%s/%d/offers", bookingsPath, second),
@@ -371,14 +371,14 @@ func TestBookingHTTPInputsAndDatabaseFailure(t *testing.T) {
 	router, db := authRouter(t, false)
 	buyer, _ := profileAccount(t, router, "inputs@example.com")
 	seller, id := profileAccount(t, router, "seller@example.com")
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	valid := bookingBody(id, slot)
 	for _, body := range []string{"", "null", "{}", valid + "{}", valid + "!", strings.Replace(valid, `"seller_id"`, `"buyer_id"`, 1),
 		strings.Replace(valid, `"price_cents":20000`, `"price_cents":1.5`, 1), strings.Replace(valid, `"title":"  咨询  "`, `"title":null`, 1),
 		strings.Replace(valid, `,"title":"  咨询  "`, "", 1), strings.Replace(valid, "咨询", string([]byte{0xff}), 1),
 		strings.Replace(valid, `"title"`, `"topic"`, 1), strings.Replace(valid, "{", `{"expected_version":1,`, 1),
-		strings.Replace(valid, start.Format(time.RFC3339), "2030-01-04T08:00:00+00:01", 1),
+		strings.Replace(valid, slot.EndAt.Format(time.RFC3339), start.Add(4*time.Minute).Format(time.RFC3339), 1),
 		strings.Replace(valid, start.Format(time.RFC3339), "2030-01-04T08:00:00+24:00", 1),
 	} {
 		expectAuthError(t, profileRequest(router, "POST", bookingsPath, body, buyer, ""), 400, "invalid_request")
@@ -427,7 +427,7 @@ func TestBookingHTTPConsecutiveOffers(t *testing.T) {
 	router, _ := authRouter(t, false)
 	buyer, _ := profileAccount(t, router, "resubmit-buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "resubmit-seller@example.com")
-	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
 	b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 201, booking.Pending)

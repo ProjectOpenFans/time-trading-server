@@ -10,8 +10,8 @@ import (
 )
 
 func TestBookingInputBounds(t *testing.T) {
-	start := time.Date(2030, 1, 4, 8, 0, 0, 0, time.UTC)
-	valid := Input{SellerID: 2, Terms: Terms{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(15 * time.Minute)}, PriceCents: 1, Title: "  咨询  "}}
+	start := time.Date(2030, 1, 4, 8, 3, 0, 0, time.UTC)
+	valid := Input{SellerID: 2, Terms: Terms{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}, PriceCents: 1, Title: "  咨询  "}}
 	for _, tc := range []struct {
 		name   string
 		change func(*Input)
@@ -26,7 +26,8 @@ func TestBookingInputBounds(t *testing.T) {
 		{"over one day", func(in *Input) { in.EndAt = start.Add(24*time.Hour + 15*time.Minute) }},
 		{"fractional start", func(in *Input) { in.StartAt = start.Add(time.Nanosecond) }},
 		{"off grid end", func(in *Input) { in.EndAt = in.EndAt.Add(time.Second) }},
-		{"off grid UTC instant", func(in *Input) { in.StartAt = time.Date(2030, 1, 4, 8, 0, 0, 0, time.FixedZone("odd", 60)) }},
+		{"four minutes", func(in *Input) { in.EndAt = start.Add(4 * time.Minute) }},
+		{"one second short", func(in *Input) { in.EndAt = start.Add(5*time.Minute - time.Second) }},
 		{"blank", func(in *Input) { in.Title = "　 " }},
 		{"control before trim", func(in *Input) { in.Title = "hello\n" }},
 		{"line separator", func(in *Input) { in.Title = "\u2028hello" }},

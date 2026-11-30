@@ -69,6 +69,9 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		}
 		html := page.Body.String()
 		cookies := make(map[string]*http.Cookie)
+		var single, weekly bool
+		now := time.Now()
+		month := calendar.Window{From: now, To: now.AddDate(0, 0, 30)}
 		for _, account := range seed.Accounts {
 			var login struct{ User auth.User }
 			credentials := auth.Credentials{Email: account.Email, Password: seed.Password}
@@ -78,6 +81,21 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				t.Fatalf("missing login or UI shortcut for %s", account.Email)
 			}
 			cookies[account.Key] = issued[0]
+			open, err := calendars.List(ctx, login.User.ID, month)
+			if err != nil {
+				return err
+			}
+			for _, a := range open {
+				if a.Repeat == "" {
+					single = true
+				}
+				if a.Repeat == calendar.Weekly && a.FirstSlot != nil && a.StartAt.Equal(a.FirstSlot.StartAt.AddDate(0, 0, 7)) {
+					weekly = true
+				}
+			}
+		}
+		if !single || !weekly {
+			t.Fatal("expected both single and repeating availability in the calendar")
 		}
 		var pending, accepted bool
 		for _, sample := range seed.Bookings {

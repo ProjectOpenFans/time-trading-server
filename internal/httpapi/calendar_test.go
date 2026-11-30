@@ -100,7 +100,8 @@ func TestCalendarHTTPFlow(t *testing.T) {
 	records := []calendar.Availability{first, second}
 	checkViews(at(0), at(60), records, []calendar.Slot{slot(0, 30)})
 	checkViews(at(7), at(22), records, []calendar.Slot{slot(7, 22)})
-	checkViews(at(7), at(14), []calendar.Availability{first}, nil)
+	checkViews(at(7), at(14), []calendar.Availability{first}, []calendar.Slot{slot(7, 14)})
+	checkViews(at(7), at(11), []calendar.Availability{first}, nil)
 
 	target := fmt.Sprintf("%s/%d", availabilityPath, second.ID)
 	overlap := profileRequest(router, "PUT", target, availabilityBody(first.Slot), cookie, "")
@@ -198,12 +199,13 @@ func TestCalendarHTTPInputs(t *testing.T) {
 		"", "null", "[]", "{}", `{"start_at":null,"end_at":"` + end + `"}`, `{"start_at":"` + start + `"}`,
 		`{"end_at":"` + end + `"}`, `{"start_at":"` + start + `","end_at":true}`,
 		valid[:len(valid)-1] + `,"end_at":null}`, valid[:len(valid)-1] + `,"user_id":2}`,
+		valid[:len(valid)-1] + `,"repeat":null}`, valid[:len(valid)-1] + `,"repeat":""}`, valid[:len(valid)-1] + `,"repeat":true}`,
 		valid + "{}", valid + "!", `{"start_at":"` + "\xff" + `",` + valid[1:],
 	} {
 		expectAuthError(t, profileRequest(router, "POST", availabilityPath, body, cookie, ""), 400, "invalid_request")
 	}
 	for _, invalid := range []string{
-		"2026-11-25T10:00:00+00:01", "2026-11-25T10:00:00+05:31", "2026-11-25T10:00:01Z",
+		"2026-11-25T10:11:00Z", "2026-11-25T10:10:01Z", "2026-11-25T10:00:01Z",
 		"2026-11-25T10:00:00.000000001Z", "2026-11-25T10:00:00.0000000000Z",
 		"2026-11-25T10:00:00+24:00", "2026-11-25T10:00:00+00:60", "2026-11-25T10:00:00,000Z",
 		"2026-11-25T1:00:00Z", "2026-02-30T10:00:00Z", "2026-11-25T10:00:00",

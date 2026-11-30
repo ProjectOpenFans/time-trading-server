@@ -32,25 +32,25 @@ func TestAvailabilityWritesAndOwnership(t *testing.T) {
 	start := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
 	now := start.Add(48*time.Hour + 123*time.Millisecond)
 	s.now = func() time.Time { return now }
-	first, err := s.Create(ctx, 1, Slot{start, start.Add(30 * time.Minute)})
+	first, err := s.Create(ctx, 1, AvailabilityInput{Slot: Slot{start, start.Add(30 * time.Minute)}})
 	if err != nil || first.ID <= 0 || first.CreatedAt != now.Truncate(time.Second) || first.UpdatedAt != first.CreatedAt {
 		t.Fatalf("create = %+v, error = %v", first, err)
 	}
-	second, err := s.Create(ctx, 1, Slot{first.EndAt, start.Add(time.Hour)})
+	second, err := s.Create(ctx, 1, AvailabilityInput{Slot: Slot{first.EndAt, start.Add(time.Hour)}})
 	if err != nil || second.ID == first.ID {
 		t.Fatalf("adjacent record = %+v, error = %v", second, err)
 	}
-	other, err := s.Create(ctx, 2, first.Slot)
+	other, err := s.Create(ctx, 2, first.AvailabilityInput)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create(ctx, 1, first.Slot); !errors.Is(err, ErrAvailabilityConflict) {
+	if _, err := s.Create(ctx, 1, first.AvailabilityInput); !errors.Is(err, ErrAvailabilityConflict) {
 		t.Fatalf("duplicate create: %v", err)
 	}
 
-	changed := Slot{start.Add(15 * time.Minute), first.EndAt}
+	changed := AvailabilityInput{Slot: Slot{start.Add(15 * time.Minute), first.EndAt}}
 	updated, err := s.Update(ctx, 1, first.ID, changed)
-	if err != nil || updated.Slot != changed || updated.CreatedAt != first.CreatedAt || updated.UpdatedAt != first.UpdatedAt {
+	if err != nil || updated.AvailabilityInput != changed || updated.CreatedAt != first.CreatedAt || updated.UpdatedAt != first.UpdatedAt {
 		t.Fatalf("same-second update = %+v, error = %v", updated, err)
 	}
 	now = now.Add(time.Second)
@@ -59,11 +59,11 @@ func TestAvailabilityWritesAndOwnership(t *testing.T) {
 		t.Fatalf("resubmission = %+v, error = %v", repeated, err)
 	}
 	now = now.Add(time.Minute)
-	if _, err := s.Update(ctx, 1, first.ID, Slot{start, second.EndAt}); !errors.Is(err, ErrAvailabilityConflict) {
+	if _, err := s.Update(ctx, 1, first.ID, AvailabilityInput{Slot: Slot{start, second.EndAt}}); !errors.Is(err, ErrAvailabilityConflict) {
 		t.Fatalf("overlapping update: %v", err)
 	}
 	for _, target := range []struct{ userID, recordID int64 }{{2, first.ID}, {1, 999}} {
-		if _, err := s.Update(ctx, target.userID, target.recordID, other.Slot); !errors.Is(err, ErrAvailabilityNotFound) {
+		if _, err := s.Update(ctx, target.userID, target.recordID, other.AvailabilityInput); !errors.Is(err, ErrAvailabilityNotFound) {
 			t.Fatalf("update %+v: %v", target, err)
 		}
 		if err := s.Delete(ctx, target.userID, target.recordID); !errors.Is(err, ErrAvailabilityNotFound) {
@@ -98,11 +98,11 @@ func TestCalendarWindowIntersectionsAndCutoff(t *testing.T) {
 	s := newCalendarService(t)
 	ctx := t.Context()
 	start := time.Unix(-900, 0).UTC()
-	after, err := s.Create(ctx, 1, Slot{start, start.Add(30 * time.Minute)})
+	after, err := s.Create(ctx, 1, AvailabilityInput{Slot: Slot{start, start.Add(30 * time.Minute)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.Create(ctx, 1, Slot{start.Add(-15 * time.Minute), start})
+	before, err := s.Create(ctx, 1, AvailabilityInput{Slot: Slot{start.Add(-15 * time.Minute), start}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestCalendarWindowIntersectionsAndCutoff(t *testing.T) {
 		want []Slot
 	}{
 		{start, []Slot{{start, after.EndAt}}},
-		{start.Add(time.Nanosecond), []Slot{{start.Add(15 * time.Minute), after.EndAt}}},
+		{start.Add(time.Nanosecond), []Slot{{start.Add(time.Minute), after.EndAt}}},
 		{after.EndAt, []Slot{}},
 	} {
 		calls := 0
@@ -152,7 +152,7 @@ func TestConcurrentAvailabilityCreation(t *testing.T) {
 	for range writers {
 		go func() {
 			<-begin
-			_, err := s.Create(ctx, 1, slot)
+			_, err := s.Create(ctx, 1, AvailabilityInput{Slot: slot})
 			results <- err
 		}()
 	}
@@ -178,10 +178,13 @@ func TestConcurrentAvailabilityCreation(t *testing.T) {
 func TestAvailabilityTableChecks(t *testing.T) {
 	s := newCalendarService(t)
 	const insert = "INSERT INTO calendar_availabilities (user_id, start_at, end_at, created_at, updated_at) VALUES (1, ?, ?, 0, 0)"
-	for _, bounds := range [][2]any{{1, 900}, {0, 901}, {0.5, 900}, {900, 900}, {900, 0}, {0, 31*86400 + 900}} {
+	for _, bounds := range [][2]any{{1, 900}, {0, 901}, {0.5, 900}, {900, 900}, {900, 0}, {60, 300}, {0, 299}, {0, 31*86400 + 60}} {
 		if _, err := s.db.ExecContext(t.Context(), insert, bounds[0], bounds[1]); err == nil {
 			t.Errorf("stored invalid bounds %v", bounds)
 		}
+	}
+	if _, err := s.db.ExecContext(t.Context(), insert, 180, 480); err != nil {
+		t.Fatalf("5-minute record: %v", err)
 	}
 	if _, err := s.db.ExecContext(t.Context(), insert, 0, 31*86400); err != nil {
 		t.Fatalf("31-day record: %v", err)

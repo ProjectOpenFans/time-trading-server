@@ -67,7 +67,7 @@ func TestBookingEventsInCalendarViews(t *testing.T) {
 	s.now = func() time.Time { return now }
 	slot := Slot{start.Add(15 * time.Minute), start.Add(45 * time.Minute)}
 	for _, open := range []Slot{{start, start.Add(30 * time.Minute)}, {start.Add(30 * time.Minute), start.Add(time.Hour)}} {
-		if _, err := s.Create(ctx, 2, open); err != nil {
+		if _, err := s.Create(ctx, 2, AvailabilityInput{Slot: open}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestBookingCalendarSnapshotsDuringWrites(t *testing.T) {
 	first := Slot{start, start.Add(time.Hour)}
 	second := Slot{first.EndAt, first.EndAt.Add(time.Hour)}
 	window := Window{first.StartAt, second.EndAt}
-	record, err := s.Create(ctx, 2, first)
+	record, err := s.Create(ctx, 2, AvailabilityInput{Slot: first})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,9 +6,10 @@ import (
 )
 
 const (
-	quarterHour         = 15 * time.Minute
+	minSlotDuration     = 5 * time.Minute
 	maxAvailabilitySpan = 31 * 24 * time.Hour
 	maxWindowSpan       = 62 * 24 * time.Hour
+	Weekly              = "weekly"
 )
 
 var (
@@ -22,9 +23,15 @@ type Slot struct {
 	EndAt   time.Time `json:"end_at"`
 }
 
+type AvailabilityInput struct {
+	Slot
+	Repeat string `json:"repeat,omitempty"`
+}
+
 type Availability struct {
 	ID int64 `json:"id"`
-	Slot
+	AvailabilityInput
+	FirstSlot *Slot     `json:"first_slot,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -34,29 +41,22 @@ type Window struct {
 	To   time.Time `json:"to"`
 }
 
-func (slot Slot) valid() bool {
-	return OnQuarterHour(slot.StartAt) && OnQuarterHour(slot.EndAt) &&
-		slot.StartAt.Before(slot.EndAt) && slot.EndAt.Sub(slot.StartAt) <= maxAvailabilitySpan
+func (slot Slot) Valid(maxDuration time.Duration) bool {
+	duration := slot.EndAt.Sub(slot.StartAt)
+	return duration >= minSlotDuration && duration <= maxDuration &&
+		slot.StartAt.Equal(slot.StartAt.Truncate(time.Minute)) && slot.EndAt.Equal(slot.EndAt.Truncate(time.Minute))
 }
 
 func (w Window) valid() bool {
 	return w.From.Before(w.To) && w.To.Sub(w.From) <= maxWindowSpan
 }
 
-func OnQuarterHour(t time.Time) bool {
-	return t.Nanosecond() == 0 && t.Unix()%int64(quarterHour/time.Second) == 0
-}
-
-func CeilToQuarterHour(t time.Time) time.Time {
-	return ceilToQuarterHour(t)
-}
-
-func ceilToQuarterHour(t time.Time) time.Time {
-	floor := t.UTC().Truncate(quarterHour)
+func CeilToMinute(t time.Time) time.Time {
+	floor := t.UTC().Truncate(time.Minute)
 	if t.Equal(floor) {
 		return floor
 	}
-	return floor.Add(quarterHour)
+	return floor.Add(time.Minute)
 }
 
 func ceilUnix(t time.Time) int64 {
@@ -65,6 +65,32 @@ func ceilUnix(t time.Time) int64 {
 		seconds++
 	}
 	return seconds
+}
+
+func (a Availability) appendOccurrences(records []Availability, window Window) []Availability {
+	if a.Repeat != Weekly {
+		return append(records, a)
+	}
+	const weekSeconds = 7 * 24 * 60 * 60
+	lastRFC3339Minute := time.Date(9999, 12, 31, 23, 59, 0, 0, time.UTC).Unix()
+	until := min(ceilUnix(window.To), lastRFC3339Minute)
+	from := window.From.Unix()
+	if from >= until {
+		return records
+	}
+	start, end := a.StartAt.Unix(), a.EndAt.Unix()
+	if end <= from {
+		weeks := (from-end)/weekSeconds + 1
+		start += weeks * weekSeconds
+		end += weeks * weekSeconds
+	}
+	for start < until {
+		a.Slot = slotFromUnix(start, min(end, lastRFC3339Minute))
+		records = append(records, a)
+		start += weekSeconds
+		end += weekSeconds
+	}
+	return records
 }
 
 func mergeSlots(ordered []Slot) []Slot {
@@ -119,16 +145,18 @@ func subtractSlots(open, occupied []Slot) []Slot {
 }
 
 func (w Window) availableSlots(ordered []Slot, occupied ...Slot) []Slot {
+	from := CeilToMinute(w.From)
+	to := w.To.UTC().Truncate(time.Minute)
 	free := subtractSlots(mergeSlots(ordered), occupied)
 	result := make([]Slot, 0, len(free))
 	for _, slot := range free {
-		if slot.StartAt.Before(w.From) {
-			slot.StartAt = w.From.UTC()
+		if slot.StartAt.Before(from) {
+			slot.StartAt = from
 		}
-		if slot.EndAt.After(w.To) {
-			slot.EndAt = w.To.UTC()
+		if slot.EndAt.After(to) {
+			slot.EndAt = to
 		}
-		if slot.EndAt.Sub(slot.StartAt) >= quarterHour {
+		if slot.EndAt.Sub(slot.StartAt) >= minSlotDuration {
 			result = append(result, slot)
 		}
 	}

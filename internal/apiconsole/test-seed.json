@@ -75,7 +75,7 @@
         "expected_hourly_rate_cents": 30000
       },
       "availabilities": [
-        {"days_ahead": 3, "start_hour": 14, "end_hour": 17},
+        {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 17, "repeat": "weekly"},
         {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
       ]
     },
@@ -104,7 +104,7 @@
     {
       "buyer": "buyer", "seller": "designer",
       "title": "作品集点评", "price_cents": 30000,
-      "slot": {"days_ahead": 3, "start_hour": 14, "end_hour": 15},
+      "slot": {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 14, "end_minute": 8},
       "accepted": true
     }
   ]

@@ -1,9 +1,11 @@
 package calendar
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -20,20 +22,21 @@ func NewServiceWithClock(db *sql.DB, now func() time.Time) *Service {
 	return &Service{db: db, now: now}
 }
 
-const availabilityColumns = "id, start_at, end_at, created_at, updated_at"
-
-const windowFilter = `
-	FROM calendar_availabilities
-	WHERE user_id = ? AND start_at < ? AND end_at > ?
-	ORDER BY start_at`
+const availabilityColumns = "id, start_at, end_at, kind, created_at, updated_at"
 
 func scanAvailability(row interface{ Scan(...any) error }) (Availability, error) {
 	var a Availability
 	var start, end, created, updated int64
-	if err := row.Scan(&a.ID, &start, &end, &created, &updated); err != nil {
+	var kind string
+	if err := row.Scan(&a.ID, &start, &end, &kind, &created, &updated); err != nil {
 		return Availability{}, err
 	}
 	a.Slot = slotFromUnix(start, end)
+	if kind == Weekly {
+		first := a.Slot
+		a.FirstSlot = &first
+		a.Repeat = Weekly
+	}
 	a.CreatedAt = time.Unix(created, 0).UTC()
 	a.UpdatedAt = time.Unix(updated, 0).UTC()
 	return a, nil
@@ -51,7 +54,9 @@ func (s *Service) List(ctx context.Context, userID int64, window Window) ([]Avai
 }
 
 func listAvailabilities(ctx context.Context, exec Executor, userID int64, window Window) ([]Availability, error) {
-	rows, err := exec.QueryContext(ctx, "SELECT "+availabilityColumns+windowFilter, userID, ceilUnix(window.To), window.From.Unix())
+	rows, err := exec.QueryContext(ctx, `SELECT `+availabilityColumns+` FROM calendar_availabilities
+		WHERE user_id = ? AND start_at < ? AND (end_at > ? OR kind = 'weekly')`,
+		userID, ceilUnix(window.To), window.From.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -62,19 +67,40 @@ func listAvailabilities(ctx context.Context, exec Executor, userID int64, window
 		if err != nil {
 			return nil, err
 		}
-		records = append(records, record)
+		records = record.appendOccurrences(records, window)
 	}
-	return records, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(records, func(a, b Availability) int {
+		if order := a.StartAt.Compare(b.StartAt); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	return records, nil
+}
+
+func readOpenSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, error) {
+	records, err := listAvailabilities(ctx, exec, userID, window)
+	if err != nil {
+		return nil, err
+	}
+	slots := make([]Slot, len(records))
+	for i, record := range records {
+		slots[i] = record.Slot
+	}
+	return slots, nil
 }
 
 func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Window) ([]Slot, error) {
 	if !window.valid() {
 		return nil, ErrInvalidRequest
 	}
-	if cutoff := ceilToQuarterHour(s.now()); window.From.Before(cutoff) {
-		window.From = cutoff
+	if now := s.now(); window.From.Before(now) {
+		window.From = now
 	}
-	if !window.From.Before(window.To) {
+	if window.To.Sub(window.From) < minSlotDuration {
 		return []Slot{}, nil
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -82,11 +108,11 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 		return nil, err
 	}
 	defer tx.Rollback()
-	open, err := readSlots(ctx, tx, windowFilter, userID, window)
+	open, err := readOpenSlots(ctx, tx, userID, window)
 	if err != nil {
 		return nil, err
 	}
-	occupied, err := readSlots(ctx, tx, eventWindowFilter, userID, window)
+	occupied, err := readEventSlots(ctx, tx, userID, window)
 	if err != nil {
 		return nil, err
 	}
@@ -96,8 +122,8 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 	return window.availableSlots(open, occupied...), nil
 }
 
-func readSlots(ctx context.Context, exec Executor, filter string, userID int64, window Window) ([]Slot, error) {
-	rows, err := exec.QueryContext(ctx, "SELECT start_at, end_at"+filter, userID, ceilUnix(window.To), window.From.Unix())
+func readEventSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, error) {
+	rows, err := exec.QueryContext(ctx, "SELECT start_at, end_at"+eventWindowFilter, userID, ceilUnix(window.To), window.From.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -113,41 +139,45 @@ func readSlots(ctx context.Context, exec Executor, filter string, userID int64, 
 	return ordered, rows.Err()
 }
 
-func (s *Service) Create(ctx context.Context, userID int64, slot Slot) (Availability, error) {
-	return s.save(ctx, userID, nil, slot)
+func (s *Service) Create(ctx context.Context, userID int64, input AvailabilityInput) (Availability, error) {
+	return s.save(ctx, userID, nil, input)
 }
 
-func (s *Service) Update(ctx context.Context, userID, id int64, slot Slot) (Availability, error) {
-	return s.save(ctx, userID, &id, slot)
+func (s *Service) Update(ctx context.Context, userID, id int64, input AvailabilityInput) (Availability, error) {
+	return s.save(ctx, userID, &id, input)
 }
 
-func insertAvailability(ctx context.Context, tx Executor, userID int64, slot Slot, now time.Time) (Availability, error) {
+func insertAvailability(ctx context.Context, tx Executor, userID int64, slot Slot, kind string, now time.Time) (Availability, error) {
 	row := tx.QueryRowContext(ctx, `
-		INSERT INTO calendar_availabilities (user_id, start_at, end_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?) RETURNING `+availabilityColumns,
-		userID, slot.StartAt.Unix(), slot.EndAt.Unix(), now.Unix(), now.Unix())
+		INSERT INTO calendar_availabilities (user_id, start_at, end_at, kind, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?) RETURNING `+availabilityColumns,
+		userID, slot.StartAt.Unix(), slot.EndAt.Unix(), kind, now.Unix(), now.Unix())
 	return scanAvailability(row)
 }
 
 func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID int64, slot Slot, now time.Time) error {
-	if !slot.valid() {
+	if !slot.Valid(maxAvailabilitySpan) {
 		return ErrInvalidRequest
 	}
-	open, err := readSlots(ctx, tx, windowFilter, userID, Window{slot.StartAt, slot.EndAt})
+	open, err := readOpenSlots(ctx, tx, userID, Window{slot.StartAt, slot.EndAt})
 	if err != nil {
 		return err
 	}
-	for _, gap := range subtractSlots([]Slot{slot}, open) {
-		if _, err := insertAvailability(ctx, tx, userID, gap, now); err != nil {
+	for _, gap := range subtractSlots([]Slot{slot}, mergeSlots(open)) {
+		if _, err := insertAvailability(ctx, tx, userID, gap, "offer_gap", now); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Service) save(ctx context.Context, userID int64, id *int64, slot Slot) (Availability, error) {
-	if !slot.valid() {
+func (s *Service) save(ctx context.Context, userID int64, id *int64, input AvailabilityInput) (Availability, error) {
+	if !input.Slot.Valid(maxAvailabilitySpan) || (input.Repeat != "" && input.Repeat != Weekly) {
 		return Availability{}, ErrInvalidRequest
+	}
+	kind := "once"
+	if input.Repeat == Weekly {
+		kind = Weekly
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -155,15 +185,15 @@ func (s *Service) save(ctx context.Context, userID int64, id *int64, slot Slot) 
 	}
 	defer tx.Rollback()
 
-	start, end := slot.StartAt.Unix(), slot.EndAt.Unix()
+	start, end := input.StartAt.Unix(), input.EndAt.Unix()
 	now := s.now()
 	var record Availability
 	if id == nil {
-		record, err = insertAvailability(ctx, tx, userID, slot, now)
+		record, err = insertAvailability(ctx, tx, userID, input.Slot, kind, now)
 	} else {
 		row := tx.QueryRowContext(ctx, `
-			UPDATE calendar_availabilities SET start_at = ?, end_at = ?, updated_at = ?
-			WHERE id = ? AND user_id = ? RETURNING `+availabilityColumns, start, end, now.Unix(), *id, userID)
+			UPDATE calendar_availabilities SET start_at = ?, end_at = ?, kind = ?, updated_at = ?
+			WHERE id = ? AND user_id = ? RETURNING `+availabilityColumns, start, end, kind, now.Unix(), *id, userID)
 		record, err = scanAvailability(row)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Availability{}, ErrAvailabilityNotFound
@@ -173,17 +203,18 @@ func (s *Service) save(ctx context.Context, userID int64, id *int64, slot Slot) 
 		return Availability{}, err
 	}
 
-	var overlaps bool
-	err = tx.QueryRowContext(ctx, `
-		SELECT EXISTS (
-			SELECT 1 FROM calendar_availabilities
-			WHERE user_id = ? AND id <> ? AND start_at < ? AND end_at > ?
-		)`, userID, record.ID, end, start).Scan(&overlaps)
-	if err != nil {
-		return Availability{}, err
-	}
-	if overlaps {
-		return Availability{}, ErrAvailabilityConflict
+	if kind == "once" {
+		var overlaps bool
+		err = tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM calendar_availabilities
+			WHERE user_id = ? AND id <> ? AND kind <> 'weekly' AND start_at < ? AND end_at > ?)`,
+			userID, record.ID, end, start).Scan(&overlaps)
+		if err != nil {
+			return Availability{}, err
+		}
+		if overlaps {
+			return Availability{}, ErrAvailabilityConflict
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Availability{}, err

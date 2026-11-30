@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -47,20 +48,27 @@ func parseCalendarWindow(raw string) (calendar.Window, error) {
 	return calendar.Window{From: from, To: to}, nil
 }
 
-func decodeAvailability(body io.Reader) (calendar.Slot, error) {
+func decodeAvailability(body io.Reader) (calendar.AvailabilityInput, error) {
 	var input struct {
-		StartAt *string `json:"start_at"`
-		EndAt   *string `json:"end_at"`
+		StartAt *string         `json:"start_at"`
+		EndAt   *string         `json:"end_at"`
+		Repeat  json.RawMessage `json:"repeat"`
 	}
 	if !decodeJSONBody(body, &input) || input.StartAt == nil || input.EndAt == nil {
-		return calendar.Slot{}, calendar.ErrInvalidRequest
+		return calendar.AvailabilityInput{}, calendar.ErrInvalidRequest
 	}
 	start, startOK := parseCalendarTime(*input.StartAt)
 	end, endOK := parseCalendarTime(*input.EndAt)
 	if !startOK || !endOK {
-		return calendar.Slot{}, calendar.ErrInvalidRequest
+		return calendar.AvailabilityInput{}, calendar.ErrInvalidRequest
 	}
-	return calendar.Slot{StartAt: start, EndAt: end}, nil
+	result := calendar.AvailabilityInput{Slot: calendar.Slot{StartAt: start, EndAt: end}}
+	if input.Repeat != nil {
+		if err := json.Unmarshal(input.Repeat, &result.Repeat); err != nil || result.Repeat == "" {
+			return calendar.AvailabilityInput{}, calendar.ErrInvalidRequest
+		}
+	}
+	return result, nil
 }
 
 func (h calendarHandlers) getOwn(c *gin.Context) {
@@ -98,13 +106,13 @@ func (h calendarHandlers) getPublic(c *gin.Context) {
 }
 
 func (h calendarHandlers) create(c *gin.Context) {
-	slot, err := decodeAvailability(c.Request.Body)
+	input, err := decodeAvailability(c.Request.Body)
 	if err != nil {
 		writeCalendarError(c, err)
 		return
 	}
 	userID := c.MustGet(authenticatedUser).(auth.User).ID
-	record, err := h.service.Create(c.Request.Context(), userID, slot)
+	record, err := h.service.Create(c.Request.Context(), userID, input)
 	if err != nil {
 		writeCalendarError(c, err)
 		return
@@ -118,13 +126,13 @@ func (h calendarHandlers) update(c *gin.Context) {
 		writeCalendarError(c, calendar.ErrInvalidRequest)
 		return
 	}
-	slot, err := decodeAvailability(c.Request.Body)
+	input, err := decodeAvailability(c.Request.Body)
 	if err != nil {
 		writeCalendarError(c, err)
 		return
 	}
 	userID := c.MustGet(authenticatedUser).(auth.User).ID
-	record, err := h.service.Update(c.Request.Context(), userID, id, slot)
+	record, err := h.service.Update(c.Request.Context(), userID, id, input)
 	if err != nil {
 		writeCalendarError(c, err)
 		return

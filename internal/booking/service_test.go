@@ -43,7 +43,7 @@ func newBookingFixture(t *testing.T) *bookingFixture {
 
 func (f *bookingFixture) open(t *testing.T, seller int64, slot calendar.Slot) calendar.Availability {
 	t.Helper()
-	result, err := f.calendars.Create(t.Context(), seller, slot)
+	result, err := f.calendars.Create(t.Context(), seller, calendar.AvailabilityInput{Slot: slot})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +144,42 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	f.state(t, rebooked, Accepted)
 }
 
+func TestBookingAtNextWholeMinute(t *testing.T) {
+	f := newBookingFixture(t)
+	f.open(t, 2, f.slot)
+	start := f.slot.StartAt.Add(3 * time.Minute)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}
+	f.clock = start.Add(-time.Second)
+	b := f.create(t, 1, 2, slot)
+	f.clock = start
+	if _, err := f.Accept(t.Context(), 2, b.ID, b.Version); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBookingAndEventStorageMinuteBounds(t *testing.T) {
+	f := newBookingFixture(t)
+	f.open(t, 2, f.slot)
+	b := f.create(t, 1, 2, f.slot)
+	for _, table := range []struct{ name, insert string }{
+		{"offer", `INSERT INTO booking_offers (booking_id, offer_no, proposer_role, proposer_no, start_at, end_at, price_cents, title, created_at)
+			VALUES (?, 2, 'seller', 1, ?, ?, 100, 'meeting', 0)`},
+		{"event", `INSERT INTO calendar_events (booking_id, user_id, start_at, end_at, title, created_at)
+			VALUES (?, 2, ?, ?, 'meeting', 0)`},
+	} {
+		t.Run(table.name, func(t *testing.T) {
+			for _, bounds := range [][2]int64{{180, 420}, {181, 481}, {180, 481}, {180, 180 + 86400 + 60}} {
+				if _, err := f.db.ExecContext(t.Context(), table.insert, b.ID, bounds[0], bounds[1]); err == nil {
+					t.Fatalf("stored invalid bounds %v", bounds)
+				}
+			}
+			if _, err := f.db.ExecContext(t.Context(), table.insert, b.ID, 180, 480); err != nil {
+				t.Fatalf("5-minute interval: %v", err)
+			}
+		})
+	}
+}
+
 func TestBookingUpgradeUsesExistingAvailability(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "existing.db")
@@ -164,7 +200,7 @@ func TestBookingUpgradeUsesExistingAvailability(t *testing.T) {
 	now := time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	slot := calendar.Slot{StartAt: now.Add(72 * time.Hour), EndAt: now.Add(73 * time.Hour)}
-	record, err := calendar.NewServiceWithClock(original, clock).Create(ctx, 2, slot)
+	record, err := calendar.NewServiceWithClock(original, clock).Create(ctx, 2, calendar.AvailabilityInput{Slot: slot})
 	if err != nil {
 		t.Fatal(err)
 	}

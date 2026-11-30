@@ -84,7 +84,7 @@ func (s *Service) checkEventConflicts(ctx context.Context, conn *sql.Conn, b Sum
 }
 
 func (s *Service) prepareOfferSlot(ctx context.Context, conn *sql.Conn, b Booking, role Role, slot calendar.Slot, now time.Time) error {
-	cutoff := calendar.CeilToQuarterHour(now)
+	cutoff := calendar.CeilToMinute(now)
 	if slot.StartAt.Before(cutoff) {
 		return ErrInvalidRequest
 	}

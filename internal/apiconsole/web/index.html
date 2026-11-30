@@ -55,9 +55,9 @@
             <optgroup label="日历与开放时段">
               <option data-route="GET /api/calendar" data-fields="from to">查看我的日历</option>
               <option data-route="GET /api/users/:userId/calendar" data-fields="from to">查看公开日历</option>
-              <option data-route="POST /api/calendar/availabilities" data-fields="start_at end_at">创建开放时段</option>
-              <option data-route="PUT /api/calendar/availabilities/:availabilityId" data-fields="start_at end_at">更新开放时段</option>
-              <option data-route="DELETE /api/calendar/availabilities/:availabilityId">删除开放时段</option>
+              <option data-route="POST /api/calendar/availabilities" data-fields="start_at end_at repeat">创建开放时段</option>
+              <option data-route="PUT /api/calendar/availabilities/:availabilityId" data-fields="start_at end_at repeat">更新开放时段或整组规则</option>
+              <option data-route="DELETE /api/calendar/availabilities/:availabilityId">删除开放时段或整组规则</option>
             </optgroup>
             <optgroup label="预约与报价">
               <option data-route="POST /api/bookings" data-fields="seller_id start_at end_at price_cents title">创建预约</option>
@@ -95,10 +95,11 @@
           <label>状态<select name="status"><option value="">全部</option><option value="pending">待处理</option><option value="accepted">已接受</option><option value="rejected">已拒绝</option><option value="cancelled">已取消</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
           <label>分页游标<input name="cursor" placeholder="留空从第一页开始"></label>
-          <label>查询起点<input name="from" type="datetime-local" step="any"></label>
-          <label>查询终点<input name="to" type="datetime-local" step="any"></label>
-          <label>时段开始<input name="start_at" type="datetime-local" step="any"></label>
-          <label>时段结束<input name="end_at" type="datetime-local" step="any"></label>
+          <label>查询起点（北京时间）<input name="from" type="datetime-local" step="any"></label>
+          <label>查询终点（北京时间）<input name="to" type="datetime-local" step="any"></label>
+          <label>时段开始（北京时间）<input name="start_at" type="datetime-local" step="60" required></label>
+          <label>时段结束（北京时间）<input name="end_at" type="datetime-local" step="60" required></label>
+          <label>重复方式<select name="repeat"><option value="">单次</option><option value="weekly">每周重复</option></select></label>
           <label>报价（分）<input name="price_cents" type="number" step="any" value="20000"></label>
           <label>预约标题<input name="title" value="时间咨询"></label>
         </div>
@@ -157,6 +158,7 @@
         <div class="details-body"><pre id="request-body"></pre></div>
       </details>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
+      <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
     </section>
   </main>
   <script id="llm-samples" type="application/json">{{.LLMExamples}}</script>

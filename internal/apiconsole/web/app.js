@@ -10,6 +10,7 @@ const lastRequest = document.getElementById("last-request");
 const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
+const editAvailabilities = document.getElementById("edit-availabilities");
 const statusOutput = document.getElementById("status");
 const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
@@ -22,22 +23,20 @@ function resetPreview(requestLabel, status) {
   requestBody.textContent = "";
   responseBody.textContent = "";
   responseBody.hidden = true;
+  editAvailabilities.replaceChildren();
 }
 
 function field(name) {
   return form.elements.namedItem(name);
 }
 
-function localDateTime(date) {
-  const offset = date.getTimezoneOffset() * 60000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+function beijingDateTime(date) {
+  return new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 16);
 }
 
 function defaultTime(daysAhead, hour) {
-  const date = new Date();
-  date.setDate(date.getDate() + daysAhead);
-  date.setHours(hour, 0, 0, 0);
-  return localDateTime(date);
+  const day = beijingDateTime(new Date(Date.now() + daysAhead * 86400000)).slice(0, 10);
+  return day + "T" + String(hour).padStart(2, "0") + ":00";
 }
 
 field("from").value = defaultTime(0, 0);
@@ -109,8 +108,9 @@ examples.addEventListener("click", event => {
 function readValue(name) {
   const input = field(name);
   if (name === "tags") return input.value.split("\n").filter(tag => tag.trim() !== "");
+  if (name === "repeat" && input.value === "") return undefined;
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
-  if (input.type === "datetime-local" && input.value) return new Date(input.value).toISOString();
+  if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
   return input.value;
 }
 
@@ -131,6 +131,33 @@ function buildRequest(method, pattern, names) {
   return { path, body: method !== "GET" && names.length ? body : undefined };
 }
 
+function fillAvailability(record) {
+  const first = record.first_slot ?? record;
+  field("availabilityId").value = record.id;
+  field("repeat").value = record.repeat ?? "";
+  field("start_at").value = beijingDateTime(new Date(first.start_at));
+  field("end_at").value = beijingDateTime(new Date(first.end_at));
+}
+
+function showAvailabilityEdits(records) {
+  const shown = new Set();
+  for (const record of records) {
+    if (shown.has(record.id)) continue;
+    shown.add(record.id);
+    const button = document.createElement("button");
+    button.type = "button";
+    const date = beijingDateTime(new Date(record.start_at)).replace("T", " ");
+    button.textContent = (record.repeat === "weekly" ? "编辑整组" : "编辑单次") + " · " + date + " · #" + record.id;
+    button.addEventListener("click", () => {
+      operation.selectedIndex = operation.querySelector('[data-route="PUT /api/calendar/availabilities/:availabilityId"]').index;
+      selectOperation();
+      fillAvailability(record);
+      field("start_at").focus();
+    });
+    editAvailabilities.append(button);
+  }
+}
+
 function applyResponse(pattern, data) {
   if (data?.user) {
     identity.textContent = "当前账号 " + data.user.email + " · ID " + data.user.id;
@@ -139,7 +166,8 @@ function applyResponse(pattern, data) {
   if (pattern === "/api/auth/logout") {
     identity.textContent = "当前未登录";
   }
-  if (data?.availability) field("availabilityId").value = data.availability.id;
+  if (data?.availability) fillAvailability(data.availability);
+  if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar.availabilities);
   if (pattern === "/api/profile" && data?.profile) {
     const profile = data.profile;
     for (const name of ["handle", "nickname", "city", "gender", "bio", "avatar", "expected_hourly_rate_cents"]) {
@@ -153,8 +181,8 @@ function applyResponse(pattern, data) {
     field("bookingId").value = id;
     field("expected_version").value = version;
     field("seller_id").value = seller_id;
-    field("start_at").value = localDateTime(new Date(latest_offer.start_at));
-    field("end_at").value = localDateTime(new Date(latest_offer.end_at));
+    field("start_at").value = beijingDateTime(new Date(latest_offer.start_at));
+    field("end_at").value = beijingDateTime(new Date(latest_offer.end_at));
     field("price_cents").value = latest_offer.price_cents;
     field("title").value = latest_offer.title;
   }

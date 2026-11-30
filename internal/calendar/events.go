@@ -76,7 +76,7 @@ func listEvents(ctx context.Context, exec Executor, userID int64, window Window)
 }
 
 func (s *Service) CoversAvailability(ctx context.Context, exec Executor, sellerID int64, slot Slot) (bool, error) {
-	open, err := readSlots(ctx, exec, windowFilter, sellerID, Window{slot.StartAt, slot.EndAt})
+	open, err := readOpenSlots(ctx, exec, sellerID, Window{slot.StartAt, slot.EndAt})
 	if err != nil {
 		return false, err
 	}
