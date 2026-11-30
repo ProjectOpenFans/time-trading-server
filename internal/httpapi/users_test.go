@@ -40,7 +40,7 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := []any{map[string]any{
-		"user_id": float64(id), "nickname": "小明", "bio": "周末写 Go", "city": "上海",
+		"user_id": float64(id), "handle": "MING", "nickname": "小明", "bio": "周末写 Go", "city": "上海",
 		"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{"摄影", "Go"},
 	}}
 	for _, session := range []*http.Cookie{nil, cookie, expired} {
@@ -60,8 +60,8 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		}
 	}
 	_, err := db.ExecContext(t.Context(), `
-		INSERT INTO profiles (user_id, nickname, city, gender, avatar, created_at, updated_at)
-		SELECT id, 'name', 'city', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
+		INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
+		SELECT id, 'USER' || id, 'name', 'city', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
 	if err != nil {
 		t.Fatal(err)
 	}

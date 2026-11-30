@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,6 +17,20 @@ import (
 
 type profileHandlers struct {
 	service *profile.Service
+}
+
+func (h profileHandlers) handleAvailability(c *gin.Context) {
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["handle"]) != 1 {
+		writeProfileError(c, profile.ErrInvalidRequest)
+		return
+	}
+	available, err := h.service.HandleAvailable(c.Request.Context(), query.Get("handle"))
+	if err != nil {
+		writeProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"available": available})
 }
 
 func (h profileHandlers) getOwn(c *gin.Context) {
@@ -82,6 +97,10 @@ func writeProfileError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, profile.ErrInvalidRequest):
 		writeError(c, http.StatusBadRequest, "invalid_request", "资料或请求格式不正确")
+	case errors.Is(err, profile.ErrHandleTaken):
+		writeError(c, http.StatusConflict, "handle_taken", "该公开 ID 已被占用")
+	case errors.Is(err, profile.ErrHandleImmutable):
+		writeError(c, http.StatusConflict, "handle_immutable", "公开 ID 设定后不能修改")
 	case errors.Is(err, profile.ErrNotFound):
 		writeError(c, http.StatusNotFound, "profile_not_found", "资料不存在")
 	default:

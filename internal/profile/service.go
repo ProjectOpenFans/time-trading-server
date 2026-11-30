@@ -16,6 +16,16 @@ func NewService(db *sql.DB) *Service {
 	return &Service{db: db, now: time.Now}
 }
 
+func (s *Service) HandleAvailable(ctx context.Context, handle string) (bool, error) {
+	handle, err := normalizeHandle(handle)
+	if err != nil {
+		return false, err
+	}
+	var available bool
+	err = s.db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM profiles WHERE handle = ?)", handle).Scan(&available)
+	return available, err
+}
+
 func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profile, bool, error) {
 	input, err := input.normalize()
 	if err != nil {
@@ -30,16 +40,26 @@ func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profil
 	now := s.now().Unix()
 	var createdAt, updatedAt int64
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO profiles (user_id, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(user_id) DO NOTHING RETURNING created_at, updated_at
-	`, userID, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, now, now).Scan(&createdAt, &updatedAt)
+		INSERT INTO profiles (user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT DO NOTHING RETURNING created_at, updated_at
+	`, userID, input.Handle, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, now, now).Scan(&createdAt, &updatedAt)
 	created := err == nil
 	if errors.Is(err, sql.ErrNoRows) {
 		err = tx.QueryRowContext(ctx, `
 			UPDATE profiles SET nickname = ?, bio = ?, city = ?, gender = ?, avatar = ?, expected_hourly_rate_cents = ?, updated_at = ?
-			WHERE user_id = ? RETURNING created_at, updated_at
-		`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID).Scan(&createdAt, &updatedAt)
+			WHERE user_id = ? AND handle = ? RETURNING created_at, updated_at
+		`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID, input.Handle).Scan(&createdAt, &updatedAt)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		var hasProfile bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)", userID).Scan(&hasProfile); err != nil {
+			return Profile{}, false, err
+		}
+		if hasProfile {
+			return Profile{}, false, ErrHandleImmutable
+		}
+		return Profile{}, false, ErrHandleTaken
 	}
 	if err != nil {
 		return Profile{}, false, err
@@ -68,9 +88,9 @@ func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error
 	var p Profile
 	var createdAt, updatedAt int64
 	err = tx.QueryRowContext(ctx, `
-		SELECT user_id, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at
+		SELECT user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at
 		FROM profiles WHERE user_id = ?
-	`, userID).Scan(&p.UserID, &p.Nickname, &p.Bio, &p.City, &p.Gender, &p.Avatar, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt)
+	`, userID).Scan(&p.UserID, &p.Handle, &p.Nickname, &p.Bio, &p.City, &p.Gender, &p.Avatar, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Profile{}, ErrNotFound
 	}

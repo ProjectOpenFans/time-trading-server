@@ -50,7 +50,7 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor) (ListPage, error) {
-	query := `SELECT user_id, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at FROM profiles`
+	query := `SELECT user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at FROM profiles`
 	var args []any
 	if after != nil {
 		query += ` WHERE (created_at, user_id) < (?, ?)`
@@ -73,7 +73,7 @@ func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor)
 			continue
 		}
 		var item ListItem
-		if err := rows.Scan(&item.UserID, &item.Nickname, &item.Bio, &item.City, &item.Gender, &item.Avatar, &item.ExpectedHourlyRateCents, &last.CreatedAt); err != nil {
+		if err := rows.Scan(&item.UserID, &item.Handle, &item.Nickname, &item.Bio, &item.City, &item.Gender, &item.Avatar, &item.ExpectedHourlyRateCents, &last.CreatedAt); err != nil {
 			return ListPage{}, err
 		}
 		item.Tags = []string{}

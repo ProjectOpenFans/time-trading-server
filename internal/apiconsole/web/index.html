@@ -45,8 +45,9 @@
               <option data-route="POST /api/auth/logout">退出登录</option>
             </optgroup>
             <optgroup label="资料与用户">
+              <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
-              <option data-route="PUT /api/profile" data-fields="nickname city gender bio avatar tags expected_hourly_rate_cents">保存我的资料</option>
+              <option data-route="PUT /api/profile" data-fields="handle nickname city gender bio avatar tags expected_hourly_rate_cents">保存我的资料</option>
               <option data-route="GET /api/users" data-fields="limit cursor">用户列表</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
             </optgroup>
@@ -80,6 +81,7 @@
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
           <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
+          <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
           <label>城市<input name="city" value="上海"></label>
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>

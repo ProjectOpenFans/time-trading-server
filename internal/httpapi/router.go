@@ -38,6 +38,7 @@ func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, cal
 	routes.GET("/me", authenticated, currentUser)
 
 	profileAPI := profileHandlers{service: profiles}
+	router.GET("/api/handles/availability", profileAPI.handleAvailability)
 	router.GET("/api/profile", authenticated, profileAPI.getOwn)
 	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.upsert)
 	router.GET("/api/users", profileAPI.list)

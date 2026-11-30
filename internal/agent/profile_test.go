@@ -18,7 +18,7 @@ import (
 
 func TestProfileProjectionFields(t *testing.T) {
 	mapped := map[string]string{"nickname": "nickname", "bio": "bio", "city": "city", "gender": "gender", "tags": "tags", "expected_hourly_rate_cents": "expected_hourly_rate"}
-	ignored := []string{"avatar", "user_id", "created_at", "updated_at"}
+	ignored := []string{"avatar", "user_id", "handle", "created_at", "updated_at"}
 	remaining := make(map[string]bool)
 	view := reflect.TypeFor[selfProfileView]()
 	for field := range view.Fields() {
@@ -65,11 +65,12 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	}
 	profiles := profile.NewService(db)
 	rate := int64(20000)
-	input := profile.Input{Nickname: `林 "青" <user>`, Bio: "旧简介", City: "上海", Gender: "female", Avatar: "https://example.test/pic", Tags: []string{"<photo>"}, ExpectedHourlyRateCents: &rate}
+	input := profile.Input{Handle: "LIN", Nickname: `林 "青" <user>`, Bio: "旧简介", City: "上海", Gender: "female", Avatar: "https://example.test/pic", Tags: []string{"<photo>"}, ExpectedHourlyRateCents: &rate}
 	if _, _, err := profiles.Upsert(ctx, 1, input); err != nil {
 		t.Fatal(err)
 	}
 	other := input
+	other.Handle = "BOB"
 	other.Nickname = "other"
 	other.Tags = []string{"design"}
 	other.ExpectedHourlyRateCents = nil

@@ -24,6 +24,7 @@ func saveListProfile(t *testing.T, s *Service, id, second int64, tags ...string)
 	t.Helper()
 	s.now = func() time.Time { return time.Unix(second, 0) }
 	input := sampleInput()
+	input.Handle = fmt.Sprintf("USER%d", id)
 	input.Tags = tags
 	if _, _, err := s.Upsert(t.Context(), id, input); err != nil {
 		t.Fatal(err)

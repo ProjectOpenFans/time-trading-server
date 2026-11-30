@@ -34,6 +34,7 @@
       "key": "buyer",
       "email": "buyer@example.test",
       "profile": {
+        "handle": "XIAOLIN",
         "nickname": "小林",
         "city": "上海",
         "gender": "female",
@@ -46,6 +47,7 @@
       "key": "photographer",
       "email": "photo-seller@example.test",
       "profile": {
+        "handle": "ZHOU35",
         "nickname": "周远",
         "city": "杭州",
         "gender": "male",
@@ -63,6 +65,7 @@
       "key": "designer",
       "email": "design-seller@example.test",
       "profile": {
+        "handle": "QIAOYI",
         "nickname": "乔一",
         "city": "上海",
         "gender": "female",

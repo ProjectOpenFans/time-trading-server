@@ -16,8 +16,8 @@ import (
 )
 
 const ownProfilePath = "/api/profile"
-const firstProfileBody = `{"nickname":"小明","bio":"周末写 Go","city":"上海","gender":"male","avatar":"https://example.com/a.png","tags":["摄影","Go"]}`
-const secondProfileBody = `{"nickname":"小红","bio":"工作日","city":"北京","gender":"female","avatar":"http://example.com/b.png","tags":["Go","音乐","摄影"]}`
+const firstProfileBody = `{"handle":"MING","nickname":"小明","bio":"周末写 Go","city":"上海","gender":"male","avatar":"https://example.com/a.png","tags":["摄影","Go"]}`
+const secondProfileBody = `{"handle":"MING","nickname":"小红","bio":"工作日","city":"北京","gender":"female","avatar":"http://example.com/b.png","tags":["Go","音乐","摄影"]}`
 
 func profileRequest(router http.Handler, method, path, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -58,7 +58,7 @@ func expectProfile(t *testing.T, resp *httptest.ResponseRecorder, status int) pr
 		t.Fatal(err)
 	}
 	fields := wire["profile"]
-	expected := []string{"user_id", "nickname", "bio", "city", "gender", "avatar", "tags", "created_at", "updated_at"}
+	expected := []string{"user_id", "handle", "nickname", "bio", "city", "gender", "avatar", "tags", "created_at", "updated_at"}
 	if len(wire) != 1 || len(fields) != len(expected) {
 		t.Fatalf("unexpected profile response: %s", resp.Body.String())
 	}
@@ -95,7 +95,8 @@ func TestProfileFlowAndOwnership(t *testing.T) {
 		}
 	}
 	first := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, alice, ""), 201)
-	other := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, bob, ""), 201)
+	bobBody := strings.Replace(firstProfileBody, `"MING"`, `"BOB"`, 1)
+	other := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, bobBody, bob, ""), 201)
 	if first.UserID != aliceID || other.UserID != bobID || first.Bio != "周末写 Go" {
 		t.Fatalf("created profiles: %+v, %+v", first, other)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -12,11 +13,16 @@ import (
 )
 
 var (
-	ErrInvalidRequest = errors.New("invalid profile input")
-	ErrNotFound       = errors.New("profile not found")
+	ErrInvalidRequest  = errors.New("invalid profile input")
+	ErrNotFound        = errors.New("profile not found")
+	ErrHandleTaken     = errors.New("profile handle already taken")
+	ErrHandleImmutable = errors.New("profile handle is immutable")
 )
 
+var handlePattern = regexp.MustCompile(`^[A-Za-z0-9]{3,10}$`)
+
 type Input struct {
+	Handle                  string   `json:"handle"`
 	Nickname                string   `json:"nickname"`
 	Bio                     string   `json:"bio"`
 	City                    string   `json:"city"`
@@ -39,7 +45,19 @@ func hasForbiddenText(value string) bool {
 	}) >= 0
 }
 
+func normalizeHandle(value string) (string, error) {
+	if !handlePattern.MatchString(value) || strings.Trim(value, "0123456789") == "" {
+		return "", ErrInvalidRequest
+	}
+	return strings.ToUpper(value), nil
+}
+
 func (in Input) normalize() (Input, error) {
+	handle, err := normalizeHandle(in.Handle)
+	if err != nil {
+		return Input{}, err
+	}
+	in.Handle = handle
 	for _, field := range []*string{&in.Nickname, &in.Bio, &in.City, &in.Gender, &in.Avatar} {
 		if hasForbiddenText(*field) {
 			return Input{}, ErrInvalidRequest

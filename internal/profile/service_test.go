@@ -13,7 +13,7 @@ import (
 
 func sampleInput() Input {
 	return Input{
-		Nickname: "小明", Bio: "周末写 Go", City: "上海", Gender: "male",
+		Handle: "MING", Nickname: "小明", Bio: "周末写 Go", City: "上海", Gender: "male",
 		Avatar: "https://bucket.cos.ap-shanghai.myqcloud.com/avatar.png", Tags: []string{"Go", "摄影"},
 	}
 }
@@ -33,6 +33,7 @@ func newProfileService(t *testing.T) *Service {
 
 func TestProfileTextBoundaries(t *testing.T) {
 	in := Input{
+		Handle:   "MING",
 		Nickname: strings.Repeat("名", 30), Bio: strings.Repeat("文", 40),
 		City: strings.Repeat("市", 50), Gender: "female",
 		Avatar: "http://example.com/" + strings.Repeat("a", 2048-len("http://example.com/")),

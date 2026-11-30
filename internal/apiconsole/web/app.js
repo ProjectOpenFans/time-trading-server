@@ -142,7 +142,7 @@ function applyResponse(pattern, data) {
   if (data?.availability) field("availabilityId").value = data.availability.id;
   if (pattern === "/api/profile" && data?.profile) {
     const profile = data.profile;
-    for (const name of ["nickname", "city", "gender", "bio", "avatar", "expected_hourly_rate_cents"]) {
+    for (const name of ["handle", "nickname", "city", "gender", "bio", "avatar", "expected_hourly_rate_cents"]) {
       field(name).value = profile[name] ?? "";
     }
     field("tags").value = profile.tags.join("\n");

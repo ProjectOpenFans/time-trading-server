@@ -15,8 +15,8 @@ func TestProfileHourlyRateDatabaseLimit(t *testing.T) {
 	defer db.Close()
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO users (id, email, password_hash, created_at, updated_at) VALUES (1, 'a@example.com', 'hash', 0, 0);
-		INSERT INTO profiles (user_id, nickname, city, gender, avatar, created_at, updated_at)
-		VALUES (1, '小明', '上海', 'male', 'https://example.com/a.png', 0, 0);
+		INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
+		VALUES (1, 'MING', '小明', '上海', 'male', 'https://example.com/a.png', 0, 0);
 		INSERT INTO profile_tags (user_id, position, tag) VALUES (1, 0, '音乐');
 	`); err != nil {
 		t.Fatal(err)

@@ -21,6 +21,10 @@ CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS profiles (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    handle TEXT NOT NULL UNIQUE CHECK (
+        typeof(handle) = 'text' AND length(handle) BETWEEN 3 AND 10 AND instr(handle, char(0)) = 0 AND
+        handle NOT GLOB '*[^A-Z0-9]*' AND handle GLOB '*[A-Z]*'
+    ),
     nickname TEXT NOT NULL CHECK (nickname != ''),
     bio TEXT NOT NULL DEFAULT '',
     city TEXT NOT NULL CHECK (city != ''),
@@ -35,6 +39,13 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 
 CREATE INDEX IF NOT EXISTS idx_profiles_created_at_user_id ON profiles(created_at DESC, user_id DESC);
+
+CREATE TRIGGER IF NOT EXISTS profiles_handle_immutable
+BEFORE UPDATE OF handle ON profiles
+WHEN NEW.handle <> OLD.handle
+BEGIN
+    SELECT RAISE(ABORT, 'profile handle is immutable');
+END;
 
 CREATE TABLE IF NOT EXISTS profile_tags (
     user_id INTEGER NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
