@@ -1,0 +1,130 @@
+package testui
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/llm"
+	"time-trading-server/internal/profile"
+)
+
+//go:embed test-seed.json
+var testSeedJSON string
+
+type seedSlot struct {
+	DaysAhead int `json:"days_ahead"`
+	StartHour int `json:"start_hour"`
+	EndHour   int `json:"end_hour"`
+}
+
+func (s seedSlot) relativeTo(now time.Time) calendar.Slot {
+	year, month, day := now.Date()
+	return calendar.Slot{
+		StartAt: time.Date(year, month, day+s.DaysAhead, s.StartHour, 0, 0, 0, now.Location()),
+		EndAt:   time.Date(year, month, day+s.DaysAhead, s.EndHour, 0, 0, 0, now.Location()),
+	}
+}
+
+type llmExample struct {
+	Label      string                     `json:"label"`
+	Prompt     string                     `json:"prompt"`
+	System     string                     `json:"system,omitempty"`
+	ImageURL   string                     `json:"image_url,omitempty"`
+	Model      string                     `json:"model,omitempty"`
+	Format     string                     `json:"format,omitempty"`
+	Tools      []llm.Tool                 `json:"tools,omitempty"`
+	ToolChoice string                     `json:"tool_choice,omitempty"`
+	ExtraBody  map[string]json.RawMessage `json:"extra_body,omitempty"`
+}
+
+type testSeed struct {
+	Password    string       `json:"password"`
+	LLMExamples []llmExample `json:"llm_examples"`
+	Accounts    []struct {
+		Key            string         `json:"key"`
+		Email          string         `json:"email"`
+		Profile        *profile.Input `json:"profile"`
+		Availabilities []seedSlot     `json:"availabilities"`
+	} `json:"accounts"`
+	Bookings []struct {
+		Buyer      string   `json:"buyer"`
+		Seller     string   `json:"seller"`
+		Title      string   `json:"title"`
+		PriceCents int64    `json:"price_cents"`
+		Slot       seedSlot `json:"slot"`
+		Accepted   bool     `json:"accepted"`
+	} `json:"bookings"`
+}
+
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service) (pageData, error) {
+	var seed testSeed
+	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&seed); err != nil {
+		return pageData{}, fmt.Errorf("read test-seed.json: %w", err)
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return pageData{}, fmt.Errorf("read test-seed.json: unexpected trailing data")
+	}
+	now := time.Now()
+	examples := pageData{Password: seed.Password, LLMExamples: seed.LLMExamples}
+	userIDs := make(map[string]int64)
+	for _, account := range seed.Accounts {
+		if account.Key == "" || userIDs[account.Key] != 0 {
+			return pageData{}, fmt.Errorf("missing or duplicate test account key %q", account.Key)
+		}
+		session, err := accounts.Register(ctx, auth.Credentials{Email: account.Email, Password: seed.Password})
+		if err != nil {
+			return pageData{}, fmt.Errorf("register %s: %w", account.Key, err)
+		}
+		if err := accounts.Logout(ctx, session.Token); err != nil {
+			return pageData{}, fmt.Errorf("close registration session for %s: %w", account.Key, err)
+		}
+		id := session.User.ID
+		if account.Profile != nil {
+			if _, _, err := profiles.Upsert(ctx, id, *account.Profile); err != nil {
+				return pageData{}, fmt.Errorf("create profile for %s: %w", account.Key, err)
+			}
+		}
+		for _, available := range account.Availabilities {
+			if _, err := calendars.Create(ctx, id, available.relativeTo(now)); err != nil {
+				return pageData{}, fmt.Errorf("create availability for %s: %w", account.Key, err)
+			}
+		}
+		userIDs[account.Key] = id
+		examples.Accounts = append(examples.Accounts, session.User)
+	}
+
+	for _, sample := range seed.Bookings {
+		buyer, seller := userIDs[sample.Buyer], userIDs[sample.Seller]
+		if buyer == 0 || seller == 0 {
+			return pageData{}, fmt.Errorf("unknown participant in test booking %q", sample.Title)
+		}
+		input := booking.Input{
+			SellerID: seller,
+			Terms: booking.Terms{
+				Slot: sample.Slot.relativeTo(now), Title: sample.Title, PriceCents: sample.PriceCents,
+			},
+		}
+		b, err := bookings.Create(ctx, buyer, input)
+		if err != nil {
+			return pageData{}, fmt.Errorf("create test booking %q: %w", sample.Title, err)
+		}
+		if sample.Accepted {
+			b, err = bookings.Accept(ctx, seller, b.ID, b.Version)
+			if err != nil {
+				return pageData{}, fmt.Errorf("accept test booking %q: %w", sample.Title, err)
+			}
+		}
+		examples.Bookings = append(examples.Bookings, b.Summary)
+	}
+	return examples, nil
+}

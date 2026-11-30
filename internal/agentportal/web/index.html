@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Agent Portal · 本地工作台</title>
+  <link rel="stylesheet" href="./theme.css">
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span><b>Time Trading</b></span>
+      <span class="app-title">Agent Portal</span>
+      <div class="header-actions">
+        <button id="library-toggle" type="button" aria-controls="library" aria-expanded="false">资源</button>
+        <button id="refresh" type="button">刷新工作区</button>
+      </div>
+    </div>
+  </header>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <button id="scrim" type="button" aria-label="关闭项目资源" hidden></button>
+  <div class="workspace-frame layout" id="workspace">
+    <aside id="library" aria-label="项目资源">
+      <h2 class="library-title">项目资源</h2>
+      <nav id="resources" aria-label="选择编辑资源"></nav>
+    </aside>
+    <main id="editor" aria-label="资源编辑器" aria-busy="true">
+      <p class="muted">正在读取本地项目…</p>
+    </main>
+    <section id="chat" aria-labelledby="chat-title">
+      <div class="pane-heading">
+        <h2 id="chat-title">试聊</h2>
+        <button id="start-chat" class="primary" type="button" disabled>用草稿试聊</button>
+      </div>
+      <details id="trial-setup" class="surface-details">
+        <summary>试聊配置<span id="trial-target"></span></summary>
+        <div id="trial-options" class="details-body"></div>
+      </details>
+      <div id="chat-history" aria-label="会话记录"></div>
+      <form id="composer">
+        <label for="question" class="sr-only">给 Agent 的消息</label>
+        <textarea id="question" rows="3" placeholder="先用草稿开启试聊" disabled required></textarea>
+        <div class="composer-actions">
+          <button id="stop-chat" class="quiet" type="button" hidden>取消本轮</button>
+          <button id="send-chat" class="primary" type="submit" disabled>发送</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

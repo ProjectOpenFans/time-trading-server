@@ -1,0 +1,60 @@
+package testui
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"fmt"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/profile"
+	"time-trading-server/internal/uitheme"
+)
+
+//go:embed web
+var testUI embed.FS
+
+type pageData struct {
+	Password    string
+	Accounts    []auth.User
+	Bookings    []booking.Summary
+	LLMExamples []llmExample
+}
+
+func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service) error {
+	examples, err := seedTestData(ctx, accounts, profiles, calendars, bookings)
+	if err != nil {
+		return fmt.Errorf("seed in-memory database: %w", err)
+	}
+	if err := registerPage(router, examples); err != nil {
+		return fmt.Errorf("prepare test UI: %w", err)
+	}
+	return nil
+}
+
+func registerPage(router *gin.Engine, examples pageData) error {
+	page, err := template.ParseFS(testUI, "web/index.html")
+	if err != nil {
+		return err
+	}
+	var rendered bytes.Buffer
+	if err := page.Execute(&rendered, examples); err != nil {
+		return err
+	}
+	router.Match([]string{http.MethodGet, http.MethodHead}, "/test-ui", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		http.ServeContent(c.Writer, c.Request, "index.html", time.Time{}, bytes.NewReader(rendered.Bytes()))
+	})
+	for _, name := range []string{"app.css", "app.js", "llm.js"} {
+		router.StaticFileFS("/test-ui/"+name, "web/"+name, http.FS(testUI))
+	}
+	router.StaticFileFS("/test-ui/theme.css", "theme.css", http.FS(uitheme.Files))
+	return nil
+}

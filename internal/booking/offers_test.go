@@ -1,0 +1,438 @@
+package booking
+
+import (
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"time-trading-server/internal/calendar"
+)
+
+func (f *bookingFixture) propose(t *testing.T, b Booking, actor int64, terms Terms) Booking {
+	t.Helper()
+	got, err := f.AddOffer(t.Context(), actor, b.ID, b.Version, terms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	used := b.OffersUsed
+	author, recipient := Buyer, Seller
+	ordinal := used.Buyer + 1
+	if actor == b.SellerID {
+		author, recipient = Seller, Buyer
+		used.Seller++
+		ordinal = used.Seller
+	} else {
+		used.Buyer++
+	}
+	want := Offer{OfferNo: len(b.Offers) + 1, ProposerRole: author, ProposerNo: ordinal, Terms: terms, CreatedAt: f.clock.UTC().Truncate(time.Second)}
+	if got.ID != b.ID || got.BuyerID != b.BuyerID || got.SellerID != b.SellerID || got.Status != Pending ||
+		got.Version != b.Version+1 || got.CreatedAt != b.CreatedAt || got.UpdatedAt != want.CreatedAt ||
+		got.AwaitingRole == nil || *got.AwaitingRole != recipient || got.OffersUsed != used || got.LatestOffer != want ||
+		!slices.Equal(got.Offers, append(slices.Clone(b.Offers), want)) {
+		t.Fatalf("offer from %d: got %+v, wanted %+v after %+v", actor, got, want, b)
+	}
+	return got
+}
+
+func (f *bookingFixture) assertStored(t *testing.T, want Booking) {
+	t.Helper()
+	got, err := f.Get(t.Context(), want.BuyerID, want.ID)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("stored booking = %+v, %v; want %+v", got, err, want)
+	}
+	f.state(t, want, want.Status)
+}
+
+func TestBookingSixOffers(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		actors   []int64
+		decision Status
+	}{
+		{"consecutive offers then buyer accepts", []int64{1, 2, 2, 1, 2}, Accepted},
+		{"alternating offers then buyer rejects", []int64{2, 1, 2, 1, 2}, Rejected},
+		{"seller's three offers then seller accepts", []int64{2, 2, 2, 1, 1}, Accepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			f := newBookingFixture(t)
+			f.open(t, 2, f.slot)
+			b := f.create(t, 1, 2, f.slot)
+			for _, actor := range tc.actors {
+				f.clock = f.clock.Add(time.Second)
+				terms := b.LatestOffer.Terms
+				terms.PriceCents += 100
+				b = f.propose(t, b, actor, terms)
+			}
+			if b.OffersUsed != (OfferCounts{Buyer: 3, Seller: 3}) || len(b.Offers) != 6 {
+				t.Fatalf("exhausted booking = %+v", b)
+			}
+			for _, actor := range []int64{1, 2} {
+				terms := b.LatestOffer.Terms
+				terms.PriceCents++
+				if _, err := f.AddOffer(ctx, actor, b.ID, b.Version, terms); !errors.Is(err, ErrOfferLimitReached) {
+					t.Fatalf("seventh offer from %d: %v", actor, err)
+				}
+			}
+			lastAuthor := tc.actors[len(tc.actors)-1]
+			recipient := b.BuyerID
+			if lastAuthor == recipient {
+				recipient = b.SellerID
+			}
+			if _, err := f.Accept(ctx, lastAuthor, b.ID, b.Version); !errors.Is(err, ErrForbidden) {
+				t.Fatalf("author accepted: %v", err)
+			}
+			if _, err := f.Reject(ctx, lastAuthor, b.ID, b.Version); !errors.Is(err, ErrForbidden) {
+				t.Fatalf("author rejected: %v", err)
+			}
+			f.assertStored(t, b)
+			decide := f.Accept
+			if tc.decision == Rejected {
+				decide = f.Reject
+			}
+			done, err := decide(ctx, recipient, b.ID, b.Version)
+			if err != nil || done.Status != tc.decision || done.Version != 7 || done.AwaitingRole != nil ||
+				done.LatestOffer != b.LatestOffer || done.OffersUsed != b.OffersUsed || !slices.Equal(done.Offers, b.Offers) {
+				t.Fatalf("decision = %+v, %v", done, err)
+			}
+			if _, err := f.AddOffer(ctx, recipient, done.ID, done.Version, b.LatestOffer.Terms); !errors.Is(err, ErrInvalidBookingState) {
+				t.Fatalf("offered after %s: %v", done.Status, err)
+			}
+			f.assertStored(t, done)
+		})
+	}
+}
+
+func TestBookingNormalizedAndRepeatedTerms(t *testing.T) {
+	f := newBookingFixture(t)
+	f.open(t, 2, f.slot)
+	b := f.create(t, 1, 2, f.slot)
+	first := b.LatestOffer.Terms
+	same := first
+	zone := time.FixedZone("+8", 8*60*60)
+	same.StartAt, same.EndAt = same.StartAt.In(zone), same.EndAt.In(zone)
+	same.Title = "　" + same.Title + "  "
+	for _, actor := range []int64{1, 2} {
+		if _, err := f.AddOffer(t.Context(), actor, b.ID, b.Version, same); !errors.Is(err, ErrOfferUnchanged) {
+			t.Fatalf("equivalent terms from %d: %v", actor, err)
+		}
+	}
+	invalid := first
+	invalid.EndAt = invalid.EndAt.Add(time.Nanosecond)
+	if _, err := f.AddOffer(t.Context(), 2, b.ID, b.Version, invalid); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("off-grid end: %v", err)
+	}
+	f.assertStored(t, b)
+	revision := first
+	revision.Title = "更改标题"
+	b = f.propose(t, b, 1, revision)
+	b = f.propose(t, b, 1, first)
+	if _, err := f.AddOffer(t.Context(), 1, b.ID, b.Version, revision); !errors.Is(err, ErrOfferLimitReached) {
+		t.Fatalf("buyer quota: %v", err)
+	}
+	if _, err := f.Reject(t.Context(), 2, b.ID, b.Version-1); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("stale rejection: %v", err)
+	}
+	f.assertStored(t, b)
+}
+
+func TestBookingOnlyLatestPendingSlot(t *testing.T) {
+	f := newBookingFixture(t)
+	ctx := t.Context()
+	later := calendar.Slot{StartAt: f.slot.StartAt.Add(24 * time.Hour), EndAt: f.slot.EndAt.Add(24 * time.Hour)}
+	f.open(t, 2, f.slot)
+	f.open(t, 2, later)
+	b := f.create(t, 1, 2, f.slot)
+	terms := b.LatestOffer.Terms
+	terms.Slot = later
+	b = f.propose(t, b, 2, terms)
+	if _, err := f.Create(ctx, 1, offer(2, later)); !errors.Is(err, ErrPendingBookingConflict) {
+		t.Fatalf("latest slot not reserved for this pair: %v", err)
+	}
+	rebooked := f.create(t, 1, 2, f.slot)
+	if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, b.Offers[0].Terms); !errors.Is(err, ErrPendingBookingConflict) {
+		t.Fatalf("reoffered another pending order's slot: %v", err)
+	}
+	f.assertStored(t, b)
+	other, err := f.Accept(ctx, 2, rebooked.ID, rebooked.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock = later.StartAt.Add(-24 * time.Hour)
+	if _, err := f.Cancel(ctx, 2, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("stale cancellation: %v", err)
+	}
+	cancelled, err := f.Cancel(ctx, 2, b.ID, accepted.Version)
+	if err != nil || cancelled.Status != Cancelled || cancelled.Version != accepted.Version+1 || cancelled.AwaitingRole != nil ||
+		cancelled.LatestOffer != b.LatestOffer || !slices.Equal(cancelled.Offers, b.Offers) {
+		t.Fatalf("cancel at negotiated cutoff = %+v, %v", cancelled, err)
+	}
+	if _, err := f.AddOffer(ctx, 1, b.ID, cancelled.Version, b.Offers[0].Terms); !errors.Is(err, ErrInvalidBookingState) {
+		t.Fatalf("offer after cancellation: %v", err)
+	}
+	f.assertStored(t, cancelled)
+	f.assertStored(t, other)
+}
+
+func TestBookingExpiredOfferCanBeReplaced(t *testing.T) {
+	f := newBookingFixture(t)
+	ctx := t.Context()
+	later := calendar.Slot{StartAt: f.slot.EndAt, EndAt: f.slot.EndAt.Add(time.Hour)}
+	f.open(t, 2, calendar.Slot{StartAt: f.slot.StartAt, EndAt: later.EndAt})
+	b := f.create(t, 1, 2, f.slot)
+	terms := b.LatestOffer.Terms
+	terms.PriceCents++
+	b = f.propose(t, b, 2, terms)
+	f.clock = f.slot.StartAt.Add(time.Nanosecond)
+	if _, err := f.Accept(ctx, 1, b.ID, b.Version); !errors.Is(err, ErrBookingExpired) {
+		t.Fatalf("accept expired counteroffer: %v", err)
+	}
+	terms.Title = "改约"
+	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("new quote for expired time: %v", err)
+	}
+	f.assertStored(t, b)
+	terms.Slot = later
+	b = f.propose(t, b, 2, terms)
+	f.clock = later.StartAt
+	accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
+	if err != nil || accepted.LatestOffer.Terms != terms || accepted.Status != Accepted {
+		t.Fatalf("accept at new start = %+v, %v", accepted, err)
+	}
+	f.assertStored(t, accepted)
+}
+
+func TestBookingChecksOccupancyOnDecision(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		otherBuyer          int64
+		otherSeller         int64
+		buyerErr, sellerErr error
+	}{
+		{"supply withdrawn", 0, 0, nil, nil},
+		{"seller hired elsewhere", 3, 2, ErrSlotUnavailable, ErrSellerCalendarConflict},
+		{"buyer hired as a seller", 3, 1, ErrBuyerCalendarConflict, ErrBuyerCalendarConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBookingFixture(t)
+			ctx := t.Context()
+			open := f.open(t, 2, f.slot)
+			b := f.create(t, 1, 2, f.slot)
+			terms := b.LatestOffer.Terms
+			terms.PriceCents++
+			b = f.propose(t, b, 2, terms)
+			if tc.otherBuyer == 0 {
+				if err := f.calendars.Delete(ctx, 2, open.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if tc.otherSeller != 2 {
+					f.open(t, tc.otherSeller, f.slot)
+				}
+				other := f.create(t, tc.otherBuyer, tc.otherSeller, f.slot)
+				accepted, err := f.Accept(ctx, other.SellerID, other.ID, other.Version)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.assertStored(t, accepted)
+			}
+			terms.PriceCents++
+			b = f.propose(t, b, 1, terms)
+			if tc.sellerErr != nil {
+				if _, err := f.Accept(ctx, 2, b.ID, b.Version); !errors.Is(err, tc.sellerErr) {
+					t.Fatalf("seller accept: %v", err)
+				}
+				f.assertStored(t, b)
+			}
+			terms.PriceCents++
+			b = f.propose(t, b, 2, terms)
+			accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
+			if !errors.Is(err, tc.buyerErr) {
+				t.Fatalf("buyer accept: %v", err)
+			}
+			if tc.buyerErr == nil {
+				if accepted.Status != Accepted {
+					t.Fatalf("expected acceptance: %+v", accepted)
+				}
+				f.assertStored(t, accepted)
+				return
+			}
+			f.assertStored(t, b)
+			rejected, err := f.Reject(ctx, 1, b.ID, b.Version)
+			if err != nil || rejected.Status != Rejected || !slices.Equal(rejected.Offers, b.Offers) {
+				t.Fatalf("reject unavailable time = %+v, %v", rejected, err)
+			}
+		})
+	}
+}
+
+func TestBookingBuyerNegotiatesDelistedSellerSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		switchSlot bool
+	}{
+		{"keep the seller's time through consecutive offers", false},
+		{"return to a historical time after switching", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newBookingFixture(t)
+			ctx := t.Context()
+			f.open(t, 2, f.slot)
+			b := f.create(t, 1, 2, f.slot)
+			terms := b.LatestOffer.Terms
+			terms.Slot = calendar.Slot{StartAt: f.slot.EndAt.Add(time.Hour), EndAt: f.slot.EndAt.Add(2 * time.Hour)}
+			b = f.propose(t, b, 2, terms)
+			window := calendar.Window{From: terms.StartAt, To: terms.EndAt}
+			listed, err := f.calendars.List(ctx, 2, window)
+			if err != nil || len(listed) != 1 || listed[0].Slot != terms.Slot {
+				t.Fatalf("seller's listing = %+v, %v", listed, err)
+			}
+			if err := f.calendars.Delete(ctx, 2, listed[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if tc.switchSlot {
+				b = f.propose(t, b, 1, b.Offers[0].Terms)
+				if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, terms); !errors.Is(err, ErrSlotUnavailable) {
+					t.Fatalf("historical delisted time: %v", err)
+				}
+				f.assertStored(t, b)
+				return
+			}
+			shorter := terms
+			shorter.EndAt = shorter.EndAt.Add(-15 * time.Minute)
+			if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, shorter); !errors.Is(err, ErrSlotUnavailable) {
+				t.Fatalf("changed delisted time: %v", err)
+			}
+			terms.PriceCents++
+			b = f.propose(t, b, 1, terms)
+			terms.Title = "改标题"
+			b = f.propose(t, b, 1, terms)
+			accepted, err := f.Accept(ctx, 2, b.ID, b.Version)
+			if err != nil || accepted.Status != Accepted || accepted.LatestOffer.Terms != terms {
+				t.Fatalf("accept delisted time = %+v, %v", accepted, err)
+			}
+			f.assertStored(t, accepted)
+			listed, err = f.calendars.List(ctx, 2, window)
+			if err != nil || len(listed) != 0 {
+				t.Fatalf("delisted time was republished: %+v, %v", listed, err)
+			}
+		})
+	}
+}
+
+func TestBookingOfferWriteRollback(t *testing.T) {
+	f := newBookingFixture(t)
+	ctx := t.Context()
+	f.open(t, 2, f.slot)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := f.db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TRIGGER stop_offer BEFORE INSERT ON booking_offers BEGIN SELECT RAISE(ABORT, 'forced offer failure'); END`)
+	if _, err := f.Create(ctx, 1, offer(2, f.slot)); err == nil {
+		t.Fatal("created booking without first offer")
+	}
+	var bookings, offers int
+	err := f.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM bookings), (SELECT count(*) FROM booking_offers)").Scan(&bookings, &offers)
+	if err != nil || bookings != 0 || offers != 0 {
+		t.Fatalf("after failed create: bookings=%d offers=%d err=%v", bookings, offers, err)
+	}
+	exec("DROP TRIGGER stop_offer")
+	b := f.create(t, 1, 2, f.slot)
+	f.clock = f.clock.Add(time.Hour)
+	terms := b.LatestOffer.Terms
+	terms.Slot = calendar.Slot{StartAt: f.slot.StartAt.Add(24 * time.Hour), EndAt: f.slot.EndAt.Add(24 * time.Hour)}
+	middle := f.open(t, 2, calendar.Slot{StartAt: terms.StartAt.Add(15 * time.Minute), EndAt: terms.EndAt.Add(-15 * time.Minute)})
+	window := calendar.Window{From: terms.StartAt, To: terms.EndAt}
+	checkRollback := func() {
+		t.Helper()
+		f.assertStored(t, b)
+		listed, err := f.calendars.List(ctx, 2, window)
+		if err != nil || !slices.Equal(listed, []calendar.Availability{middle}) {
+			t.Fatalf("failed offer changed seller's listings: %+v, %v", listed, err)
+		}
+	}
+	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version+1, terms); !errors.Is(err, ErrVersionConflict) {
+		t.Fatalf("version conflict: %v", err)
+	}
+	checkRollback()
+	exec(`CREATE TRIGGER stop_second_gap BEFORE INSERT ON calendar_availabilities
+		WHEN EXISTS (SELECT 1 FROM calendar_availabilities WHERE user_id=NEW.user_id AND end_at=NEW.start_at)
+		BEGIN SELECT RAISE(ABORT, 'second gap failed'); END`)
+	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); err == nil {
+		t.Fatal("stored offer with partially published time")
+	}
+	checkRollback()
+	exec("DROP TRIGGER stop_second_gap")
+	exec(`CREATE TRIGGER skip_offer BEFORE INSERT ON booking_offers BEGIN SELECT RAISE(IGNORE); END`)
+	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); err == nil {
+		t.Fatal("advanced version without storing the quote")
+	}
+	checkRollback()
+	exec("DROP TRIGGER skip_offer")
+	exec(`CREATE TRIGGER stop_version BEFORE UPDATE ON bookings BEGIN SELECT RAISE(ABORT, 'forced version failure'); END`)
+	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); err == nil {
+		t.Fatal("stored offer without advancing the version")
+	}
+	checkRollback()
+	if _, err := f.Accept(ctx, 2, b.ID, b.Version); err == nil {
+		t.Fatal("stored events without accepting the booking")
+	}
+	f.assertStored(t, b)
+	exec("DROP TRIGGER stop_version")
+	b = f.propose(t, b, 2, terms)
+	f.assertStored(t, b)
+	listed, err := f.calendars.List(ctx, 2, window)
+	left := calendar.Slot{StartAt: terms.StartAt, EndAt: middle.StartAt}
+	right := calendar.Slot{StartAt: middle.EndAt, EndAt: terms.EndAt}
+	if err != nil || len(listed) != 3 || listed[0].Slot != left || listed[1] != middle || listed[2].Slot != right {
+		t.Fatalf("expected only the gaps to be added: %+v, %v", listed, err)
+	}
+}
+
+func TestBookingOfferStorageConstraints(t *testing.T) {
+	f := newBookingFixture(t)
+	ctx := t.Context()
+	f.open(t, 2, f.slot)
+	b := f.create(t, 1, 2, f.slot)
+	terms := b.LatestOffer.Terms
+	terms.PriceCents++
+	b = f.propose(t, b, 2, terms)
+	for _, tc := range []struct {
+		name    string
+		number  int
+		role    Role
+		ordinal int
+	}{
+		{"duplicate number", 2, Buyer, 2},
+		{"duplicate proposer ordinal", 3, Seller, 1},
+		{"zero number", 0, Seller, 2},
+		{"above six", 7, Seller, 2},
+		{"zero proposer ordinal", 3, Seller, 0},
+		{"above three", 3, Seller, 4},
+	} {
+		_, err := f.db.ExecContext(ctx, `INSERT INTO booking_offers
+			(booking_id,offer_no,proposer_role,proposer_no,start_at,end_at,price_cents,title,created_at)
+			VALUES (?,?,?,?,?,?,?,?,?)`, b.ID, tc.number, tc.role, tc.ordinal, f.slot.StartAt.Unix(), f.slot.EndAt.Unix(), 10000, "报价", f.clock.Unix())
+		if err == nil {
+			t.Errorf("inserted invalid offer: %s", tc.name)
+		}
+	}
+	for _, query := range []string{
+		"UPDATE booking_offers SET price_cents=1 WHERE booking_id=? AND offer_no=1",
+		"DELETE FROM booking_offers WHERE booking_id=? AND offer_no=1",
+	} {
+		if _, err := f.db.ExecContext(ctx, query, b.ID); err == nil {
+			t.Errorf("changed history with %s", query)
+		}
+	}
+	f.assertStored(t, b)
+}

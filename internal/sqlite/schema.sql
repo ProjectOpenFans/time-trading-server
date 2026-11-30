@@ -1,0 +1,120 @@
+PRAGMA journal_mode = WAL;
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    nickname TEXT NOT NULL CHECK (nickname != ''),
+    bio TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL CHECK (city != ''),
+    gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
+    avatar TEXT NOT NULL CHECK (avatar != ''),
+    expected_hourly_rate_cents INTEGER CONSTRAINT profile_hourly_rate_range CHECK (
+        expected_hourly_rate_cents IS NULL OR
+        (typeof(expected_hourly_rate_cents) = 'integer' AND expected_hourly_rate_cents BETWEEN 1 AND 100000000)
+    ),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_profiles_created_at_user_id ON profiles(created_at DESC, user_id DESC);
+
+CREATE TABLE IF NOT EXISTS profile_tags (
+    user_id INTEGER NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position BETWEEN 0 AND 19),
+    tag TEXT NOT NULL CHECK (tag != ''),
+    PRIMARY KEY (user_id, position),
+    UNIQUE (user_id, tag)
+);
+
+CREATE TABLE IF NOT EXISTS calendar_availabilities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK (end_at > start_at AND end_at - start_at <= 31 * 86400)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_calendar_availabilities_user_time
+    ON calendar_availabilities(user_id, start_at, end_at);
+
+CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled')),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    CHECK (buyer_id != seller_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_bookings_buyer_created
+    ON bookings(buyer_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_seller_created
+    ON bookings(seller_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_pending_pair
+    ON bookings(buyer_id, seller_id) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS booking_offers (
+    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    offer_no INTEGER NOT NULL CHECK (offer_no BETWEEN 1 AND 6),
+    proposer_role TEXT NOT NULL CHECK (proposer_role IN ('buyer', 'seller')),
+    proposer_no INTEGER NOT NULL CHECK (proposer_no BETWEEN 1 AND 3),
+    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 1 AND 100000000),
+    title TEXT NOT NULL CHECK (title != ''),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (booking_id, offer_no),
+    UNIQUE (booking_id, proposer_role, proposer_no),
+    CHECK (offer_no != 1 OR (proposer_role = 'buyer' AND proposer_no = 1)),
+    CHECK (end_at > start_at AND end_at - start_at <= 86400)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS booking_offers_immutable
+BEFORE UPDATE ON booking_offers
+BEGIN
+    SELECT RAISE(ABORT, 'booking offers are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_offers_keep_history
+BEFORE DELETE ON booking_offers
+WHEN EXISTS (SELECT 1 FROM bookings WHERE id = OLD.booking_id)
+BEGIN
+    SELECT RAISE(ABORT, 'booking offers belong to the booking history');
+END;
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    title TEXT NOT NULL CHECK (title != ''),
+    start_at INTEGER NOT NULL CHECK (start_at % 900 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 900 = 0),
+    created_at INTEGER NOT NULL,
+    UNIQUE (booking_id, user_id),
+    CHECK (end_at > start_at AND end_at - start_at <= 86400)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_calendar_events_user_time
+    ON calendar_events(user_id, start_at, end_at);

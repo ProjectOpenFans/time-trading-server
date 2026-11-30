@@ -1,0 +1,95 @@
+{
+  "password": "time-trading-demo",
+  "llm_examples": [
+    {"label": "纯文本", "prompt": "用一句话解释什么是时间交换。"},
+    {
+      "label": "图像理解",
+      "prompt": "图中有哪些形状？分别是什么颜色？",
+      "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABgCAIAAAAVRe7OAAABc0lEQVR42u3cMU4CURSGUSDsg9aeFVCxAxfJDqhcAT0FjYughl4TE8i9M/88z9eq854c75sYdNaP+22lcdt4CQALsAALsAALsAADFmABFmABFmAB/q9tX/2Cr/1x0d/w4XI2wQIswAIswAIswH4PVkW7z+sfH/0+fQAe0PX3p00pDbjddV5p9+CpdcsvYoITaX9crW+UTXDEzPWNMuCUE7Xp4oCD7pcdSwBO0W1aCHCQbsdygLN0yxcFvPJmg/Fd8NKAE3ULNwDYES3AzufYbQA2wQLsfI7dDGATLMACLMACLMACDFiAR26W/xJr2gxgEyzATunYbQA2wQLslI7dAOBQ46qlATuiDfGSFwUcZ1y7HOAs4/KFAAcZdywBOMW46eKAIxj6fnQ8J+tNjKo/ju8++U3wnDAT3NdNcAHPq9PsYaRjSnucsHPbPViABRiwAAuwAKu59eN+8yqYYAEWYAEWYAEWYMACLMACLMACLMCANV5PobxrJCAvVfUAAAAASUVORK5CYII="
+    },
+    {
+      "label": "JSON 对象",
+      "system": "请只输出 JSON 对象，例如 {\"minutes\":30}。",
+      "prompt": "将一小时换算为分钟。",
+      "format": "json_object",
+      "extra_body": {"thinking": {"type": "disabled"}}
+    },
+    {
+      "label": "函数调用与回填",
+      "model": "deepseek-flash",
+      "prompt": "请调用 get_room_temperature 查询书房的温度，拿到工具结果后告诉我温度。",
+      "tools": [{
+        "type": "function",
+        "function": {
+          "name": "get_room_temperature",
+          "description": "获取指定房间的温度",
+          "parameters": {"type": "object", "properties": {"room": {"type": "string"}}, "required": ["room"]}
+        }
+      }],
+      "tool_choice": "auto"
+    }
+  ],
+  "accounts": [
+    {
+      "key": "buyer",
+      "email": "buyer@example.test",
+      "profile": {
+        "nickname": "小林",
+        "city": "上海",
+        "gender": "female",
+        "bio": "想把周末留给摄影和设计。",
+        "avatar": "https://placehold.co/128x128/png?text=Lin",
+        "tags": ["摄影", "设计"]
+      }
+    },
+    {
+      "key": "photographer",
+      "email": "photo-seller@example.test",
+      "profile": {
+        "nickname": "周远",
+        "city": "杭州",
+        "gender": "male",
+        "bio": "可以一起练习街头摄影，也可以聊聊怎么选片。",
+        "avatar": "https://placehold.co/128x128/png?text=Zhou",
+        "tags": ["街头摄影", "选片"],
+        "expected_hourly_rate_cents": 20000
+      },
+      "availabilities": [
+        {"days_ahead": 2, "start_hour": 10, "end_hour": 13},
+        {"days_ahead": 4, "start_hour": 14, "end_hour": 17}
+      ]
+    },
+    {
+      "key": "designer",
+      "email": "design-seller@example.test",
+      "profile": {
+        "nickname": "乔一",
+        "city": "上海",
+        "gender": "female",
+        "bio": "陪你梳理作品集里的设计决策。",
+        "avatar": "https://placehold.co/128x128/png?text=Qiao",
+        "tags": ["产品设计", "作品集"],
+        "expected_hourly_rate_cents": 30000
+      },
+      "availabilities": [
+        {"days_ahead": 3, "start_hour": 14, "end_hour": 17},
+        {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
+      ]
+    },
+    {"key": "newcomer", "email": "newcomer@example.test"}
+  ],
+  "bookings": [
+    {
+      "buyer": "buyer", "seller": "photographer",
+      "title": "街头摄影入门", "price_cents": 20000,
+      "slot": {"days_ahead": 2, "start_hour": 10, "end_hour": 11},
+      "accepted": false
+    },
+    {
+      "buyer": "buyer", "seller": "designer",
+      "title": "作品集点评", "price_cents": 30000,
+      "slot": {"days_ahead": 3, "start_hour": 14, "end_hour": 15},
+      "accepted": true
+    }
+  ]
+}

@@ -1,0 +1,449 @@
+package httpapi
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"time-trading-server/internal/booking"
+	"time-trading-server/internal/calendar"
+)
+
+const bookingsPath = "/api/bookings"
+
+func bookingBody(seller int64, slot calendar.Slot) string {
+	return fmt.Sprintf(`{"seller_id":%d,"start_at":%q,"end_at":%q,"price_cents":20000,"title":"  咨询  "}`,
+		seller, slot.StartAt.Format(time.RFC3339Nano), slot.EndAt.Format(time.RFC3339Nano))
+}
+
+func offerBody(version int64, slot calendar.Slot, price int64, title string) string {
+	return fmt.Sprintf(`{"expected_version":%d,"start_at":%q,"end_at":%q,"price_cents":%d,"title":%q}`,
+		version, slot.StartAt.Format(time.RFC3339Nano), slot.EndAt.Format(time.RFC3339Nano), price, title)
+}
+
+func versionBody(version int64) string {
+	return fmt.Sprintf(`{"expected_version":%d}`, version)
+}
+
+func offerJSON(o booking.Offer) map[string]any {
+	return map[string]any{
+		"offer_no": o.OfferNo, "proposer_role": o.ProposerRole, "proposer_no": o.ProposerNo,
+		"start_at": o.StartAt.UTC(), "end_at": o.EndAt.UTC(), "price_cents": o.PriceCents,
+		"title": o.Title, "created_at": o.CreatedAt.UTC().Truncate(time.Second),
+	}
+}
+
+func expectHTTPBooking(t *testing.T, resp *httptest.ResponseRecorder, code int, status booking.Status) booking.Booking {
+	t.Helper()
+	var body struct {
+		Booking booking.Booking `json:"booking"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	b := body.Booking
+	if resp.Code != code || b.Status != status || b.ID <= 0 || b.BuyerID <= 0 || b.SellerID <= 0 || b.CreatedAt.IsZero() || b.UpdatedAt.IsZero() {
+		t.Fatalf("booking = %d %s, want %d %s", resp.Code, resp.Body.String(), code, status)
+	}
+	if len(b.Offers) == 0 || b.LatestOffer != b.Offers[len(b.Offers)-1] {
+		t.Fatalf("latest offer and history differ: %+v", b)
+	}
+	counts := map[booking.Role]int{booking.Buyer: 0, booking.Seller: 0}
+	history := make([]map[string]any, len(b.Offers))
+	for i, o := range b.Offers {
+		counts[o.ProposerRole]++
+		if o.OfferNo != i+1 || o.ProposerNo != counts[o.ProposerRole] || o.CreatedAt.IsZero() {
+			t.Fatalf("offer at position %d = %+v", i, o)
+		}
+		history[i] = offerJSON(o)
+	}
+	version := len(b.Offers)
+	var awaiting any
+	switch status {
+	case booking.Pending:
+		awaiting = booking.Seller
+		if b.LatestOffer.ProposerRole == booking.Seller {
+			awaiting = booking.Buyer
+		}
+	case booking.Accepted, booking.Rejected:
+		version++
+	case booking.Cancelled:
+		version += 2
+	}
+	expectCalendarJSON(t, resp, code, map[string]any{"booking": map[string]any{
+		"id": b.ID, "buyer_id": b.BuyerID, "seller_id": b.SellerID, "status": status, "version": version,
+		"offers": history, "latest_offer": history[len(history)-1], "offers_used": counts, "awaiting_role": awaiting,
+		"created_at": b.CreatedAt.UTC().Truncate(time.Second), "updated_at": b.UpdatedAt.UTC().Truncate(time.Second),
+	}})
+	return b
+}
+
+func expectPublicSlots(t *testing.T, router http.Handler, userID int64, window calendar.Slot, slots ...calendar.Slot) {
+	t.Helper()
+	path := fmt.Sprintf("/api/users/%d/calendar%s", userID, calendarQuery(window.StartAt, window.EndAt))
+	if slots == nil {
+		slots = []calendar.Slot{}
+	}
+	expectCalendarJSON(t, profileRequest(router, "GET", path, "", nil, ""), 200, map[string]any{"calendar": map[string]any{
+		"user_id": userID, "from": window.StartAt, "to": window.EndAt, "available_slots": slots,
+	}})
+}
+
+func TestBookingHTTPCalendarFlow(t *testing.T) {
+	router, _ := authRouter(t, false)
+	buyer, buyerID := profileAccount(t, router, "buyer@example.com")
+	seller, sellerID := profileAccount(t, router, "seller@example.com")
+	other, otherID := profileAccount(t, router, "other@example.com")
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	open := calendar.Slot{StartAt: start, EndAt: start.Add(3 * time.Hour)}
+	slot := calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}
+	query := calendarQuery(open.StartAt, open.EndAt)
+	sellerOpen := expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(open), seller, ""), 201, open)
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(open), buyer, ""), 201, open)
+	create := func(who *http.Cookie, requested calendar.Slot) booking.Booking {
+		t.Helper()
+		return expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, requested), who, ""), 201, booking.Pending)
+	}
+	initial := calendar.Slot{StartAt: start, EndAt: start.Add(30 * time.Minute)}
+	b := create(buyer, initial)
+	if b.LatestOffer.Slot != initial || b.LatestOffer.Title != "咨询" || b.LatestOffer.PriceCents != 20000 || b.BuyerID != buyerID || b.SellerID != sellerID {
+		t.Fatalf("created = %+v", b)
+	}
+	otherBooking := create(other, slot)
+	path := fmt.Sprintf("%s/%d", bookingsPath, b.ID)
+	otherPath := fmt.Sprintf("%s/%d", bookingsPath, otherBooking.ID)
+	counter := expectHTTPBooking(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, slot, 24000, "  最终咨询  "), seller, ""), 201, booking.Pending)
+	if counter.LatestOffer.Terms != (booking.Terms{Slot: slot, PriceCents: 24000, Title: "最终咨询"}) || counter.Offers[0] != b.LatestOffer {
+		t.Fatalf("counteroffer = %+v", counter)
+	}
+	expectPublicSlots(t, router, sellerID, open, open)
+	expectPublicSlots(t, router, buyerID, open, open)
+	expectAuthError(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 409, "pending_booking_conflict")
+	expectAuthError(t, profileRequest(router, "POST", path+"/accept", versionBody(b.Version), buyer, ""), 409, "booking_version_conflict")
+	accepted := expectHTTPBooking(t, profileRequest(router, "POST", path+"/accept", versionBody(counter.Version), buyer, ""), 200, booking.Accepted)
+	if !reflect.DeepEqual(accepted.Offers, counter.Offers) {
+		t.Fatalf("accepted history = %+v", accepted.Offers)
+	}
+	if read := expectHTTPBooking(t, profileRequest(router, "GET", path, "", buyer, ""), 200, booking.Accepted); !reflect.DeepEqual(read, accepted) {
+		t.Fatalf("detail = %+v, accepted = %+v", read, accepted)
+	}
+	expectAuthError(t, profileRequest(router, "POST", otherPath+"/accept", versionBody(otherBooking.Version), seller, ""), 409, "seller_calendar_conflict")
+	expectHTTPBooking(t, profileRequest(router, "GET", otherPath, "", other, ""), 200, booking.Pending)
+
+	left := calendar.Slot{StartAt: open.StartAt, EndAt: slot.StartAt}
+	right := calendar.Slot{StartAt: slot.EndAt, EndAt: open.EndAt}
+	expectPublicSlots(t, router, buyerID, open, left, right)
+	expectPublicSlots(t, router, sellerID, open, left, right)
+	checkEvents := func(who *http.Cookie, want int) {
+		t.Helper()
+		resp := profileRequest(router, "GET", ownCalendarPath+query, "", who, "")
+		var response struct {
+			Calendar calendar.Schedule `json:"calendar"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		events := response.Calendar.Events
+		if resp.Code != 200 || events == nil || len(events) != want {
+			t.Fatalf("calendar = %d %s", resp.Code, resp.Body.String())
+		}
+		if want > 0 {
+			e := events[0]
+			if e.BookingID != b.ID || e.Slot != slot || e.Title != "最终咨询" || e.CreatedAt != accepted.UpdatedAt {
+				t.Fatalf("event = %+v", e)
+			}
+		}
+	}
+	checkEvents(buyer, 1)
+	checkEvents(seller, 1)
+	checkEvents(other, 0)
+	var unavailable string
+	for _, id := range []int64{sellerID, otherID, 9999} {
+		resp := profileRequest(router, "POST", bookingsPath, bookingBody(id, slot), buyer, "")
+		expectAuthError(t, resp, 409, "slot_unavailable")
+		if unavailable != "" && resp.Body.String() != unavailable {
+			t.Fatal("response discloses seller calendar or registration")
+		}
+		unavailable = resp.Body.String()
+	}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(open), other, ""), 201, open)
+	busyBuyer := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(otherID, slot), buyer, ""), 201, booking.Pending)
+	expectAuthError(t, profileRequest(router, "POST", fmt.Sprintf("%s/%d/accept", bookingsPath, busyBuyer.ID), versionBody(busyBuyer.Version), other, ""), 409, "buyer_calendar_conflict")
+	shorter := calendar.Slot{StartAt: start, EndAt: start.Add(90 * time.Minute)}
+	target := fmt.Sprintf("%s/%d", availabilityPath, sellerOpen.ID)
+	expectAvailability(t, profileRequest(router, "PUT", target, availabilityBody(shorter), seller, ""), 200, shorter)
+	checkEvents(seller, 1)
+	expectPublicSlots(t, router, sellerID, open, left)
+	expectHTTPBooking(t, profileRequest(router, "POST", path+"/cancel", versionBody(accepted.Version), buyer, ""), 200, booking.Cancelled)
+	checkEvents(buyer, 0)
+	checkEvents(seller, 0)
+	expectPublicSlots(t, router, buyerID, open, open)
+	expectPublicSlots(t, router, sellerID, open, shorter)
+	expectHTTPBooking(t, profileRequest(router, "POST", otherPath+"/accept", versionBody(otherBooking.Version), seller, ""), 200, booking.Accepted)
+	expectPublicSlots(t, router, sellerID, open, left)
+}
+
+func TestBookingHTTPSellerSlotsStayPublicAfterReschedulingAndRejection(t *testing.T) {
+	router, _ := authRouter(t, false)
+	buyer, _ := profileAccount(t, router, "offer-buyer@example.com")
+	seller, sellerID := profileAccount(t, router, "offer-seller@example.com")
+	other, _ := profileAccount(t, router, "offer-other@example.com")
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	first := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	second := calendar.Slot{StartAt: start.Add(24 * time.Hour), EndAt: first.EndAt.Add(24 * time.Hour)}
+	third := calendar.Slot{StartAt: start.Add(48 * time.Hour), EndAt: first.EndAt.Add(48 * time.Hour)}
+	window := calendar.Slot{StartAt: first.StartAt, EndAt: third.EndAt}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(first), seller, ""), 201, first)
+	expectAuthError(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, second), buyer, ""), 409, "slot_unavailable")
+	b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, first), buyer, ""), 201, booking.Pending)
+	path := fmt.Sprintf("%s/%d", bookingsPath, b.ID)
+	expectAuthError(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, second, 22000, "改约"), buyer, ""), 409, "slot_unavailable")
+	expectPublicSlots(t, router, sellerID, window, first)
+
+	b = expectHTTPBooking(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, second, 22000, "改约"), seller, ""), 201, booking.Pending)
+	expectPublicSlots(t, router, sellerID, window, first, second)
+	b = expectHTTPBooking(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, third, 25000, "再次改约"), seller, ""), 201, booking.Pending)
+	expectPublicSlots(t, router, sellerID, window, first, second, third)
+	otherBooking := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, second), other, ""), 201, booking.Pending)
+	expectHTTPBooking(t, profileRequest(router, "POST", path+"/reject", versionBody(b.Version), buyer, ""), 200, booking.Rejected)
+	expectPublicSlots(t, router, sellerID, window, first, second, third)
+	expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, third), other, ""), 201, booking.Pending)
+
+	otherPath := fmt.Sprintf("%s/%d", bookingsPath, otherBooking.ID)
+	accepted := expectHTTPBooking(t, profileRequest(router, "POST", otherPath+"/accept", versionBody(otherBooking.Version), seller, ""), 200, booking.Accepted)
+	expectPublicSlots(t, router, sellerID, window, first, third)
+	expectHTTPBooking(t, profileRequest(router, "POST", otherPath+"/cancel", versionBody(accepted.Version), other, ""), 200, booking.Cancelled)
+	expectPublicSlots(t, router, sellerID, window, first, second, third)
+}
+
+func seedPastBooking(t *testing.T, db *sql.DB, buyer, seller int64) int64 {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO bookings (buyer_id,seller_id,status,version,created_at,updated_at)
+		VALUES (?,?,'pending',1,17,17) RETURNING id`, buyer, seller).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO booking_offers
+		(booking_id,offer_no,proposer_role,proposer_no,start_at,end_at,price_cents,title,created_at)
+		VALUES (?,1,'buyer',1,900,1800,20000,'咨询',17)`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestBookingHTTPAccessAndTransitions(t *testing.T) {
+	router, db := authRouter(t, false)
+	buyer, buyerID := profileAccount(t, router, "b@example.com")
+	seller, sellerID := profileAccount(t, router, "s@example.com")
+	other, otherID := profileAccount(t, router, "o@example.com")
+	expired, expiredID := profileAccount(t, router, "expired@example.com")
+	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at=0 WHERE user_id=?", expiredID); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(8 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	create := func(who *http.Cookie) string {
+		t.Helper()
+		b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, slot), who, ""), 201, booking.Pending)
+		return fmt.Sprintf("%s/%d", bookingsPath, b.ID)
+	}
+	path := create(buyer)
+	for _, route := range []struct{ method, path string }{
+		{"POST", bookingsPath}, {"GET", bookingsPath}, {"GET", path}, {"POST", path + "/offers"},
+		{"POST", path + "/accept"}, {"POST", path + "/reject"}, {"POST", path + "/cancel"},
+	} {
+		for _, who := range []*http.Cookie{nil, expired} {
+			expectAuthError(t, profileRequest(router, route.method, route.path, "", who, ""), 401, "unauthorized")
+		}
+		if route.method == "POST" {
+			for _, who := range []*http.Cookie{nil, seller} {
+				expectAuthError(t, profileRequest(router, route.method, route.path, "", who, "https://other.example"), 403, "cross_origin_denied")
+			}
+		}
+		expectAuthError(t, profileRequest(router, "PUT", route.path, "", nil, ""), 405, "method_not_allowed")
+	}
+	for _, action := range []string{"", "/offers", "/accept", "/reject", "/cancel"} {
+		method := "POST"
+		body := versionBody(77)
+		switch action {
+		case "":
+			method = "GET"
+			body = ""
+		case "/offers":
+			body = offerBody(77, slot, 30000, "还价")
+		}
+		third := profileRequest(router, method, path+action, body, other, "")
+		missing := profileRequest(router, method, bookingsPath+"/9999"+action, body, other, "")
+		expectAuthError(t, third, 404, "booking_not_found")
+		expectAuthError(t, missing, 404, "booking_not_found")
+		if third.Body.String() != missing.Body.String() {
+			t.Fatalf("%s disclosed the order", action)
+		}
+	}
+	for _, action := range []string{"/accept", "/reject"} {
+		expectAuthError(t, profileRequest(router, "POST", path+action, versionBody(1), buyer, ""), 403, "forbidden")
+	}
+	for _, who := range []*http.Cookie{buyer, seller} {
+		expectAuthError(t, profileRequest(router, "POST", path+"/cancel", versionBody(1), who, ""), 409, "invalid_booking_state")
+	}
+	expectHTTPBooking(t, profileRequest(router, "POST", path+"/reject", versionBody(1), seller, ""), 200, booking.Rejected)
+	expectAuthError(t, profileRequest(router, "POST", path+"/reject", versionBody(1), seller, ""), 409, "booking_version_conflict")
+	expectAuthError(t, profileRequest(router, "POST", path+"/accept", versionBody(2), seller, ""), 409, "invalid_booking_state")
+	expectAuthError(t, profileRequest(router, "POST", path+"/cancel", versionBody(2), buyer, ""), 409, "invalid_booking_state")
+	path = fmt.Sprintf("%s/%d", bookingsPath, seedPastBooking(t, db, otherID, sellerID))
+	expectAuthError(t, profileRequest(router, "POST", path+"/accept", versionBody(1), seller, ""), 409, "booking_expired")
+	path = create(buyer)
+	accepted := expectHTTPBooking(t, profileRequest(router, "POST", path+"/accept", versionBody(1), seller, ""), 200, booking.Accepted)
+	expectAuthError(t, profileRequest(router, "POST", path+"/cancel", versionBody(accepted.Version), buyer, ""), 409, "cancel_deadline_passed")
+	expectAuthError(t, profileRequest(router, "POST", bookingsPath, bookingBody(buyerID, slot), buyer, ""), 400, "invalid_request")
+}
+
+func TestBookingHTTPList(t *testing.T) {
+	router, db := authRouter(t, false)
+	who, actor := profileAccount(t, router, "list@example.com")
+	_, peer := profileAccount(t, router, "peer@example.com")
+	_, third := profileAccount(t, router, "third@example.com")
+	first := seedPastBooking(t, db, actor, peer)
+	second := seedPastBooking(t, db, peer, actor)
+	seedPastBooking(t, db, peer, third)
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(48 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), who, ""), 201, slot)
+	counter := expectHTTPBooking(t, profileRequest(router, "POST", fmt.Sprintf("%s/%d/offers", bookingsPath, second),
+		offerBody(1, slot, 35000, "改约"), who, ""), 201, booking.Pending)
+	read := func(query string, ids ...int64) *string {
+		t.Helper()
+		resp := profileRequest(router, "GET", bookingsPath+query, "", who, "")
+		var page struct {
+			Items []booking.Summary `json:"items"`
+			Next  *string           `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Code != 200 || page.Items == nil || len(page.Items) != len(ids) {
+			t.Fatalf("query %s: %d %s", query, resp.Code, resp.Body.String())
+		}
+		expectCalendarJSON(t, resp, 200, page)
+		for i, id := range ids {
+			if page.Items[i].ID != id || id == second && !reflect.DeepEqual(page.Items[i], counter.Summary) {
+				t.Fatalf("query %s: item %d = %+v", query, i, page.Items[i])
+			}
+		}
+		return page.Next
+	}
+	next := read("?status=pending&limit=1", second)
+	if next == nil {
+		t.Fatal("missing cursor")
+	}
+	created, id, ok := decodeCursor(*next)
+	if !ok || created != 17 || id != second {
+		t.Fatalf("invalid cursor %q", *next)
+	}
+	if read("?status=pending&limit=1&cursor="+*next, first) != nil {
+		t.Fatal("cursor on last page")
+	}
+	read("?role=buyer", first)
+	read("?role=seller&status=pending", second)
+	expectCalendarJSON(t, profileRequest(router, "GET", bookingsPath+"?status=accepted", "", who, ""), 200, map[string]any{"items": []any{}, "next_cursor": nil})
+}
+
+func TestBookingHTTPInputsAndDatabaseFailure(t *testing.T) {
+	router, db := authRouter(t, false)
+	buyer, _ := profileAccount(t, router, "inputs@example.com")
+	seller, id := profileAccount(t, router, "seller@example.com")
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	valid := bookingBody(id, slot)
+	for _, body := range []string{"", "null", "{}", valid + "{}", valid + "!", strings.Replace(valid, `"seller_id"`, `"buyer_id"`, 1),
+		strings.Replace(valid, `"price_cents":20000`, `"price_cents":1.5`, 1), strings.Replace(valid, `"title":"  咨询  "`, `"title":null`, 1),
+		strings.Replace(valid, `,"title":"  咨询  "`, "", 1), strings.Replace(valid, "咨询", string([]byte{0xff}), 1),
+		strings.Replace(valid, `"title"`, `"topic"`, 1), strings.Replace(valid, "{", `{"expected_version":1,`, 1),
+		strings.Replace(valid, start.Format(time.RFC3339), "2030-01-04T08:00:00+00:01", 1),
+		strings.Replace(valid, start.Format(time.RFC3339), "2030-01-04T08:00:00+24:00", 1),
+	} {
+		expectAuthError(t, profileRequest(router, "POST", bookingsPath, body, buyer, ""), 400, "invalid_request")
+	}
+	for _, query := range []string{"role=", "role=both", "status=expired", "limit=0", "limit=51", "cursor=bad", "cursor=AAAAAAAAAAAAAAAAAAAAAA", "role=buyer&role=seller", "extra=0", "role=%zz", "limit=1;status=pending"} {
+		expectAuthError(t, profileRequest(router, "GET", bookingsPath+"?"+query, "", buyer, ""), 400, "invalid_request")
+	}
+	expectAuthError(t, profileRequest(router, "POST", bookingsPath+"?x=1", valid, buyer, ""), 400, "invalid_request")
+	for _, pid := range []string{"0", "abc", "-1", "9223372036854775808"} {
+		expectAuthError(t, profileRequest(router, "GET", bookingsPath+"/"+pid, "", buyer, ""), 400, "invalid_request")
+	}
+	for _, action := range []string{"/accept", "/reject", "/cancel", "/offers"} {
+		for _, body := range []string{"", "{}", " ", "null", versionBody(0), versionBody(-1), `{"expected_version":null}`,
+			`{"expected_version":1.5}`, `{"expected_version":"1"}`, `{"expected_version":1,"unknown":2}`, versionBody(1) + "{}"} {
+			expectAuthError(t, profileRequest(router, "POST", bookingsPath+"/1"+action, body, seller, ""), 400, "invalid_request")
+		}
+		expectAuthError(t, profileRequest(router, "POST", bookingsPath+"/1"+action+"?x=1", "", seller, ""), 400, "invalid_request")
+	}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, valid, buyer, ""), 201, booking.Pending)
+	path := bookingsPath + "/" + strconv.FormatInt(b.ID, 10)
+	expectAuthError(t, profileRequest(router, "GET", path+"?x=1", "", buyer, ""), 400, "invalid_request")
+	appendBody := offerBody(b.Version, slot, 30000, "还价")
+	for _, body := range []string{versionBody(1), valid, strings.Replace(appendBody, `"expected_version":1,`, "", 1),
+		strings.Replace(appendBody, `"start_at"`, `"seller_id"`, 1), strings.Replace(appendBody, `,"price_cents":30000`, "", 1),
+		strings.Replace(appendBody, `"end_at"`, `"end"`, 1), strings.Replace(appendBody, `"title"`, `"topic"`, 1),
+		strings.Replace(appendBody, `"还价"`, `null`, 1), strings.Replace(appendBody, "{", `{"buyer_id":1,`, 1),
+	} {
+		expectAuthError(t, profileRequest(router, "POST", path+"/offers", body, seller, ""), 400, "invalid_request")
+	}
+	expectAuthError(t, profileRequest(router, "POST", path+"/accept", appendBody, seller, ""), 400, "invalid_request")
+	if _, err := db.ExecContext(t.Context(), "DROP TABLE calendar_events"); err != nil {
+		t.Fatal(err)
+	}
+	resp := profileRequest(router, "POST", path+"/accept", versionBody(b.Version), seller, "")
+	expectAuthError(t, resp, 500, "internal_error")
+	if strings.Contains(resp.Body.String(), "calendar_events") {
+		t.Fatal("leaked table name")
+	}
+	if got := expectHTTPBooking(t, profileRequest(router, "GET", path, "", buyer, ""), 200, booking.Pending); !reflect.DeepEqual(got, b) {
+		t.Fatalf("failed writes altered booking: %+v", got)
+	}
+}
+
+func TestBookingHTTPConsecutiveOffers(t *testing.T) {
+	router, _ := authRouter(t, false)
+	buyer, _ := profileAccount(t, router, "resubmit-buyer@example.com")
+	seller, sellerID := profileAccount(t, router, "resubmit-seller@example.com")
+	start := time.Now().UTC().Truncate(15 * time.Minute).Add(72 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 201, booking.Pending)
+	path := fmt.Sprintf("%s/%d", bookingsPath, b.ID)
+	expectAuthError(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, slot, 20000, "咨询"), seller, ""), 409, "offer_unchanged")
+	for _, price := range []int64{25000, 20000} {
+		b = expectHTTPBooking(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, slot, price, "咨询"), buyer, ""), 201, booking.Pending)
+	}
+	expectAuthError(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, slot, 26000, "咨询"), buyer, ""), 409, "offer_limit_reached")
+	expectAuthError(t, profileRequest(router, "POST", path+"/reject", versionBody(1), seller, ""), 409, "booking_version_conflict")
+	b = expectHTTPBooking(t, profileRequest(router, "POST", path+"/offers", offerBody(b.Version, slot, 26000, "卖方报价"), seller, ""), 201, booking.Pending)
+	for _, action := range []string{"/accept", "/reject"} {
+		expectAuthError(t, profileRequest(router, "POST", path+action, versionBody(b.Version), seller, ""), 403, "forbidden")
+	}
+	rejected := expectHTTPBooking(t, profileRequest(router, "POST", path+"/reject", versionBody(b.Version), buyer, ""), 200, booking.Rejected)
+	if !reflect.DeepEqual(rejected.Offers, b.Offers) {
+		t.Fatalf("rejection altered history: %+v", rejected)
+	}
+}

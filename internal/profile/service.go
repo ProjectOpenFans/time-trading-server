@@ -1,0 +1,102 @@
+package profile
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+type Service struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+func NewService(db *sql.DB) *Service {
+	return &Service{db: db, now: time.Now}
+}
+
+func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profile, bool, error) {
+	input, err := input.normalize()
+	if err != nil {
+		return Profile{}, false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Profile{}, false, err
+	}
+	defer tx.Rollback()
+
+	now := s.now().Unix()
+	var createdAt, updatedAt int64
+	err = tx.QueryRowContext(ctx, `
+		INSERT INTO profiles (user_id, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(user_id) DO NOTHING RETURNING created_at, updated_at
+	`, userID, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, now, now).Scan(&createdAt, &updatedAt)
+	created := err == nil
+	if errors.Is(err, sql.ErrNoRows) {
+		err = tx.QueryRowContext(ctx, `
+			UPDATE profiles SET nickname = ?, bio = ?, city = ?, gender = ?, avatar = ?, expected_hourly_rate_cents = ?, updated_at = ?
+			WHERE user_id = ? RETURNING created_at, updated_at
+		`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID).Scan(&createdAt, &updatedAt)
+	}
+	if err != nil {
+		return Profile{}, false, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM profile_tags WHERE user_id = ?", userID); err != nil {
+		return Profile{}, false, err
+	}
+	for position, tag := range input.Tags {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO profile_tags (user_id, position, tag) VALUES (?, ?, ?)", userID, position, tag); err != nil {
+			return Profile{}, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Profile{}, false, err
+	}
+	return Profile{UserID: userID, Input: input, CreatedAt: time.Unix(createdAt, 0).UTC(), UpdatedAt: time.Unix(updatedAt, 0).UTC()}, created, nil
+}
+
+func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Profile{}, err
+	}
+	defer tx.Rollback()
+
+	var p Profile
+	var createdAt, updatedAt int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT user_id, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at
+		FROM profiles WHERE user_id = ?
+	`, userID).Scan(&p.UserID, &p.Nickname, &p.Bio, &p.City, &p.Gender, &p.Avatar, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Profile{}, ErrNotFound
+	}
+	if err != nil {
+		return Profile{}, err
+	}
+	p.CreatedAt = time.Unix(createdAt, 0).UTC()
+	p.UpdatedAt = time.Unix(updatedAt, 0).UTC()
+
+	rows, err := tx.QueryContext(ctx, "SELECT tag FROM profile_tags WHERE user_id = ? ORDER BY position", userID)
+	if err != nil {
+		return Profile{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return Profile{}, err
+		}
+		p.Tags = append(p.Tags, tag)
+	}
+	if err := rows.Err(); err != nil {
+		return Profile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
+}

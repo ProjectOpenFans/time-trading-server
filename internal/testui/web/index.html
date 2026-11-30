@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Time Trading 接口测试</title>
+  <meta name="color-scheme" content="light">
+  <link rel="stylesheet" href="/test-ui/theme.css">
+  <link rel="stylesheet" href="/test-ui/app.css">
+  <script type="module" src="/test-ui/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span><b>Time Trading</b></span>
+      <h1 class="app-title">接口测试</h1>
+      <p id="identity" class="header-actions identity" aria-live="polite">请从本地服务打开 /test-ui（默认 127.0.0.1:8080）</p>
+    </div>
+  </header>
+  <main class="workspace-frame request-layout">
+    <form id="request-form" method="post" aria-labelledby="request-title">
+      <div class="pane-heading"><h2 id="request-title">接口请求</h2></div>
+      <fieldset id="controls" disabled>
+        <details id="examples" class="surface-details" hidden>
+          <summary>示例账号与预约</summary>
+          <div class="details-body">
+            <h3>登录账号</h3>
+            <div class="example-buttons" role="group" aria-label="示例账号">
+              {{range .Accounts}}<button type="button" data-example-email="{{.Email}}">{{.Email}}</button>{{end}}
+            </div>
+            <p class="hint">共用测试密码 <code id="example-password">{{.Password}}</code></p>
+            <h3>以参与者身份查看预约</h3>
+            <div class="example-buttons" role="group" aria-label="示例预约">
+              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "accepted"}}已接受{{else}}待回应{{end}}）</button>{{end}}
+            </div>
+          </div>
+        </details>
+        <label>选择接口
+          <select id="operation">
+            <optgroup label="服务与账号">
+              <option data-route="GET /healthz">健康检查</option>
+              <option data-route="POST /api/auth/register" data-fields="email password">注册</option>
+              <option data-route="POST /api/auth/login" data-fields="email password">登录</option>
+              <option data-route="GET /api/auth/me">查询当前用户</option>
+              <option data-route="POST /api/auth/logout">退出登录</option>
+            </optgroup>
+            <optgroup label="资料与用户">
+              <option data-route="GET /api/profile">查看我的资料</option>
+              <option data-route="PUT /api/profile" data-fields="nickname city gender bio avatar tags expected_hourly_rate_cents">保存我的资料</option>
+              <option data-route="GET /api/users" data-fields="limit cursor">用户列表</option>
+              <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
+            </optgroup>
+            <optgroup label="日历与开放时段">
+              <option data-route="GET /api/calendar" data-fields="from to">查看我的日历</option>
+              <option data-route="GET /api/users/:userId/calendar" data-fields="from to">查看公开日历</option>
+              <option data-route="POST /api/calendar/availabilities" data-fields="start_at end_at">创建开放时段</option>
+              <option data-route="PUT /api/calendar/availabilities/:availabilityId" data-fields="start_at end_at">更新开放时段</option>
+              <option data-route="DELETE /api/calendar/availabilities/:availabilityId">删除开放时段</option>
+            </optgroup>
+            <optgroup label="预约与报价">
+              <option data-route="POST /api/bookings" data-fields="seller_id start_at end_at price_cents title">创建预约</option>
+              <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
+              <option data-route="GET /api/bookings/:bookingId">预约详情与报价历史</option>
+              <option data-route="POST /api/bookings/:bookingId/offers" data-fields="expected_version start_at end_at price_cents title">追加报价</option>
+              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受最新报价</option>
+              <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">拒绝最新报价</option>
+              <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消已接受的预约</option>
+            </optgroup>
+            <optgroup label="模型联调">
+              <option data-route="POST /test-ui/llm/complete">LLM 单次调用</option>
+            </optgroup>
+          </select>
+        </label>
+        <code id="route"></code>
+        <div id="fields">
+          <label>邮箱<input name="email" type="text" inputmode="email" autocomplete="username" placeholder="seller@example.test"></label>
+          <label>密码<input name="password" type="password" autocomplete="current-password"></label>
+          <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
+          <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
+          <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
+          <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
+          <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
+          <label>昵称<input name="nickname" value="测试用户"></label>
+          <label>城市<input name="city" value="上海"></label>
+          <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
+          <label>期望时薪（分，留空清除）<input name="expected_hourly_rate_cents" type="number" step="any"></label>
+          <label class="wide">简介<input name="bio"></label>
+          <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
+          <label class="wide">标签（每行一个）<textarea name="tags" rows="2">咨询</textarea></label>
+          <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
+          <label>状态<select name="status"><option value="">全部</option><option value="pending">待处理</option><option value="accepted">已接受</option><option value="rejected">已拒绝</option><option value="cancelled">已取消</option></select></label>
+          <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
+          <label>分页游标<input name="cursor" placeholder="留空从第一页开始"></label>
+          <label>查询起点<input name="from" type="datetime-local" step="any"></label>
+          <label>查询终点<input name="to" type="datetime-local" step="any"></label>
+          <label>时段开始<input name="start_at" type="datetime-local" step="any"></label>
+          <label>时段结束<input name="end_at" type="datetime-local" step="any"></label>
+          <label>报价（分）<input name="price_cents" type="number" step="any" value="20000"></label>
+          <label>预约标题<input name="title" value="时间咨询"></label>
+        </div>
+        <fieldset id="llm-fields" hidden disabled>
+          <label>载入样例<select id="llm-example">
+            {{range $i, $example := .LLMExamples}}<option value="{{$i}}">{{$example.Label}}</option>{{end}}
+          </select></label>
+          <label>系统提示词（可选）<textarea id="llm-system" rows="2"></textarea></label>
+          <label>用户输入<textarea id="llm-prompt" rows="3"></textarea></label>
+          <details id="llm-options" class="surface-details">
+            <summary>图片、模型与工具选项</summary>
+            <div class="details-body">
+              <label>图片 URL（可选）<input id="llm-image-url" placeholder="HTTPS 地址或图片 data URL"></label>
+              <label>选择本地图片（可选）<input id="llm-images" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple></label>
+              <label>模型（留空使用服务端默认值）<input id="llm-model" placeholder="deepseek-flash"></label>
+              <label>输出格式<select id="llm-format"><option value="">文本</option><option value="json_object">JSON 对象</option></select></label>
+              <div id="llm-functions"></div>
+              <button id="llm-add-function" type="button">添加函数工具</button>
+              <template id="llm-function-template">
+                <fieldset class="llm-function">
+                  <legend>函数声明</legend>
+                  <label>函数名<input data-function-name required></label>
+                  <label>说明<input data-function-description></label>
+                  <label>参数定义（JSON Schema）<textarea data-function-parameters rows="3"></textarea></label>
+                  <button type="button" data-remove-function>移除函数</button>
+                </fieldset>
+              </template>
+              <label>工具选择<select id="llm-tool-choice">
+                <option value="">服务商默认</option><option>auto</option><option>none</option><option>required</option>
+                <optgroup label="指定函数"></optgroup>
+              </select></label>
+              <label>额外参数（JSON 对象，可选）<textarea id="llm-extra" rows="2" placeholder='{"thinking":{"type":"disabled"}}'></textarea></label>
+            </div>
+          </details>
+          <div id="llm-results" hidden>
+            <h2>回填工具结果</h2>
+            <p class="hint">为每个调用填写模拟结果，再点击「发送工具结果」续调。「发送请求」会重新开始。</p>
+            <div id="llm-result-fields"></div>
+          </div>
+        </fieldset>
+        <div class="actions">
+          <button type="submit" class="primary">发送请求</button>
+          <button id="llm-continue" type="submit" hidden disabled>发送工具结果</button>
+          <button id="next" type="submit" hidden disabled>下一页</button>
+        </div>
+      </fieldset>
+    </form>
+    <section class="result-pane" aria-labelledby="result-title">
+      <div class="pane-heading">
+        <h2 id="result-title">最近一次请求</h2>
+        <output id="status" aria-live="polite">尚未发送</output>
+      </div>
+      <code id="last-request"></code>
+      <details id="request-detail" class="surface-details" hidden>
+        <summary>查看请求体</summary>
+        <div class="details-body"><pre id="request-body"></pre></div>
+      </details>
+      <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
+    </section>
+  </main>
+  <script id="llm-samples" type="application/json">{{.LLMExamples}}</script>
+</body>
+</html>

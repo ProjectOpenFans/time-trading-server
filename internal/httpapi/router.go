@@ -1,0 +1,73 @@
+package httpapi
+
+import (
+	"database/sql"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/llm"
+	"time-trading-server/internal/profile"
+)
+
+func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, secureCookie bool) *gin.Engine {
+	router := gin.New()
+	router.ForwardedByClientIP = false
+	router.HandleMethodNotAllowed = true
+	router.Use(gin.Logger(), gin.CustomRecovery(func(c *gin.Context, _ any) {
+		writeError(c, http.StatusInternalServerError, "internal_error", "服务器内部错误")
+	}))
+	router.NoRoute(func(c *gin.Context) {
+		writeError(c, http.StatusNotFound, "not_found", "请求的接口不存在")
+	})
+	router.NoMethod(func(c *gin.Context) {
+		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "请求方法不受支持")
+	})
+	router.GET("/healthz", health(db))
+
+	handlers := authHandlers{service: service, secureCookie: secureCookie}
+	authenticated := requireAuth(service, writeAuthError)
+	routes := router.Group("/api/auth")
+	writes := routes.Group("", checkOrigin())
+	writes.POST("/register", handlers.startSession(http.StatusCreated, service.Register))
+	writes.POST("/login", handlers.startSession(http.StatusOK, service.Login))
+	writes.POST("/logout", handlers.logout)
+	routes.GET("/me", authenticated, currentUser)
+
+	profileAPI := profileHandlers{service: profiles}
+	router.GET("/api/profile", authenticated, profileAPI.getOwn)
+	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.upsert)
+	router.GET("/api/users", profileAPI.list)
+	router.GET("/api/users/:userId/profile", profileAPI.getPublic)
+
+	calendarAPI := calendarHandlers{service: calendars}
+	router.GET("/api/calendar", authenticated, calendarAPI.getOwn)
+	router.GET("/api/users/:userId/calendar", calendarAPI.getPublic)
+	availabilityWrites := router.Group("/api/calendar/availabilities", checkOrigin(), authenticated)
+	availabilityWrites.POST("", calendarAPI.create)
+	availabilityWrites.PUT("/:availabilityId", calendarAPI.update)
+	availabilityWrites.DELETE("/:availabilityId", calendarAPI.delete)
+
+	bookingAPI := bookingHandlers{service: bookings}
+	bookingRoutes := router.Group("/api/bookings")
+	bookingRoutes.GET("", authenticated, bookingAPI.list)
+	bookingRoutes.GET("/:bookingId", authenticated, bookingAPI.get)
+	bookingWrites := bookingRoutes.Group("", checkOrigin(), authenticated)
+	bookingWrites.POST("", bookingAPI.create)
+	bookingWrites.POST("/:bookingId/offers", bookingAPI.addOffer)
+	bookingWrites.POST("/:bookingId/accept", bookingDecision(bookings.Accept))
+	bookingWrites.POST("/:bookingId/reject", bookingDecision(bookings.Reject))
+	bookingWrites.POST("/:bookingId/cancel", bookingDecision(bookings.Cancel))
+	return router
+}
+
+func writeError(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": message})
+}
+
+func RegisterTestLLM(router *gin.Engine, accounts *auth.Service, client *llm.Client) {
+	router.POST("/test-ui/llm/complete", checkOrigin(), requireAuth(accounts, writeAuthError), completeLLM(client))
+}

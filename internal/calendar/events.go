@@ -1,0 +1,119 @@
+package calendar
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+)
+
+type Executor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+type Event struct {
+	ID        int64  `json:"id"`
+	BookingID int64  `json:"booking_id"`
+	Title     string `json:"title"`
+	Slot
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Schedule struct {
+	Window
+	Availabilities []Availability `json:"availabilities"`
+	Events         []Event        `json:"events"`
+}
+
+const eventWindowFilter = `
+	FROM calendar_events
+	WHERE user_id = ? AND start_at < ? AND end_at > ?
+	ORDER BY start_at, id`
+
+func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window) (Schedule, error) {
+	if !window.valid() {
+		return Schedule{}, ErrInvalidRequest
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Schedule{}, err
+	}
+	defer tx.Rollback()
+	open, err := listAvailabilities(ctx, tx, userID, window)
+	if err != nil {
+		return Schedule{}, err
+	}
+	events, err := listEvents(ctx, tx, userID, window)
+	if err != nil {
+		return Schedule{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Schedule{}, err
+	}
+	return Schedule{Window: window, Availabilities: open, Events: events}, nil
+}
+
+func listEvents(ctx context.Context, exec Executor, userID int64, window Window) ([]Event, error) {
+	rows, err := exec.QueryContext(ctx, "SELECT id, booking_id, title, start_at, end_at, created_at"+eventWindowFilter, userID, ceilUnix(window.To), window.From.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []Event{}
+	for rows.Next() {
+		var event Event
+		var start, end, created int64
+		if err := rows.Scan(&event.ID, &event.BookingID, &event.Title, &start, &end, &created); err != nil {
+			return nil, err
+		}
+		event.Slot = slotFromUnix(start, end)
+		event.CreatedAt = time.Unix(created, 0).UTC()
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (s *Service) CoversAvailability(ctx context.Context, exec Executor, sellerID int64, slot Slot) (bool, error) {
+	open, err := readSlots(ctx, exec, windowFilter, sellerID, Window{slot.StartAt, slot.EndAt})
+	if err != nil {
+		return false, err
+	}
+	return coversSlot(open, slot), nil
+}
+
+func (s *Service) HasEventConflict(ctx context.Context, exec Executor, userID int64, slot Slot) (bool, error) {
+	var conflict bool
+	err := exec.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM calendar_events WHERE user_id = ? AND start_at < ? AND end_at > ?)`,
+		userID, slot.EndAt.Unix(), slot.StartAt.Unix()).Scan(&conflict)
+	return conflict, err
+}
+
+func (s *Service) CreateBookingEvents(ctx context.Context, exec Executor, bookingID, buyerID, sellerID int64, title string, slot Slot, now time.Time) error {
+	result, err := exec.ExecContext(ctx, `
+		INSERT INTO calendar_events (user_id, booking_id, title, start_at, end_at, created_at)
+		VALUES (?1, ?3, ?4, ?5, ?6, ?7), (?2, ?3, ?4, ?5, ?6, ?7)`,
+		buyerID, sellerID, bookingID, title, slot.StartAt.Unix(), slot.EndAt.Unix(), now.Unix())
+	return checkEventPair(result, err)
+}
+
+func (s *Service) DeleteBookingEvents(ctx context.Context, exec Executor, bookingID int64) error {
+	result, err := exec.ExecContext(ctx, "DELETE FROM calendar_events WHERE booking_id = ?", bookingID)
+	return checkEventPair(result, err)
+}
+
+func checkEventPair(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 2 {
+		return fmt.Errorf("expected two booking events, affected %d", n)
+	}
+	return nil
+}

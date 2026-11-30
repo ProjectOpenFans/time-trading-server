@@ -1,0 +1,92 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestExpectedHourlyRate(t *testing.T) {
+	router, _ := authRouter(t, false)
+	cookie, id := profileAccount(t, router, "rate@example.com")
+	publicPath := fmt.Sprintf("/api/users/%d/profile", id)
+	put := func(value string) *httptest.ResponseRecorder {
+		body := firstProfileBody
+		if value != "" {
+			body = strings.TrimSuffix(body, "}") + `,"expected_hourly_rate_cents":` + value + "}"
+		}
+		return profileRequest(router, "PUT", ownProfilePath, body, cookie, "")
+	}
+	type rateField struct {
+		Rate json.RawMessage `json:"expected_hourly_rate_cents"`
+	}
+	checkDetail := func(resp *httptest.ResponseRecorder, status int, want string) {
+		t.Helper()
+		var body struct {
+			Profile *rateField `json:"profile"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Code != status || body.Profile == nil || string(body.Profile.Rate) != want {
+			t.Fatalf("want status %d and rate %q, got %d %s", status, want, resp.Code, resp.Body.String())
+		}
+	}
+	checkReads := func(want string) {
+		t.Helper()
+		checkDetail(profileRequest(router, "GET", ownProfilePath, "", cookie, ""), 200, want)
+		checkDetail(profileRequest(router, "GET", publicPath, "", nil, ""), 200, want)
+		resp := profileRequest(router, "GET", usersPath, "", nil, "")
+		var page struct {
+			Items []rateField `json:"items"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Code != 200 || len(page.Items) != 1 || string(page.Items[0].Rate) != want {
+			t.Fatalf("want listed rate %q, got %d %s", want, resp.Code, resp.Body.String())
+		}
+	}
+
+	checkDetail(put("20000"), 201, "20000")
+	checkReads("20000")
+	checkDetail(put("1"), 200, "1")
+	for _, invalid := range []string{"0", "-1", "1.5", `"20000"`, "9223372036854775808"} {
+		expectAuthError(t, put(invalid), 400, "invalid_request")
+	}
+	checkReads("1")
+	checkDetail(put("null"), 200, "")
+	checkReads("")
+	checkDetail(put("25000"), 200, "25000")
+	checkDetail(put(""), 200, "")
+	checkReads("")
+}
+
+func TestExpectedHourlyRateUpperBound(t *testing.T) {
+	router, _ := authRouter(t, false)
+	cookie, id := profileAccount(t, router, "limit@example.com")
+	put := func(rate string) *httptest.ResponseRecorder {
+		body := strings.TrimSuffix(firstProfileBody, "}") + `,"expected_hourly_rate_cents":` + rate + "}"
+		return profileRequest(router, "PUT", ownProfilePath, body, cookie, "")
+	}
+	if resp := put("100000000"); resp.Code != 201 {
+		t.Fatalf("at maximum: %d %s", resp.Code, resp.Body.String())
+	}
+	for _, rate := range []string{"100000001", "9223372036854775807"} {
+		expectAuthError(t, put(rate), 400, "invalid_request")
+	}
+	resp := profileRequest(router, "GET", fmt.Sprintf("/api/users/%d/profile", id), "", nil, "")
+	var body struct {
+		Profile struct {
+			Rate int64 `json:"expected_hourly_rate_cents"`
+		} `json:"profile"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Code != 200 || body.Profile.Rate != 100_000_000 {
+		t.Fatalf("after rejected updates: %d %s", resp.Code, resp.Body.String())
+	}
+}

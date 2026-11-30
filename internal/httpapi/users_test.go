@@ -1,0 +1,169 @@
+package httpapi
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+
+	"time-trading-server/internal/profile"
+)
+
+const usersPath = "/api/users"
+
+func TestUserListVisibilityAndFields(t *testing.T) {
+	router, db := authRouter(t, false)
+	checkList := func(cookie *http.Cookie, items []any) {
+		t.Helper()
+		resp := profileRequest(router, "GET", usersPath, "", cookie, "")
+		var got map[string]any
+		if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]any{"items": items, "next_cursor": nil}
+		if resp.Code != 200 || !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %d %s, want 200 %v", resp.Code, resp.Body.String(), want)
+		}
+	}
+	checkList(nil, []any{})
+	cookie, id := profileAccount(t, router, "listed@example.com")
+	expired, otherID := profileAccount(t, router, "unlisted@example.com")
+	checkList(nil, []any{})
+	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 201)
+	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
+		t.Fatal(err)
+	}
+	items := []any{map[string]any{
+		"user_id": float64(id), "nickname": "小明", "bio": "周末写 Go", "city": "上海",
+		"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{"摄影", "Go"},
+	}}
+	for _, session := range []*http.Cookie{nil, cookie, expired} {
+		checkList(session, items)
+	}
+}
+
+func TestUserListPageSizesAndCursor(t *testing.T) {
+	router, db := authRouter(t, false)
+	const createdAt int64 = -2
+	for i := range 51 {
+		_, err := db.ExecContext(t.Context(), `
+			INSERT INTO users (email, password_hash, created_at, updated_at)
+			VALUES (?, 'hash', 0, 0)`, fmt.Sprintf("u%d@example.com", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := db.ExecContext(t.Context(), `
+		INSERT INTO profiles (user_id, nickname, city, gender, avatar, created_at, updated_at)
+		SELECT id, 'name', 'city', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readPage := func(query string, firstID, count int) *string {
+		t.Helper()
+		resp := profileRequest(router, "GET", usersPath+query, "", nil, "")
+		var page struct {
+			Items      []profile.ListItem `json:"items"`
+			NextCursor *string            `json:"next_cursor"`
+		}
+		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Code != 200 || len(page.Items) != count {
+			t.Fatalf("%s: status %d, items %d, want %d", query, resp.Code, len(page.Items), count)
+		}
+		for i, item := range page.Items {
+			if item.UserID != int64(firstID-i) || item.Tags == nil || len(item.Tags) != 0 {
+				t.Fatalf("%s: item %d = %+v", query, i, item)
+			}
+		}
+		return page.NextCursor
+	}
+	for _, tc := range []struct {
+		query string
+		size  int
+	}{{"", 20}, {"?limit=50", 50}, {"?limit=01", 1}} {
+		cursor := readPage(tc.query, 51, tc.size)
+		if cursor == nil {
+			t.Fatalf("%s: missing cursor", tc.query)
+		}
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(*cursor)
+		if err != nil || len(raw) != 16 {
+			t.Fatalf("invalid cursor %q", *cursor)
+		}
+		if int64(binary.BigEndian.Uint64(raw[:8])) != createdAt || binary.BigEndian.Uint64(raw[8:]) != uint64(52-tc.size) {
+			t.Fatalf("%s: unexpected cursor payload %x", tc.query, raw)
+		}
+		remaining := 51 - tc.size
+		if next := readPage("?limit=50&cursor="+*cursor, remaining, remaining); next != nil {
+			t.Fatalf("%s: unexpected cursor on last page %q", tc.query, *next)
+		}
+	}
+}
+
+func TestUserListInvalidQuery(t *testing.T) {
+	router, _ := authRouter(t, false)
+	const cursor = "AAAAAAAAAGQAAAAAAAAACQ"
+	for _, query := range []string{
+		"limit", "limit=", "limit=0", "limit=51", "limit=-1", "limit=+1", "limit=%2B1",
+		"limit=1%20", "limit=1.0", "limit=１", "limit=99999999999999999999999",
+		"limit=1&limit=1", "limit=2&sort=recent", "limit=2&cursor=%ZZ", "limit=2;cursor=x",
+		"cursor", "cursor=", "cursor=" + cursor + "&cursor=" + cursor, "cursor=" + cursor + "%3D%3D",
+		"cursor=" + cursor[:20], "cursor=" + cursor + "AA", "cursor=" + cursor + "%0A",
+		"cursor=" + strings.Repeat("!", 22), "cursor=" + cursor[:21] + "R",
+		"cursor=AAAAAAAAAAAAAAAAAAAAAA", "cursor=_____________________w",
+	} {
+		t.Run(query, func(t *testing.T) {
+			resp := profileRequest(router, "GET", usersPath+"?"+query, "", nil, "")
+			expectAuthError(t, resp, 400, "invalid_request")
+		})
+	}
+}
+
+func TestUserListMethodNotAllowed(t *testing.T) {
+	router, _ := authRouter(t, false)
+	post := profileRequest(router, "POST", usersPath, "", nil, "")
+	expectAuthError(t, post, 405, "method_not_allowed")
+	if got := post.Header().Get("Allow"); got != "GET" {
+		t.Fatalf("POST Allow = %q", got)
+	}
+	server := httptest.NewServer(router)
+	defer server.Close()
+	head, err := server.Client().Head(server.URL + usersPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer head.Body.Close()
+	body, err := io.ReadAll(head.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head.StatusCode != 405 || head.Header.Get("Allow") != "GET" || len(body) != 0 {
+		t.Fatalf("HEAD: status %d, Allow %q, body %q", head.StatusCode, head.Header.Get("Allow"), body)
+	}
+}
+
+func TestUserListTagReadFailure(t *testing.T) {
+	router, db := authRouter(t, false)
+	cookie, _ := profileAccount(t, router, "test@example.com")
+	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 201)
+	if _, err := db.ExecContext(t.Context(), "DROP TABLE profile_tags"); err != nil {
+		t.Fatal(err)
+	}
+	resp := profileRequest(router, "GET", usersPath, "", nil, "")
+	expectAuthError(t, resp, 500, "internal_error")
+	if strings.Contains(resp.Body.String(), "profile_tags") {
+		t.Fatalf("database details in response: %s", resp.Body.String())
+	}
+	const cursorAtEpoch = "AAAAAAAAAAAAAAAAAAAAAQ"
+	empty := profileRequest(router, "GET", usersPath+"?cursor="+cursorAtEpoch, "", nil, "")
+	if empty.Code != 200 {
+		t.Fatalf("empty page should skip the tag query: %d %s", empty.Code, empty.Body.String())
+	}
+}

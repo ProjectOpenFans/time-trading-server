@@ -1,0 +1,130 @@
+package testui
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/httpapi"
+	"time-trading-server/internal/profile"
+	"time-trading-server/internal/sqlite"
+)
+
+func requestSeedJSON(t *testing.T, h http.Handler, method, path string, cookie *http.Cookie, input, output any) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	if input != nil {
+		if err := json.NewEncoder(&body).Encode(input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest(method, path, &body)
+	if input != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	resp := httptest.NewRecorder()
+	h.ServeHTTP(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("%s %s: HTTP %d: %s", method, path, resp.Code, resp.Body.String())
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), output); err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func TestSeededUIAccountsAndBookings(t *testing.T) {
+	ctx := t.Context()
+	var seed testSeed
+	if err := json.Unmarshal([]byte(testSeedJSON), &seed); err != nil {
+		t.Fatal(err)
+	}
+	err := sqlite.WithMemory(ctx, func(db *sql.DB) error {
+		accounts := auth.NewService(db)
+		profiles := profile.NewService(db)
+		calendars := calendar.NewService(db)
+		bookings := booking.NewService(db, calendars)
+		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, false)
+		if err := Enable(ctx, h, accounts, profiles, calendars, bookings); err != nil {
+			return err
+		}
+		page := httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/test-ui", nil))
+		if page.Code != http.StatusOK {
+			t.Fatalf("test UI: HTTP %d", page.Code)
+		}
+		html := page.Body.String()
+		cookies := make(map[string]*http.Cookie)
+		for _, account := range seed.Accounts {
+			var login struct{ User auth.User }
+			credentials := auth.Credentials{Email: account.Email, Password: seed.Password}
+			resp := requestSeedJSON(t, h, http.MethodPost, "/api/auth/login", nil, credentials, &login)
+			issued := resp.Result().Cookies()
+			if len(issued) != 1 || login.User.Email != account.Email || !strings.Contains(html, `data-example-email="`+account.Email+`"`) {
+				t.Fatalf("missing login or UI shortcut for %s", account.Email)
+			}
+			cookies[account.Key] = issued[0]
+		}
+		var pending, accepted bool
+		for _, sample := range seed.Bookings {
+			var list struct{ Items []booking.Summary }
+			requestSeedJSON(t, h, http.MethodGet, "/api/bookings", cookies[sample.Buyer], nil, &list)
+			i := slices.IndexFunc(list.Items, func(b booking.Summary) bool { return b.LatestOffer.Title == sample.Title })
+			if i < 0 {
+				t.Fatalf("buyer cannot find %q", sample.Title)
+			}
+			id := list.Items[i].ID
+			if !strings.Contains(html, fmt.Sprintf(`data-example-booking="%d"`, id)) {
+				t.Fatalf("missing UI shortcut for booking %d", id)
+			}
+			var detail struct{ Booking booking.Booking }
+			requestSeedJSON(t, h, http.MethodGet, fmt.Sprintf("/api/bookings/%d", id), cookies[sample.Seller], nil, &detail)
+			b := detail.Booking
+			if len(b.Offers) == 0 || !b.LatestOffer.StartAt.After(time.Now()) {
+				t.Fatalf("missing future offer for %q", sample.Title)
+			}
+			if !sample.Accepted {
+				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != booking.Seller {
+					t.Fatalf("seller cannot respond to %q", sample.Title)
+				}
+				pending = true
+				continue
+			}
+			if b.Status != booking.Accepted {
+				t.Fatalf("%q has status %s", sample.Title, b.Status)
+			}
+			window := url.Values{"from": {b.LatestOffer.StartAt.Format(time.RFC3339)}, "to": {b.LatestOffer.EndAt.Format(time.RFC3339)}}
+			for _, key := range []string{sample.Buyer, sample.Seller} {
+				var schedule struct{ Calendar calendar.Schedule }
+				requestSeedJSON(t, h, http.MethodGet, "/api/calendar?"+window.Encode(), cookies[key], nil, &schedule)
+				if !slices.ContainsFunc(schedule.Calendar.Events, func(e calendar.Event) bool {
+					return e.BookingID == id && e.Slot == b.LatestOffer.Slot
+				}) {
+					t.Fatalf("%s has no calendar event for %q", key, sample.Title)
+				}
+			}
+			accepted = true
+		}
+		if !pending || !accepted {
+			t.Fatal("expected both pending and accepted test bookings")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

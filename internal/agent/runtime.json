@@ -1,0 +1,17 @@
+{
+  "infra_prompt": "infra.md",
+  "tools": {
+    "get_current_time": {
+      "description": "获取服务器当前时间（RFC3339 格式，含服务器时区偏移）。"
+    }
+  },
+  "skill_tool": {
+    "description": "按技能 ID 读取完整平台规则或流程指引正文。",
+    "id_description": "要读取的技能 ID，必须来自 available_skills 列表。",
+    "already_loaded_message": "本轮已加载该 skill 完整正文，请直接使用本轮前文工具结果回答，不要重复调用。",
+    "superseded_note": "该 skill 已在后续工具结果中重新加载，请以最新加载结果为准。"
+  },
+  "defaults": {
+    "limits": {"max_llm_calls": 10, "max_tool_calls": 10}
+  }
+}
