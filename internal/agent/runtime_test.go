@@ -60,6 +60,12 @@ func contentOf(t *testing.T, raw json.RawMessage) string {
 	return message.Content
 }
 
+type observedEvents []TraceEvent
+
+func (events *observedEvents) record(o Observation) {
+	*events = append(*events, o.Event)
+}
+
 type scriptedModel struct {
 	replies  []llm.Result
 	requests []llm.Request
@@ -112,7 +118,8 @@ func TestRuntimeCallsAndPlainFollowups(t *testing.T) {
 	stop := reply(llm.FinishStop, " done ")
 	model := &scriptedModel{replies: []llm.Result{batch, stop, stop}}
 	r := testRuntime(t, NewRegistry(nil, func() time.Time { return now }), model, "plain", map[string]any{"model": "custom", "model_params": map[string]any{"temperature": 0}})
-	res, err := r.Run(t.Context(), supportID, Actor{1}, nil, "first")
+	var events observedEvents
+	res, err := r.RunObserved(t.Context(), supportID, Actor{1}, nil, "first", events.record)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,15 +130,40 @@ func TestRuntimeCallsAndPlainFollowups(t *testing.T) {
 	if !bytes.Equal(req.Messages[2], batch.Choices[0].Message) || !bytes.Equal(res.NewMessages[5], stop.Choices[0].Message) || res.Output.Text != " done " {
 		t.Fatal(res)
 	}
+	if len(events) != 2 {
+		t.Fatalf("tool events: %+v", events)
+	}
 	for i, id := range []string{"a", "b"} {
 		expected := llm.NewToolMessage(id, `{"current_time":"2026-07-01T09:10:11-03:30"}`)
-		if !bytes.Equal(req.Messages[i+3], expected) || res.Trace[i] != (TraceEvent{"tool_call", "get_current_time", "ok", id}) {
-			t.Fatalf("%s: %s", id, req.Messages[i+3])
+		if !bytes.Equal(req.Messages[i+3], expected) || events[i] != (TraceEvent{"tool_call", "get_current_time", "ok", id}) {
+			t.Fatalf("call %s: message %s, event %+v", id, req.Messages[i+3], events[i])
 		}
 	}
-	next, err := r.Run(t.Context(), supportID, Actor{1}, res.NewMessages, "second")
-	if err != nil || len(next.NewMessages) != 2 || len(next.Trace) != 0 || next.Trace == nil || contentOf(t, next.NewMessages[0]) != "second" {
-		t.Fatalf("%+v %v", next, err)
+	var nextEvents observedEvents
+	next, err := r.RunObserved(t.Context(), supportID, Actor{1}, res.NewMessages, "second", nextEvents.record)
+	if err != nil || len(next.NewMessages) != 2 || len(nextEvents) != 0 || contentOf(t, next.NewMessages[0]) != "second" {
+		t.Fatalf("followup: %+v, events %+v, err %v", next, nextEvents, err)
+	}
+}
+
+func TestToolObservationsSurviveFailedTurn(t *testing.T) {
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishToolCalls, nil, toolCall("a", "get_current_time", "{}"), toolCall("b", "get_current_time", `{"extra":true}`)),
+	}}
+	r := testRuntime(t, NewRegistry(nil, time.Now), model, "plain", nil)
+	var observations []Observation
+	result, err := r.RunObserved(t.Context(), supportID, Actor{}, nil, "time?", func(o Observation) {
+		observations = append(observations, o)
+	})
+	if !errors.Is(err, ErrInvalidToolArgs) || !reflect.DeepEqual(result, RunResult{}) || len(observations) != 2 {
+		t.Fatalf("result %+v, err %v, observations %+v", result, err, observations)
+	}
+	first, failed := observations[0], observations[1]
+	if first.Event.ToolCallID != "a" || first.Err != nil || len(first.Result) == 0 {
+		t.Fatalf("completed tool: %+v", first)
+	}
+	if failed.Event.ToolCallID != "b" || !errors.Is(failed.Err, ErrInvalidToolArgs) {
+		t.Fatalf("failed tool: %+v", failed)
 	}
 }
 
@@ -276,9 +308,10 @@ func TestAnonymousRunWithPublicTool(t *testing.T) {
 		reply(llm.FinishStop, "done"),
 	}}
 	r := testRuntime(t, NewRegistry(nil, time.Now), model, "plain", nil)
-	result, err := r.Run(t.Context(), supportID, Actor{}, nil, "time?")
-	if err != nil || result.Output.Text != "done" || len(result.Trace) != 1 || result.Trace[0].Name != "get_current_time" {
-		t.Fatalf("anonymous run: %+v, %v", result, err)
+	var events observedEvents
+	result, err := r.RunObserved(t.Context(), supportID, Actor{}, nil, "time?", events.record)
+	if err != nil || result.Output.Text != "done" || len(events) != 1 || events[0].Name != "get_current_time" {
+		t.Fatalf("anonymous run: %+v, events %+v, err %v", result, events, err)
 	}
 }
 

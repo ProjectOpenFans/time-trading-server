@@ -89,7 +89,8 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	ask := func(user int64, history []json.RawMessage, wantStatus, nickname string) RunResult {
 		t.Helper()
 		index := len(model.requests)
-		result, err := r.Run(ctx, supportID, Actor{user}, history, question)
+		var events observedEvents
+		result, err := r.RunObserved(ctx, supportID, Actor{user}, history, question, events.record)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,15 +113,15 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 			t.Fatalf("envelope %+v", envelope)
 		}
 		if len(history) > 0 {
-			if len(result.Trace) != 0 || contentOf(t, messages[len(messages)-1]) != question {
-				t.Fatal(result)
+			if len(events) != 0 || contentOf(t, messages[len(messages)-1]) != question {
+				t.Fatalf("followup: %+v, events %+v", result, events)
 			}
-		} else if result.Trace[0] != (TraceEvent{Kind: "preload", Name: "get_self_profile", Status: wantStatus}) {
-			t.Fatal(result.Trace)
+		} else if len(events) == 0 || events[0] != (TraceEvent{Kind: "preload", Name: "get_self_profile", Status: wantStatus}) {
+			t.Fatal(events)
 		}
 		if wantStatus == "not_set" {
-			if len(p) != 1 || len(result.Trace) != 3 {
-				t.Fatalf("newcomer data %v trace %v", p, result.Trace)
+			if len(p) != 1 || len(events) != 3 {
+				t.Fatalf("newcomer data %v events %v", p, events)
 			}
 			return result
 		}

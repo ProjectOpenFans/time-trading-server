@@ -17,12 +17,18 @@ func TestSkillLoadsReuseAndReload(t *testing.T) {
 		stop, reply(llm.FinishToolCalls, nil, read("a")), stop,
 	}}
 	r := testRuntime(t, NewRegistry(nil, nil), model, "plain", nil)
-	first, err := r.Run(t.Context(), supportID, Actor{1}, nil, "退款规则是什么？")
+	var firstEvents observedEvents
+	first, err := r.RunObserved(t.Context(), supportID, Actor{1}, nil, "退款规则是什么？", firstEvents.record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(first.Trace, []TraceEvent{{"skill_load", policyID, "loaded", "a"}, {"skill_reuse", policyID, "already_loaded", "b"}, {"skill_reuse", policyID, "already_loaded", "a"}}) {
-		t.Fatal(first.Trace)
+	want := observedEvents{
+		{"skill_load", policyID, "loaded", "a"},
+		{"skill_reuse", policyID, "already_loaded", "b"},
+		{"skill_reuse", policyID, "already_loaded", "a"},
+	}
+	if !reflect.DeepEqual(firstEvents, want) {
+		t.Fatal(firstEvents)
 	}
 	wantBody := r.catalog.scenes[supportID].skills[policyID].body
 	for _, i := range []int{3, 4, 6} {
@@ -38,18 +44,20 @@ func TestSkillLoadsReuseAndReload(t *testing.T) {
 			t.Fatal(data)
 		}
 	}
-	direct, err := r.Run(t.Context(), supportID, Actor{1}, first.NewMessages, "需要哪些材料？")
-	if err != nil || len(direct.Trace) != 0 || len(direct.NewMessages) != 2 {
-		t.Fatalf("%+v %v", direct, err)
+	var directEvents observedEvents
+	direct, err := r.RunObserved(t.Context(), supportID, Actor{1}, first.NewMessages, "需要哪些材料？", directEvents.record)
+	if err != nil || len(directEvents) != 0 || len(direct.NewMessages) != 2 {
+		t.Fatalf("followup: %+v, events %+v, err %v", direct, directEvents, err)
 	}
 	if !bytes.Equal(model.requests[3].Messages[3], first.NewMessages[3]) {
 		t.Fatal("direct followup lost full policy")
 	}
 	history := append(first.NewMessages, direct.NewMessages...)
 	before, _ := json.Marshal(history)
-	reload, err := r.Run(t.Context(), supportID, Actor{1}, history, "请重新核对")
-	if err != nil || !reflect.DeepEqual(reload.Trace, []TraceEvent{{"skill_reload", policyID, "reloaded", "a"}}) {
-		t.Fatalf("%+v %v", reload, err)
+	var reloadEvents observedEvents
+	reload, err := r.RunObserved(t.Context(), supportID, Actor{1}, history, "请重新核对", reloadEvents.record)
+	if err != nil || !reflect.DeepEqual(reloadEvents, observedEvents{{"skill_reload", policyID, "reloaded", "a"}}) {
+		t.Fatalf("reload: %+v, events %+v, err %v", reload, reloadEvents, err)
 	}
 	view := model.requests[5].Messages
 	old := skillResult{SkillID: policyID, Status: "superseded", Note: r.catalog.skillTool.SupersededNote}.message("a")

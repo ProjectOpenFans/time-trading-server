@@ -52,7 +52,6 @@ type TraceEvent struct {
 type RunResult struct {
 	Output      Output            `json:"output"`
 	NewMessages []json.RawMessage `json:"-"`
-	Trace       []TraceEvent      `json:"trace"`
 }
 
 type Runtime struct {
@@ -66,7 +65,6 @@ func NewRuntime(catalog *Catalog, client Completer) *Runtime {
 
 type turn struct {
 	messages     []json.RawMessage
-	trace        []TraceEvent
 	loadedBefore map[string]bool
 	loadedInTurn map[string]bool
 	observe      func(Observation)
@@ -91,15 +89,14 @@ func (t *turn) start(ctx context.Context, s *scene, reg *Registry, actor Actor, 
 				}
 				started := time.Now()
 				value, status, err := reg.providers[name](ctx, actor)
-				event := TraceEvent{Kind: "preload", Name: name, Status: status}
 				if t.observe != nil {
+					event := TraceEvent{Kind: "preload", Name: name, Status: status}
 					t.observe(Observation{Event: event, Result: value, Elapsed: time.Since(started), Err: err})
 				}
 				if err != nil {
 					return err
 				}
 				values[name] = value
-				t.trace = append(t.trace, event)
 			}
 			var message any = input
 			if s.config.Input.Type == "object" {
@@ -167,7 +164,6 @@ func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, ac
 		}
 	}
 	t.messages = append(t.messages, llm.NewToolMessage(call.ID, string(content)))
-	t.trace = append(t.trace, event)
 	return nil
 }
 
@@ -222,7 +218,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 		history = nil
 	}
 	baseLen := len(history)
-	t := turn{messages: slices.Clone(history), trace: []TraceEvent{}, loadedBefore: make(map[string]bool), loadedInTurn: make(map[string]bool), observe: observe}
+	t := turn{messages: slices.Clone(history), loadedBefore: make(map[string]bool), loadedInTurn: make(map[string]bool), observe: observe}
 	if err := t.start(ctx, s, r.catalog.reg, actor, input); err != nil {
 		return RunResult{}, err
 	}
@@ -268,7 +264,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 				return RunResult{}, err
 			}
 			t.messages = append(t.messages, choice.Message)
-			return RunResult{Output: out, NewMessages: slices.Clone(t.messages[baseLen:]), Trace: t.trace}, nil
+			return RunResult{Output: out, NewMessages: slices.Clone(t.messages[baseLen:])}, nil
 		case llm.FinishToolCalls:
 			if step == int(s.config.Limits.MaxLLMCalls) {
 				return RunResult{}, ErrMaxStepsExceeded
