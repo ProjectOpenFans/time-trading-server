@@ -9,6 +9,20 @@ import (
 	"time-trading-server/internal/profile"
 )
 
+func (h profileHandlers) search(c *gin.Context) {
+	params, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || len(params) != 1 || len(params["query"]) != 1 {
+		writeProfileError(c, profile.ErrInvalidRequest)
+		return
+	}
+	items, err := h.service.Search(c.Request.Context(), params.Get("query"))
+	if err != nil {
+		writeProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
 func (h profileHandlers) list(c *gin.Context) {
 	limit, after, err := parseUserListQuery(c.Request.URL.RawQuery)
 	if err != nil {

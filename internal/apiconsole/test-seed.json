@@ -79,7 +79,20 @@
         {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
       ]
     },
-    {"key": "newcomer", "email": "newcomer@example.test"}
+    {"key": "newcomer", "email": "newcomer@example.test"},
+    {
+      "key": "runner",
+      "email": "runner@example.test",
+      "profile": {
+        "handle": "ZHOU",
+        "nickname": "阿远",
+        "city": "杭州",
+        "gender": "male",
+        "bio": "周末在西湖边跑步。",
+        "avatar": "https://placehold.co/128x128/png?text=Yuan",
+        "tags": ["跑步"]
+      }
+    }
   ],
   "bookings": [
     {

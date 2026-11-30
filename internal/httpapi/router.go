@@ -42,6 +42,7 @@ func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, cal
 	router.GET("/api/profile", authenticated, profileAPI.getOwn)
 	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.upsert)
 	router.GET("/api/users", profileAPI.list)
+	router.GET("/api/users/search", profileAPI.search)
 	router.GET("/api/users/:userId/profile", profileAPI.getPublic)
 
 	calendarAPI := calendarHandlers{service: calendars}
