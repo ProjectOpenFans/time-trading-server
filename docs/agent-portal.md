@@ -49,6 +49,7 @@ go run ./cmd/agentportal
 | 改动 | 要提交的文件 |
 | --- | --- |
 | Agent 定义与提示词 | `scenes/<id>/agent.json` 和其中 `system_prompt` 指向的文件 |
+| Go 调用方法 | 新增、删除 Agent 或改动输入输出契约时，由开发者重新生成并提交 `bindings_gen.go` |
 | 共享 Skill | `skills/<Skill ID>/SKILL.md` |
 | 已实现工具的样例 | `portal/fixtures/<工具名>.json` |
 | 提案工具的定义和样例 | `portal/proposed-tools/<工具名>.json` |
@@ -70,3 +71,23 @@ git push -u origin HEAD
 ```
 
 在仓库网页发起合并请求（PR），写明 Agent ID、希望接入的产品位置、一条可复现的输入和预期结果。用到工具提案时附上名称、选中的样例和需要实现的行为。没有仓库提交权限时，可按相同目录结构打包 ZIP，附上起始版本和删除或改名的路径，由开发者合入 Git。
+
+## 开发者接入 Go 服务
+
+在仓库根目录运行以下命令。生成器扫描项目内的 Agent 定义，更新 Go 调用方法。全量测试会检查生成文件与项目定义是否一致。只改提示词或 Skill 时可以直接运行测试。[生成的 Go 方法](../internal/agent/bindings_gen.go)
+
+```sh
+go generate ./internal/agent
+go test -mod=readonly ./...
+```
+
+在服务入口用 `agent.LoadCatalog(agent.NewRegistry(profiles, time.Now))` 加载内嵌定义。加载成功后将 `agent.NewRuntime(catalog, llmClient)` 注入业务服务。生成器根据 ID 把 `hourly-valuation` 转成 `HourlyValuation` 方法，并生成输入和返回类型。估值调用可以使用匿名身份。
+
+```go
+client := runtime.ForActor(agent.Actor{})
+quote, err := client.HourlyValuation(ctx, agent.HourlyValuationInput{Tags: tags})
+```
+
+`tags` 是完整的 `[]string`，空列表传 `[]string{}`。调用成功后读取 `quote.SuggestedHourlyRateCents` 和 `quote.Explanation`。使用当前用户能力时传 `agent.Actor{UserID: userID}`。每次类型化调用独立执行，支持通过 `ctx` 取消。多轮 Agent 可用 `Runtime.Run` 传入之前成功轮次的历史。配置 `single_turn: true` 后，运行时每次都从本轮开始。按 ID 发现能力可以使用 `Catalog.IDs()`、`Catalog.Definition(id)` 和 `Catalog.AllowsAnonymous(id)`。
+
+输入和输出使用项目支持的 JSON Schema 子集。顶层为 `string` 或 `object`。对象支持 `properties`、`required` 和布尔值 `additionalProperties`，列表通过 `items` 指定元素类型。可限制文本长度、列表长度和数值范围。默认新建的对象只接受已声明字段，生成 Go 结构体，整数映射为 `int64`，可选字段用指针表示。允许额外字段的对象生成 `map[string]json.RawMessage`。

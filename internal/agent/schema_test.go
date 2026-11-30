@@ -1,10 +1,69 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
+
+	"time-trading-server/internal/llm"
 )
+
+func TestStructuredRunChecksBothSides(t *testing.T) {
+	schemas := map[string]any{
+		"input":  json.RawMessage(`{"type":"object","properties":{"tags":{"type":"array","items":{"type":"string"}}},"required":["tags"],"additionalProperties":false}`),
+		"output": json.RawMessage(`{"type":"object","properties":{"cents":{"type":"integer","minimum":0},"note":{"type":"string","minLength":1}},"required":["cents","note"],"additionalProperties":false}`),
+	}
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishStop, `{"note":"missing"}`),
+		reply(llm.FinishStop, `{"cents":-1,"note":"negative"}`),
+		reply(llm.FinishStop, `{"cents":0,"note":""}`),
+		reply(llm.FinishStop, `{"cents":0.0,"note":"空"}`),
+	}}
+	r := testRuntime(t, NewRegistry(nil, nil), model, "estimate", schemas)
+	for _, input := range []string{`{}`, `{"tags":null}`, `{"tags":[1]}`, `{"tags":[],"x":true}`, `{"tags":[],"tags":[]}`} {
+		res, err := r.Run(t.Context(), supportID, Actor{}, nil, input)
+		if !errors.Is(err, ErrInvalidRequest) || len(res.NewMessages) != 0 || len(model.requests) != 0 {
+			t.Fatalf("invalid input %s: %+v, %v", input, res, err)
+		}
+	}
+	for _, path := range []string{"output.cents", "output.cents", "output.note"} {
+		res, err := r.Run(t.Context(), supportID, Actor{}, nil, `{"tags":[]}`)
+		if !errors.Is(err, ErrInvalidOutput) || !strings.Contains(err.Error(), path) || len(res.NewMessages) != 0 {
+			t.Fatalf("invalid output %s: %+v, %v", path, res, err)
+		}
+	}
+	var in struct {
+		Tags []string `json:"tags"`
+	}
+	in.Tags = []string{}
+	type estimate struct {
+		Cents int64
+		Note  string
+	}
+	def, err := r.catalog.Definition(supportID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := def.Signature()
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(def.Output.Properties, "note")
+	client := r.ForActor(Actor{})
+	if _, err := callAgent[estimate](t.Context(), client, supportID, "old", in); err == nil || len(model.requests) != 3 {
+		t.Fatal("stale binding called the model", err)
+	}
+	out, err := callAgent[estimate](t.Context(), client, supportID, signature, in)
+	if err != nil || out.Cents != 0 || out.Note != "空" {
+		t.Fatal(out, err)
+	}
+	req := model.requests[3]
+	if req.ResponseFormat.Type != "json_object" || contentOf(t, req.Messages[1]) != `{"tags":[]}` || !strings.Contains(contentOf(t, req.Messages[0]), `"minimum":0`) {
+		t.Fatal(req)
+	}
+}
 
 func TestContractNamesAndInvalidSchemas(t *testing.T) {
 	if name, err := GoName("get-api-id"); err != nil || name != "GetAPIID" {
@@ -37,6 +96,24 @@ func TestContractNamesAndInvalidSchemas(t *testing.T) {
 	}
 	if _, err := LoadCatalogFromFS(files, NewRegistry(nil, nil)); err == nil || !strings.Contains(err.Error(), "AgentV2") {
 		t.Fatal(err)
+	}
+}
+
+func TestTextClient(t *testing.T) {
+	r := testRuntime(t, NewRegistry(nil, nil), modelFunc(func(context.Context, llm.Request) (llm.Result, error) {
+		return reply(llm.FinishStop, "reply"), nil
+	}), "plain", nil)
+	def, err := r.catalog.Definition(supportID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := def.Signature()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := callAgent[string](t.Context(), r.ForActor(Actor{}), supportID, sig, "hello")
+	if err != nil || out != "reply" {
+		t.Fatal(out, err)
 	}
 }
 
