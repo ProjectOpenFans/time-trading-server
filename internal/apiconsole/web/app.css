@@ -16,7 +16,7 @@ fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
   gap: .85rem;
 }
 #llm-functions:empty { display: none; }
-label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight: 600; }
+label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight: 600; overflow-wrap: anywhere; }
 #fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .wide { grid-column: 1 / -1; }
 #route, #last-request { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
@@ -28,7 +28,7 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
 .example-buttons button { font-size: .82rem; overflow-wrap: anywhere; }
 #examples h3 { font-size: .85rem; }
 #examples .hint + h3 { margin-top: .35rem; }
-.llm-function, .llm-tool-result { padding: .75rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--subtle); }
+.llm-function, .llm-tool-result { padding: .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--subtle); }
 .llm-function legend, .llm-tool-result legend { padding-inline: .25rem; font-size: .85rem; font-weight: 600; }
 #llm-fields button { justify-self: start; }
 #llm-results { display: grid; gap: .65rem; }
@@ -40,12 +40,12 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
   gap: .4rem;
   color: var(--muted);
   font-size: .83rem;
-  font-weight: 550;
+  font-weight: 500;
 }
 #status::before { content: ""; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: currentColor; }
-#status[data-state=success] { color: var(--accent); }
+#status[data-state=success] { color: var(--ok); }
 #status[data-state=error] { color: var(--danger); }
-#status[data-state=pending] { color: #805420; }
+#status[data-state=pending] { color: var(--warn); }
 #response-body { max-height: 65vh; background: var(--surface); }
 #request-detail { margin-bottom: .75rem; }
 
