@@ -16,11 +16,11 @@ import (
 	"time-trading-server/internal/sqlite"
 )
 
-const llmTestPath = "/test-ui/llm/complete"
+const consoleLLMPath = "/api-console/llm/complete"
 const textRequest = `{"messages":[{"role":"user","content":"hello"}]}`
 
 func callLLMRoute(ctx context.Context, router http.Handler, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, llmTestPath, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, consoleLLMPath, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if origin != "" {
 		req.Header.Set("Origin", origin)
@@ -41,7 +41,7 @@ func requireLLMError(t *testing.T, response *httptest.ResponseRecorder, status i
 	}
 }
 
-func withLLMTestPage(t *testing.T, check func(http.Handler, *http.Cookie)) {
+func withAPIConsoleSession(t *testing.T, check func(http.Handler, *http.Cookie)) {
 	t.Helper()
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
 		router, err := newHandler(t.Context(), db, false, true)
@@ -64,7 +64,7 @@ func withLLMTestPage(t *testing.T, check func(http.Handler, *http.Cookie)) {
 	}
 }
 
-func TestLLMTestRouteAccessAndProvider(t *testing.T) {
+func TestConsoleLLMAccessAndProvider(t *testing.T) {
 	var calls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		number := calls.Add(1)
@@ -94,7 +94,7 @@ func TestLLMTestRouteAccessAndProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withLLMTestPage(t, func(router http.Handler, cookie *http.Cookie) {
+	withAPIConsoleSession(t, func(router http.Handler, cookie *http.Cookie) {
 		requireLLMError(t, callLLMRoute(t.Context(), router, textRequest, nil, ""), http.StatusUnauthorized, "unauthorized")
 		requireLLMError(t, callLLMRoute(t.Context(), router, textRequest, cookie, "https://different.test"), http.StatusForbidden, "cross_origin_denied")
 		requireLLMError(t, callLLMRoute(t.Context(), router, `{"messages":[{"role":"user","content":"hi"}],"stream":true}`, cookie, ""), http.StatusBadRequest, "invalid_request")
@@ -114,12 +114,12 @@ func TestLLMTestRouteAccessAndProvider(t *testing.T) {
 	})
 }
 
-func TestLLMTestPageWithoutKey(t *testing.T) {
+func TestConsoleLLMWithoutKey(t *testing.T) {
 	t.Setenv("LLM_API_KEY", "")
 	t.Setenv("LLM_BASE_URL", "")
-	withLLMTestPage(t, func(router http.Handler, cookie *http.Cookie) {
+	withAPIConsoleSession(t, func(router http.Handler, cookie *http.Cookie) {
 		for _, resource := range []struct{ path, marker string }{
-			{"/test-ui", llmTestPath}, {"/test-ui", "get_room_temperature"}, {"/test-ui/llm.js", "function createLLMForm"},
+			{"/api-console", consoleLLMPath}, {"/api-console", "get_room_temperature"}, {"/api-console/llm.js", "function createLLMForm"},
 		} {
 			page := httptest.NewRecorder()
 			router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, resource.path, nil))
@@ -131,7 +131,7 @@ func TestLLMTestPageWithoutKey(t *testing.T) {
 	})
 }
 
-func TestLLMTestRouteCancelsUpstream(t *testing.T) {
+func TestConsoleLLMCancelsUpstream(t *testing.T) {
 	started := make(chan struct{})
 	stopped := make(chan struct{})
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +147,7 @@ func TestLLMTestRouteCancelsUpstream(t *testing.T) {
 	defer provider.Close()
 	t.Setenv("LLM_API_KEY", "fixture")
 	t.Setenv("LLM_BASE_URL", provider.URL)
-	withLLMTestPage(t, func(router http.Handler, cookie *http.Cookie) {
+	withAPIConsoleSession(t, func(router http.Handler, cookie *http.Cookie) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		done := make(chan *httptest.ResponseRecorder, 1)
@@ -179,7 +179,7 @@ func TestSingleCallUpstreamProtocol(t *testing.T) {
 	defer provider.Close()
 	t.Setenv("LLM_API_KEY", "fixture")
 	t.Setenv("LLM_BASE_URL", provider.URL)
-	withLLMTestPage(t, func(h http.Handler, cookie *http.Cookie) {
+	withAPIConsoleSession(t, func(h http.Handler, cookie *http.Cookie) {
 		for _, extra := range []string{`"tool_choice":"auto"`, `"response_format":{"type":"invalid"}`, `"tools":[{"type":"function","function":{"name":"a","parameters":[]}}]`} {
 			body := strings.TrimSuffix(textRequest, "}") + "," + extra + "}"
 			requireLLMError(t, callLLMRoute(t.Context(), h, body, cookie, ""), 400, "invalid_request")

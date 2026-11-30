@@ -68,6 +68,6 @@ func writeError(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": message})
 }
 
-func RegisterTestLLM(router *gin.Engine, accounts *auth.Service, client *llm.Client) {
-	router.POST("/test-ui/llm/complete", checkOrigin(), requireAuth(accounts, writeAuthError), completeLLM(client))
+func RegisterConsoleLLM(router *gin.Engine, accounts *auth.Service, client *llm.Client) {
+	router.POST("/api-console/llm/complete", checkOrigin(), requireAuth(accounts, writeAuthError), completeLLM(client))
 }

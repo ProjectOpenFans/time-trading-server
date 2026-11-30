@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Time Trading 接口测试</title>
+  <title>Time Trading 接口联调台</title>
   <meta name="color-scheme" content="light">
-  <link rel="stylesheet" href="/test-ui/theme.css">
-  <link rel="stylesheet" href="/test-ui/app.css">
-  <script type="module" src="/test-ui/app.js"></script>
+  <link rel="stylesheet" href="/api-console/theme.css">
+  <link rel="stylesheet" href="/api-console/app.css">
+  <script type="module" src="/api-console/app.js"></script>
 </head>
 <body>
   <header class="masthead">
     <div class="masthead-inner">
       <span class="brand"><span class="brand-mark" aria-hidden="true"></span><b>Time Trading</b></span>
-      <h1 class="app-title">接口测试</h1>
-      <p id="identity" class="header-actions identity" aria-live="polite">请从本地服务打开 /test-ui（默认 127.0.0.1:8080）</p>
+      <h1 class="app-title">接口联调台</h1>
+      <p id="identity" class="header-actions identity" aria-live="polite">请从本地服务打开 /api-console（默认 127.0.0.1:8080）</p>
     </div>
   </header>
   <main class="workspace-frame request-layout">
@@ -67,7 +67,7 @@
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消已接受的预约</option>
             </optgroup>
             <optgroup label="模型联调">
-              <option data-route="POST /test-ui/llm/complete">LLM 单次调用</option>
+              <option data-route="POST /api-console/llm/complete">LLM 单次调用</option>
             </optgroup>
           </select>
         </label>

@@ -11,7 +11,7 @@ const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
 const statusOutput = document.getElementById("status");
-const llmPath = "/test-ui/llm/complete";
+const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
 function resetPreview(requestLabel, status) {

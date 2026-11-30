@@ -1,18 +1,18 @@
-# 业务接口联调页（test-ui）
+# 接口联调台（API Console）
 
-使用 `/test-ui` 在浏览器中测试账号、资料、日历、预约、报价和单次模型调用。调整 Agent 的场景、Skill 和多轮试聊请使用独立工作台。[Agent Portal 使用说明](agent-portal.md)
+使用 `/api-console` 在浏览器中测试账号、资料、日历、预约、报价和单次模型调用。调整 Agent 的场景、Skill 和多轮试聊请使用独立工作台。[Agent Portal 使用说明](agent-portal.md)
 
 ## 启动
 
 在仓库根目录运行以下命令，Go 版本见 [go.mod](../go.mod)。
 
 ```sh
-go run ./cmd/server -test-ui
+go run ./cmd/server -api-console
 ```
 
-保持终端运行，浏览器打开 [本地接口测试页](http://127.0.0.1:8080/test-ui)。端口被占用时可在命令后加 `-addr 127.0.0.1:8082`，改用新地址的 `/test-ui`。按 `Ctrl+C` 停止服务。
+保持终端运行，浏览器打开 [本地接口联调台](http://127.0.0.1:8080/api-console)。端口被占用时可在命令后加 `-addr 127.0.0.1:8082`，改用新地址的 `/api-console`。按 `Ctrl+C` 停止服务。
 
-测试模式使用内存 SQLite，启动时载入示例账号、开放时段和预约。重启会恢复初始数据，`-db` 参数仅用于常规服务模式。[联调数据](../internal/testui/test-seed.json)
+测试模式使用内存 SQLite，启动时载入示例账号、开放时段和预约。重启会恢复初始数据，`-db` 参数仅用于常规服务模式。[联调数据](../internal/apiconsole/test-seed.json)
 
 ## 测试业务接口
 
@@ -27,11 +27,11 @@ go run ./cmd/server -test-ui
 
 ## 单次模型调用
 
-模型请求由业务服务发出。先配置 `LLM_API_KEY`，按需设置 `LLM_BASE_URL` 和 `LLM_MODEL`。使用本地配置文件时，可将仓库根目录的 `.env.local.example` 复制为 `.env.local` 并填写密钥。已有该文件时直接编辑，然后在 Bash 或 Zsh 中启动或重启联调服务。[配置模板](../.env.local.example)
+联调台通过 `POST /api-console/llm/complete` 请求业务服务配置的模型。先配置 `LLM_API_KEY`，按需设置 `LLM_BASE_URL` 和 `LLM_MODEL`。使用本地配置文件时，可将仓库根目录的 `.env.local.example` 复制为 `.env.local` 并填写密钥。已有该文件时直接编辑，然后在 Bash 或 Zsh 中启动或重启联调服务。[配置模板](../.env.local.example)
 
 ```sh
 . ./.env.local
-go run ./cmd/server -test-ui
+go run ./cmd/server -api-console
 ```
 
 登录后选择「LLM 单次调用」，载入样例或填写用户输入，按需添加图片、函数工具和输出格式，再点「发送请求」。若模型发起工具调用，为每个调用填写模拟结果，点「发送工具结果」继续当前请求链。再次点「发送请求」会从表单输入重新开始。

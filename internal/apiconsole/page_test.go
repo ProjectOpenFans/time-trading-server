@@ -1,4 +1,4 @@
-package testui
+package apiconsole
 
 import (
 	"net/http"
@@ -16,12 +16,12 @@ func TestPageScriptTargetsExist(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := httptest.NewRecorder()
-	router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/test-ui", nil))
+	router.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/api-console", nil))
 	if page.Code != http.StatusOK {
-		t.Fatalf("GET /test-ui: %d", page.Code)
+		t.Fatalf("GET /api-console: %d", page.Code)
 	}
 	body := page.Body.String()
-	const scriptPath = "/test-ui/app.js"
+	const scriptPath = "/api-console/app.js"
 	if !strings.Contains(body, `src="`+scriptPath+`"`) {
 		t.Fatalf("page does not load %s", scriptPath)
 	}

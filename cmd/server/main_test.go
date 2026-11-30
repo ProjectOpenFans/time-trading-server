@@ -17,25 +17,25 @@ import (
 	"time-trading-server/internal/sqlite"
 )
 
-func requestTestPage(t *testing.T, db *sql.DB, enabled bool) *httptest.ResponseRecorder {
+func requestConsolePage(t *testing.T, db *sql.DB, enabled bool) *httptest.ResponseRecorder {
 	t.Helper()
 	h, err := newHandler(t.Context(), db, false, enabled)
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := httptest.NewRecorder()
-	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/test-ui", nil))
+	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/api-console", nil))
 	return page
 }
 
-func TestManualUIRouteIsOptIn(t *testing.T) {
+func TestAPIConsoleRouteIsOptIn(t *testing.T) {
 	ctx := t.Context()
 	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "normal.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	resp := requestTestPage(t, db, false)
+	resp := requestConsolePage(t, db, false)
 	var body map[string]string
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -47,9 +47,9 @@ func TestManualUIRouteIsOptIn(t *testing.T) {
 		t.Fatal("error response changed the cookie")
 	}
 	err = sqlite.WithMemory(ctx, func(db *sql.DB) error {
-		resp := requestTestPage(t, db, true)
+		resp := requestConsolePage(t, db, true)
 		if resp.Code != http.StatusOK || !strings.HasPrefix(resp.Header().Get("Content-Type"), "text/html") || resp.Body.Len() == 0 {
-			t.Fatalf("test page response: status %d, type %q, length %d", resp.Code, resp.Header().Get("Content-Type"), resp.Body.Len())
+			t.Fatalf("API Console response: status %d, type %q, length %d", resp.Code, resp.Header().Get("Content-Type"), resp.Body.Len())
 		}
 		return nil
 	})
@@ -67,13 +67,13 @@ func TestCleanStartupPreservesOnlyUserData(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { db.Close() })
-		page := requestTestPage(t, db, false)
+		page := requestConsolePage(t, db, false)
 		var users int
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&users); err != nil {
 			t.Fatal(err)
 		}
 		if users != wantUsers || page.Code != http.StatusNotFound {
-			t.Fatalf("clean startup: users=%d test UI status=%d", users, page.Code)
+			t.Fatalf("clean startup: users=%d API Console status=%d", users, page.Code)
 		}
 		if wantUsers == 0 {
 			if _, err := auth.NewService(db).Register(ctx, auth.Credentials{Email: "local@example.test", Password: "local-session"}); err != nil {
@@ -86,7 +86,7 @@ func TestCleanStartupPreservesOnlyUserData(t *testing.T) {
 	}
 }
 
-func TestTestUIRejectsDatabaseFile(t *testing.T) {
+func TestAPIConsoleRejectsDatabaseFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "explicit.db")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()

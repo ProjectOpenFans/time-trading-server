@@ -1,4 +1,4 @@
-package testui
+package apiconsole
 
 import (
 	"bytes"
@@ -47,7 +47,7 @@ func requestSeedJSON(t *testing.T, h http.Handler, method, path string, cookie *
 	return resp
 }
 
-func TestSeededUIAccountsAndBookings(t *testing.T) {
+func TestSeededAccountsAndBookings(t *testing.T) {
 	ctx := t.Context()
 	var seed testSeed
 	if err := json.Unmarshal([]byte(testSeedJSON), &seed); err != nil {
@@ -63,9 +63,9 @@ func TestSeededUIAccountsAndBookings(t *testing.T) {
 			return err
 		}
 		page := httptest.NewRecorder()
-		h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/test-ui", nil))
+		h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/api-console", nil))
 		if page.Code != http.StatusOK {
-			t.Fatalf("test UI: HTTP %d", page.Code)
+			t.Fatalf("API Console: HTTP %d", page.Code)
 		}
 		html := page.Body.String()
 		cookies := make(map[string]*http.Cookie)

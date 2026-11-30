@@ -1,4 +1,4 @@
-package testui
+package apiconsole
 
 import (
 	"context"

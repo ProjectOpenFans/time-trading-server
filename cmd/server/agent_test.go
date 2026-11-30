@@ -13,7 +13,7 @@ import (
 	"time-trading-server/internal/sqlite"
 )
 
-const agentRunPath = "/test-ui/agent/run"
+const retiredAgentRunPath = retiredConsolePath + "/agent/run"
 const supportFirst = `{"scene_id":"platform-support","message":"hi"}`
 
 func serverRequest(ctx context.Context, h http.Handler, method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -31,9 +31,9 @@ func serverRequest(ctx context.Context, h http.Handler, method, path, body strin
 
 func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 	failure := errors.New("invalid embedded prompt")
-	for _, testUI := range []bool{false, true} {
+	for _, apiConsole := range []bool{false, true} {
 		count := 0
-		h, err := newHandlerWithCatalog(t.Context(), nil, false, testUI, func(reg *agent.Registry) (*agent.Catalog, error) {
+		h, err := newHandlerWithCatalog(t.Context(), nil, false, apiConsole, func(reg *agent.Registry) (*agent.Catalog, error) {
 			count++
 			if reg == nil {
 				t.Error("missing registry")
@@ -41,7 +41,7 @@ func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 			return nil, failure
 		})
 		if count != 1 || h != nil || !errors.Is(err, failure) {
-			t.Fatalf("mode %v count %d err %v", testUI, count, err)
+			t.Fatalf("mode %v count %d err %v", apiConsole, count, err)
 		}
 	}
 	t.Setenv("LLM_BASE_URL", ":invalid")
@@ -50,7 +50,7 @@ func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		requireLLMError(t, serverRequest(t.Context(), h, "POST", agentRunPath, supportFirst, nil), 404, "not_found")
+		requireLLMError(t, serverRequest(t.Context(), h, "POST", retiredAgentRunPath, supportFirst, nil), 404, "not_found")
 		return nil
 	})
 	if err != nil {
@@ -59,14 +59,14 @@ func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 }
 
 func TestRetiredAgentPageAndRoutes(t *testing.T) {
-	withLLMTestPage(t, func(h http.Handler, buyer *http.Cookie) {
-		page := serverRequest(t.Context(), h, "GET", "/test-ui", "", nil)
-		if page.Code != 200 || strings.Contains(page.Body.String(), "/test-ui/agent") || !strings.Contains(page.Body.String(), llmTestPath) {
-			t.Fatal("unexpected test page", page.Code)
+	withAPIConsoleSession(t, func(h http.Handler, buyer *http.Cookie) {
+		page := serverRequest(t.Context(), h, "GET", "/api-console", "", nil)
+		if page.Code != 200 || strings.Contains(page.Body.String(), retiredConsolePath) || strings.Contains(page.Body.String(), "/api-console/agent") || !strings.Contains(page.Body.String(), consoleLLMPath) {
+			t.Fatal("unexpected API Console page", page.Code)
 		}
-		requireLLMError(t, serverRequest(t.Context(), h, "GET", "/test-ui/agent.js", "", nil), 404, "not_found")
+		requireLLMError(t, serverRequest(t.Context(), h, "GET", retiredConsolePath+"/agent.js", "", nil), 404, "not_found")
 		for _, cookie := range []*http.Cookie{buyer, nil} {
-			requireLLMError(t, serverRequest(t.Context(), h, "POST", agentRunPath, supportFirst, cookie), 404, "not_found")
+			requireLLMError(t, serverRequest(t.Context(), h, "POST", retiredAgentRunPath, supportFirst, cookie), 404, "not_found")
 		}
 		login := serverRequest(t.Context(), h, "POST", "/api/auth/login", `{"email":"newcomer@example.test","password":"time-trading-demo"}`, nil)
 		if login.Code != 200 || len(login.Result().Cookies()) != 1 {

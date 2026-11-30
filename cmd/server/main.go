@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/agent"
+	"time-trading-server/internal/apiconsole"
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
@@ -22,7 +23,6 @@ import (
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
-	"time-trading-server/internal/testui"
 )
 
 const defaultDBPath = "data/time-trading.db"
@@ -38,21 +38,21 @@ func main() {
 		return nil
 	})
 	secureCookie := flag.Bool("secure-cookie", false, "require HTTPS for the session cookie")
-	testUI := flag.Bool("test-ui", false, "start with in-memory test data and the manual page at /test-ui")
+	apiConsole := flag.Bool("api-console", false, "start the API Console at /api-console with in-memory test data")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, *addr, dbPath, *secureCookie, *testUI); err != nil {
+	if err := run(ctx, *addr, dbPath, *secureCookie, *apiConsole); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, addr, dbPath string, secureCookie, testUI bool) error {
-	if testUI {
+func run(ctx context.Context, addr, dbPath string, secureCookie, apiConsole bool) error {
+	if apiConsole {
 		if dbPath != "" {
-			return errors.New("-test-ui uses an in-memory database and cannot be combined with -db")
+			return errors.New("-api-console uses an in-memory database and cannot be combined with -db")
 		}
 		return sqlite.WithMemory(ctx, func(db *sql.DB) error {
 			return serve(ctx, addr, db, secureCookie, true)
@@ -69,11 +69,11 @@ func run(ctx context.Context, addr, dbPath string, secureCookie, testUI bool) er
 	return serve(ctx, addr, db, secureCookie, false)
 }
 
-func newHandler(ctx context.Context, db *sql.DB, secureCookie, testUI bool) (http.Handler, error) {
-	return newHandlerWithCatalog(ctx, db, secureCookie, testUI, agent.LoadCatalog)
+func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool) (http.Handler, error) {
+	return newHandlerWithCatalog(ctx, db, secureCookie, apiConsole, agent.LoadCatalog)
 }
 
-func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, testUI bool, load func(*agent.Registry) (*agent.Catalog, error)) (http.Handler, error) {
+func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, load func(*agent.Registry) (*agent.Catalog, error)) (http.Handler, error) {
 	accounts := auth.NewService(db)
 	profiles := profile.NewService(db)
 	if _, err := load(agent.NewRegistry(profiles, time.Now)); err != nil {
@@ -82,21 +82,21 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, testUI
 	calendars := calendar.NewService(db)
 	bookings := booking.NewService(db, calendars)
 	router := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, secureCookie)
-	if testUI {
+	if apiConsole {
 		client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))
 		if err != nil {
 			return nil, err
 		}
-		httpapi.RegisterTestLLM(router, accounts, client)
-		if err := testui.Enable(ctx, router, accounts, profiles, calendars, bookings); err != nil {
+		httpapi.RegisterConsoleLLM(router, accounts, client)
+		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings); err != nil {
 			return nil, err
 		}
 	}
 	return router, nil
 }
 
-func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, testUI bool) error {
-	handler, err := newHandler(ctx, db, secureCookie, testUI)
+func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsole bool) error {
+	handler, err := newHandler(ctx, db, secureCookie, apiConsole)
 	if err != nil {
 		return err
 	}
