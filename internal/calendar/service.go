@@ -108,11 +108,7 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 		return nil, err
 	}
 	defer tx.Rollback()
-	open, err := readOpenSlots(ctx, tx, userID, window)
-	if err != nil {
-		return nil, err
-	}
-	occupied, err := readEventSlots(ctx, tx, userID, window)
+	open, occupied, err := readCalendarSlots(ctx, tx, userID, window)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +116,51 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 		return nil, err
 	}
 	return window.availableSlots(open, occupied...), nil
+}
+
+func readCalendarSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, []Slot, error) {
+	open, err := readOpenSlots(ctx, exec, userID, window)
+	if err != nil {
+		return nil, nil, err
+	}
+	occupied, err := readEventSlots(ctx, exec, userID, window)
+	return open, occupied, err
+}
+
+func (s *Service) HasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
+	var continuousStart, lastEnd time.Time
+	for from := window.From; from.Before(window.To); {
+		to := from.Add(maxWindowSpan)
+		if to.After(window.To) {
+			to = window.To
+		}
+		part := Window{From: from, To: to}
+		open, occupied, err := readCalendarSlots(ctx, exec, userID, part)
+		if err != nil {
+			return false, err
+		}
+		if len(open) == 0 && to.Before(window.To) {
+			var next *int64
+			err := exec.QueryRowContext(ctx, `SELECT min(start_at) FROM calendar_availabilities
+				WHERE user_id = ? AND start_at >= ? AND start_at < ?`, userID, to.Unix(), window.To.Unix()).Scan(&next)
+			if err != nil || next == nil {
+				return false, err
+			}
+			from = time.Unix(*next, 0).UTC()
+			continue
+		}
+		for _, slot := range part.freeSlots(open, occupied, time.Minute) {
+			if !slot.StartAt.Equal(lastEnd) {
+				continuousStart = slot.StartAt
+			}
+			lastEnd = slot.EndAt
+			if (lastEnd.Unix()-continuousStart.Unix())/60 >= minutes {
+				return true, nil
+			}
+		}
+		from = to
+	}
+	return false, nil
 }
 
 func readEventSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, error) {
@@ -163,7 +204,7 @@ func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID in
 	if err != nil {
 		return err
 	}
-	for _, gap := range subtractSlots([]Slot{slot}, mergeSlots(open)) {
+	for _, gap := range subtractSlots([]Slot{slot}, MergeOrderedSlots(open)) {
 		if _, err := insertAvailability(ctx, tx, userID, gap, "offer_gap", now); err != nil {
 			return err
 		}

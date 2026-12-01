@@ -16,6 +16,12 @@ func NewService(db *sql.DB) *Service {
 	return &Service{db: db, now: time.Now}
 }
 
+func Exists(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
+	var exists bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)", userID).Scan(&exists)
+	return exists, err
+}
+
 func (s *Service) HandleAvailable(ctx context.Context, handle string) (bool, error) {
 	handle, err := normalizeHandle(handle)
 	if err != nil {
@@ -52,8 +58,8 @@ func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profil
 		`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID, input.Handle).Scan(&createdAt, &updatedAt)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		var hasProfile bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)", userID).Scan(&hasProfile); err != nil {
+		hasProfile, err := Exists(ctx, tx, userID)
+		if err != nil {
 			return Profile{}, false, err
 		}
 		if hasProfile {

@@ -1,0 +1,205 @@
+package buyrequest
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"time"
+
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/profile"
+)
+
+type Service struct {
+	db        *sql.DB
+	calendars *calendar.Service
+	now       func() time.Time
+}
+
+func NewService(db *sql.DB, calendars *calendar.Service) *Service {
+	return &Service{db: db, calendars: calendars, now: time.Now}
+}
+
+func commitRequest(tx *sql.Tx, request BuyRequest) (BuyRequest, error) {
+	if err := tx.Commit(); err != nil {
+		return BuyRequest{}, err
+	}
+	return request, nil
+}
+
+func (s *Service) Create(ctx context.Context, owner Owner, patch Patch) (BuyRequest, string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BuyRequest{}, "", err
+	}
+	defer tx.Rollback()
+	now := s.now().UTC().Truncate(time.Second)
+	r := BuyRequest{Status: Draft, CreatedAt: now, UpdatedAt: now, TimeWindows: []calendar.Slot{}}
+	var issued string
+	if owner.UserID > 0 {
+		r.BuyerID = &owner.UserID
+		err = tx.QueryRowContext(ctx, "INSERT INTO buy_requests (buyer_id, created_at, updated_at) VALUES (?, ?, ?) RETURNING id",
+			owner.UserID, now.Unix(), now.Unix()).Scan(&r.ID)
+	} else {
+		issued = rand.Text()
+		newHash := guestHash(issued)
+		var stored string
+		err = tx.QueryRowContext(ctx, `INSERT INTO buy_requests (guest_hash, created_at, updated_at)
+			VALUES (coalesce((SELECT guest_hash FROM buy_requests WHERE `+guestFilter+` ORDER BY guest_hash LIMIT 1), ?), ?, ?)
+			RETURNING id, guest_hash`, owner.guestHashes(), newHash, now.Unix(), now.Unix()).Scan(&r.ID, &stored)
+		if stored != newHash {
+			issued = ""
+		}
+	}
+	if err != nil {
+		return BuyRequest{}, "", err
+	}
+	if err := saveDraft(ctx, tx, &r, patch); err != nil {
+		return BuyRequest{}, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return BuyRequest{}, "", err
+	}
+	return r, issued, nil
+}
+
+func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) error {
+	if err := patch.apply(r); err != nil {
+		return err
+	}
+	if patch.TargetUserID.Set && r.TargetUserID != nil {
+		exists, err := profile.Exists(ctx, tx, *r.TargetUserID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrTarget
+		}
+	}
+	if patch.TimeWindows.Set {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM buy_request_time_windows WHERE buy_request_id = ?", r.ID); err != nil {
+			return err
+		}
+		for _, slot := range r.TimeWindows {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO buy_request_time_windows (buy_request_id, start_at, end_at) VALUES (?, ?, ?)",
+				r.ID, slot.StartAt.Unix(), slot.EndAt.Unix()); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE buy_requests SET target_user_id = ?, title = ?, details = ?, counterparty_requirements = ?,
+		expected_total_price_cents = ?, duration_minutes = ?, meeting_mode = ?, location = ?, private_notes = ? WHERE id = ?`,
+		r.TargetUserID, r.Title, r.Details, r.CounterpartyRequirements, r.ExpectedTotalPriceCents, r.DurationMinutes,
+		r.MeetingMode, r.Location, r.PrivateNotes, r.ID)
+	return err
+}
+
+func lockOwned(ctx context.Context, tx *sql.Tx, owner Owner, id int64, now time.Time) (BuyRequest, error) {
+	row := tx.QueryRowContext(ctx, `UPDATE buy_requests
+		SET updated_at = CASE WHEN published_at IS NULL THEN max(updated_at, ?) ELSE updated_at END WHERE id = ? AND `+ownerFilter+" RETURNING "+columns,
+		now.Unix(), id, owner.UserID, owner.guestHashes())
+	return readRequest(ctx, tx, row)
+}
+
+func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch) (BuyRequest, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	defer tx.Rollback()
+	r, err := lockOwned(ctx, tx, owner, id, s.now())
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	if r.Status == Published {
+		return BuyRequest{}, ErrPublished
+	}
+	if err := saveDraft(ctx, tx, &r, patch); err != nil {
+		return BuyRequest{}, err
+	}
+	return commitRequest(tx, r)
+}
+
+func (s *Service) validatePublish(ctx context.Context, tx *sql.Tx, buyerID int64, r BuyRequest, now time.Time) error {
+	if r.TargetUserID != nil && *r.TargetUserID == buyerID {
+		return ErrTarget
+	}
+	if r.Title == "" {
+		return ErrTitle
+	}
+	if r.MeetingMode == "offline" && r.Location == "" {
+		return ErrLocation
+	}
+	if len(r.TimeWindows) == 0 {
+		return nil
+	}
+	requiredMinutes := int64(1)
+	if r.DurationMinutes != nil {
+		requiredMinutes = *r.DurationMinutes
+	}
+	cutoff := calendar.CeilToMinute(now)
+	for _, slot := range r.TimeWindows {
+		if slot.StartAt.Before(cutoff) {
+			slot.StartAt = cutoff
+		}
+		if (slot.EndAt.Unix()-slot.StartAt.Unix())/60 < requiredMinutes {
+			continue
+		}
+		if r.TargetUserID == nil {
+			return nil
+		}
+		ok, err := s.calendars.HasAvailableMinutes(ctx, tx, *r.TargetUserID,
+			calendar.Window{From: slot.StartAt, To: slot.EndAt}, requiredMinutes)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+	}
+	return ErrWindows
+}
+
+func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyRequest, error) {
+	if owner.UserID <= 0 {
+		return BuyRequest{}, ErrUnauthorized
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	defer tx.Rollback()
+	r, err := lockOwned(ctx, tx, owner, id, s.now())
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	if r.Status == Published {
+		return commitRequest(tx, r)
+	}
+	now := s.now().UTC()
+	if err := s.validatePublish(ctx, tx, owner.UserID, r, now); err != nil {
+		return BuyRequest{}, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE buy_requests SET buyer_id = ?1, guest_hash = NULL, published_at = ?2, updated_at = ?2 WHERE id = ?3",
+		owner.UserID, now.Unix(), id)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	r.BuyerID = &owner.UserID
+	r.Status = Published
+	r.UpdatedAt = now.Truncate(time.Second)
+	r.PublishedAt = new(r.UpdatedAt)
+	return commitRequest(tx, r)
+}
+
+func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM buy_requests WHERE id = ? AND "+ownerFilter, id, owner.UserID, owner.guestHashes())
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return ErrNotFound
+	}
+	return err
+}

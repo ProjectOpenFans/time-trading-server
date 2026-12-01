@@ -93,7 +93,7 @@ func (a Availability) appendOccurrences(records []Availability, window Window) [
 	return records
 }
 
-func mergeSlots(ordered []Slot) []Slot {
+func MergeOrderedSlots(ordered []Slot) []Slot {
 	merged := make([]Slot, 0, len(ordered))
 	for _, slot := range ordered {
 		if len(merged) == 0 || slot.StartAt.After(merged[len(merged)-1].EndAt) {
@@ -109,7 +109,7 @@ func mergeSlots(ordered []Slot) []Slot {
 }
 
 func coversSlot(ordered []Slot, requested Slot) bool {
-	for _, open := range mergeSlots(ordered) {
+	for _, open := range MergeOrderedSlots(ordered) {
 		if !open.StartAt.After(requested.StartAt) && !open.EndAt.Before(requested.EndAt) {
 			return true
 		}
@@ -145,9 +145,13 @@ func subtractSlots(open, occupied []Slot) []Slot {
 }
 
 func (w Window) availableSlots(ordered []Slot, occupied ...Slot) []Slot {
+	return w.freeSlots(ordered, occupied, minSlotDuration)
+}
+
+func (w Window) freeSlots(ordered, occupied []Slot, minimum time.Duration) []Slot {
 	from := CeilToMinute(w.From)
 	to := w.To.UTC().Truncate(time.Minute)
-	free := subtractSlots(mergeSlots(ordered), occupied)
+	free := subtractSlots(MergeOrderedSlots(ordered), occupied)
 	result := make([]Slot, 0, len(free))
 	for _, slot := range free {
 		if slot.StartAt.Before(from) {
@@ -156,7 +160,7 @@ func (w Window) availableSlots(ordered []Slot, occupied ...Slot) []Slot {
 		if slot.EndAt.After(to) {
 			slot.EndAt = to
 		}
-		if slot.EndAt.Sub(slot.StartAt) >= minSlotDuration {
+		if slot.EndAt.Sub(slot.StartAt) >= minimum {
 			result = append(result, slot)
 		}
 	}

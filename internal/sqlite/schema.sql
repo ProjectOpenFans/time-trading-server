@@ -131,3 +131,37 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 
 CREATE INDEX IF NOT EXISTS idx_calendar_events_user_time
     ON calendar_events(user_id, start_at, end_at);
+
+CREATE TABLE IF NOT EXISTS buy_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    buyer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    guest_hash TEXT,
+    target_user_id INTEGER REFERENCES profiles(user_id),
+    title TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    counterparty_requirements TEXT NOT NULL DEFAULT '',
+    expected_total_price_cents INTEGER CHECK (expected_total_price_cents > 0),
+    duration_minutes INTEGER CHECK (duration_minutes > 0),
+    meeting_mode TEXT NOT NULL DEFAULT '' CHECK (meeting_mode IN ('', 'online', 'offline')),
+    location TEXT NOT NULL DEFAULT '',
+    private_notes TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    published_at INTEGER,
+    CHECK ((buyer_id IS NULL) != (guest_hash IS NULL)),
+    CHECK (guest_hash IS NULL OR length(guest_hash) = 64),
+    CHECK (meeting_mode = 'offline' OR location = ''),
+    CHECK (published_at IS NULL OR (buyer_id IS NOT NULL AND buyer_id IS NOT target_user_id
+        AND trim(title) != '' AND (meeting_mode != 'offline' OR trim(location) != '')))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_buy_requests_buyer_created ON buy_requests(buyer_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_buy_requests_guest_created ON buy_requests(guest_hash, created_at DESC, id DESC)
+    WHERE guest_hash IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS buy_request_time_windows (
+    buy_request_id INTEGER NOT NULL REFERENCES buy_requests(id) ON DELETE CASCADE,
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0 AND end_at > start_at),
+    PRIMARY KEY (buy_request_id, start_at)
+) STRICT;
