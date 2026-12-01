@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 )
 
 var ErrActionConflict = errors.New("client action ID already used for a different action")
@@ -34,6 +35,7 @@ func makeCard(kind string, data any) (Card, error) {
 }
 
 func decodeFields(data json.RawMessage, dst any) error {
+	data = bytes.TrimSpace(data)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if len(data) == 0 || data[0] != '{' || decoder.Decode(dst) != nil {
@@ -55,7 +57,10 @@ func (in ActionInput) canonical() (string, error) {
 	if err := decoder.Decode(&fields); err != nil || fields == nil {
 		return "", ErrInvalid
 	}
-	raw, err := json.Marshal([]any{in.Action, fields})
+	raw, err := json.Marshal(struct {
+		Action string         `json:"action"`
+		Data   map[string]any `json:"data"`
+	}{in.Action, fields})
 	return string(raw), err
 }
 
@@ -103,7 +108,7 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 			return ActionResult{}, err
 		}
 	}
-	cards, err := scenes[scene].pinnedCards(ctx, tx, id, self)
+	cards, err := s.pinnedCards(ctx, tx, scene, id, self, time.Now())
 	if err != nil {
 		return ActionResult{}, err
 	}

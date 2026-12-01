@@ -35,7 +35,9 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 				return state.textReply(actor, id, "这份买单已发布，可以在合同面板查看。"), nil
 			}
 			ctx = agent.WithBuyerEditor(ctx, editor)
-			decode = func(raw json.RawMessage) (ApplyReply, error) { return s.buyerReply(id, editor, raw) }
+			decode = func(raw json.RawMessage) (ApplyReply, error) {
+				return s.buyerReply(id, editor, raw, state.laterBuyerFields)
+			}
 		case TimeListing:
 			agentID = "seller-profile-editor"
 			if actor.UserID <= 0 {
@@ -110,7 +112,7 @@ func editFeedback(err error) string {
 	return sellerFeedback(err)
 }
 
-func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMessage) (ApplyReply, error) {
+func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMessage, laterFields map[string]bool) (ApplyReply, error) {
 	var out agent.BuyRequestEditorOutput
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
@@ -122,8 +124,12 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	keptManual := preserveManualEdits(&change, laterFields)
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
 		content := ReplyContent{Text: out.Reply}
+		if keptManual {
+			content.Text = "已保留你随后在面板填写的内容，卡片显示按最新输入计算的草稿。"
+		}
 		if out.DraftChanges == nil && out.Pricing == nil && out.TimeSelection == nil {
 			return content, nil
 		}

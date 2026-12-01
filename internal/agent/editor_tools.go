@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 )
@@ -31,7 +32,7 @@ func (r *Registry) registerBuyerTools() {
 	number := Schema{Type: "integer", Minimum: new(json.Number("1"))}
 	params := Schema{Type: "object", AdditionalProperties: new(false), Properties: map[string]Schema{
 		buyrequest.Duration: number, buyrequest.Rate: number, buyrequest.Total: number,
-		"basis": {Type: "array", Items: &Schema{Type: "string"}, MinItems: new(2), MaxItems: new(2)},
+		"basis": {Type: "array", Items: &Schema{Type: "string"}, MinItems: new(1), MaxItems: new(2)},
 	}}
 	schema, _ := json.Marshal(params)
 	r.tools["preview_buy_pricing"] = Tool{Parameters: schema, Run: func(ctx context.Context, _ Actor, raw string) (json.RawMessage, error) {

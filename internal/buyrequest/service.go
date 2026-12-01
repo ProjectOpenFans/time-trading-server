@@ -144,6 +144,13 @@ func editDraft(ctx context.Context, tx *sql.Tx, r BuyRequest, patch Patch) (BuyR
 }
 
 func (s *Service) validatePublish(ctx context.Context, tx *sql.Tx, buyerID int64, r BuyRequest, now time.Time) error {
+	if field := requiredPublishField(buyerID, r); field != "" {
+		return field
+	}
+	return s.validateWindows(ctx, tx, r, now)
+}
+
+func requiredPublishField(buyerID int64, r BuyRequest) FieldError {
 	if r.TargetUserID != nil && *r.TargetUserID == buyerID {
 		return ErrTarget
 	}
@@ -153,7 +160,7 @@ func (s *Service) validatePublish(ctx context.Context, tx *sql.Tx, buyerID int64
 	if r.MeetingMode == "offline" && r.Location == "" {
 		return ErrLocation
 	}
-	return s.validateWindows(ctx, tx, r, now)
+	return ""
 }
 
 func (s *Service) validateWindows(ctx context.Context, tx *sql.Tx, r BuyRequest, now time.Time) error {

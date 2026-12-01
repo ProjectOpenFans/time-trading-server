@@ -5,24 +5,28 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"time-trading-server/internal/llm"
 )
 
 type replyState struct {
-	viewer   Participant
-	latestID int64
-	cards    []Card
+	service          *Service
+	at               time.Time
+	viewer           Participant
+	latestID         int64
+	cards            []Card
+	laterBuyerFields map[string]bool
 }
 
-func readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (replyState, error) {
-	var state replyState
+func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, id int64, at time.Time) (replyState, error) {
+	state := replyState{service: s, at: at}
 	self, scene, err := viewer(ctx, tx, actor, id)
 	if err != nil {
 		return state, err
 	}
 	state.viewer = self
-	state.cards, err = scenes[scene].pinnedCards(ctx, tx, id, self)
+	state.cards, err = s.pinnedCards(ctx, tx, scene, id, self, at)
 	if err != nil {
 		return state, err
 	}
@@ -31,7 +35,7 @@ func readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (rep
 }
 
 func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id int64) error {
-	current, err := readReplyState(ctx, tx, actor, id)
+	current, err := state.service.readReplyState(ctx, tx, actor, id, state.at)
 	if err != nil {
 		return err
 	}
@@ -46,13 +50,42 @@ func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id i
 	return nil
 }
 
+func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT action_request FROM conversation_messages WHERE conversation_id=? AND id>? AND action_request IS NOT NULL ORDER BY id", id, inputID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	fields := map[string]bool{}
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var request struct {
+			Action string                     `json:"action"`
+			Data   map[string]json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &request); err != nil {
+			return nil, err
+		}
+		switch request.Action {
+		case "edit_pricing", "confirm_pricing", "edit_draft", "confirm_time":
+			for field := range request.Data {
+				fields[field] = true
+			}
+		}
+	}
+	return fields, rows.Err()
+}
+
 func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return replyState{}, nil, err
 	}
 	defer tx.Rollback()
-	state, err := readReplyState(ctx, tx, actor, id)
+	state, err := s.readReplyState(ctx, tx, actor, id, time.Now())
 	if err != nil {
 		return state, nil, err
 	}
@@ -92,10 +125,20 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 	if err := rows.Err(); err != nil {
 		return state, nil, err
 	}
+	var delayedID int64
+	if state.latestID > inputID {
+		delayedID = inputID
+		if len(state.cards) > 0 && state.cards[0].Type == BuyRequest {
+			state.laterBuyerFields, err = laterBuyerFields(ctx, tx, id, inputID)
+			if err != nil {
+				return state, nil, err
+			}
+		}
+	}
 	business, err := json.Marshal(struct {
-		InputID int64  `json:"responding_to_message_id"`
+		InputID int64  `json:"responding_to_message_id,omitempty"`
 		Cards   []Card `json:"current_state"`
-	}{inputID, state.cards})
+	}{delayedID, state.cards})
 	if err != nil {
 		return state, nil, err
 	}

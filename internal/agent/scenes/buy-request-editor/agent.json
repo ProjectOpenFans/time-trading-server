@@ -23,21 +23,27 @@
         "properties": {
           "duration_minutes": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "本轮买家明确输入的整分钟数。"
           },
           "hourly_rate_cents": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "本轮买家明确输入的人民币分/小时。"
           },
           "expected_total_price_cents": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "本轮买家明确输入的总预算，单位人民币分。"
           },
           "basis": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "minItems": 1,
+            "maxItems": 2,
+            "description": "仅在买家明确指定计算依据时填写。数组元素使用字段名 hourly_rate_cents、duration_minutes 或 expected_total_price_cents。"
           },
           "clear_fields": {
             "type": "array",

@@ -85,7 +85,7 @@ func (s *Service) create(ctx context.Context, actor Actor, sceneID string, peerI
 			return Detail{}, "", err
 		}
 	}
-	result, err := readDetail(ctx, tx, actor, id)
+	result, err := s.readDetail(ctx, tx, actor, id)
 	if err != nil {
 		return Detail{}, "", err
 	}

@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
-	"time-trading-server/internal/agent"
 
+	"time-trading-server/internal/agent"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 )
@@ -22,12 +22,14 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		if err := decodeFields(in.Data, &change.Draft); err != nil {
 			return out, err
 		}
-	case "confirm_pricing":
+	case "edit_pricing", "confirm_pricing":
 		if err := decodeFields(in.Data, &change.Pricing); err != nil {
 			return out, err
 		}
-		change.ConfirmPricing = true
-		out.Result = "confirmed"
+		change.ConfirmPricing = in.Action == "confirm_pricing"
+		if change.ConfirmPricing {
+			out.Result = "confirmed"
+		}
 	case "confirm_time":
 		var fields struct {
 			Windows buyrequest.Change[[]calendar.Slot] `json:"time_windows"`
@@ -54,7 +56,7 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		return out, err
 	}
 	switch in.Action {
-	case "confirm_pricing":
+	case "edit_pricing", "confirm_pricing":
 		out.After = editor.Pricing
 	case "confirm_time":
 		out.After = editor.TimeSelection
@@ -134,4 +136,29 @@ func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, e
 		change.Draft.TimeWindows = buyrequest.Set(slots)
 	}
 	return change, nil
+}
+
+func preserveManualEdits(change *buyrequest.EditorChanges, fields map[string]bool) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	skipped := false
+	draft := &change.Draft
+	price := &change.Pricing
+	for name, set := range map[string]*bool{
+		"title": &draft.Title.Set, "details": &draft.Details.Set, "counterparty_requirements": &draft.CounterpartyRequirements.Set,
+		"meeting_mode": &draft.MeetingMode.Set, "location": &draft.Location.Set, "private_notes": &draft.PrivateNotes.Set,
+		"time_windows":  &draft.TimeWindows.Set,
+		buyrequest.Rate: &price.HourlyRateCents.Set, buyrequest.Total: &price.ExpectedTotalPriceCents.Set, buyrequest.Duration: &price.DurationMinutes.Set,
+	} {
+		if fields[name] && *set {
+			*set = false
+			skipped = true
+		}
+	}
+	if price.Basis != nil && (fields["basis"] || fields[buyrequest.Rate] || fields[buyrequest.Total] || fields[buyrequest.Duration]) {
+		price.Basis = nil
+		skipped = true
+	}
+	return skipped
 }

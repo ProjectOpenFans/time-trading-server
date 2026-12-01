@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 	"time"
+
 	"time-trading-server/internal/calendar"
 )
 
@@ -105,5 +106,33 @@ func TestDirectedEditorUsesEarlyFreeTimeAndRechecksPublish(t *testing.T) {
 	}
 	if _, err = s.Publish(ctx, Owner{UserID: 1}, r.ID); !errors.Is(err, ErrWindows) {
 		t.Fatalf("latest calendar: %v", err)
+	}
+}
+
+func TestIncompletePricingBasisRetainsUserInputs(t *testing.T) {
+	for _, basis := range [][]string{{Rate}, {Duration, Rate}} {
+		p, err := PreviewPricing(Pricing{}, PricingInput{HourlyRateCents: number(80000), Basis: basis}, false)
+		if err != nil || p.HourlyRateCents == nil || *p.HourlyRateCents != 80000 || p.Issue != "needs_input" {
+			t.Fatal(p, err)
+		}
+		p, err = PreviewPricing(p, PricingInput{DurationMinutes: number(90)}, false)
+		if err != nil || p.ExpectedTotalPriceCents == nil || *p.ExpectedTotalPriceCents != 120000 {
+			t.Fatal(p, err)
+		}
+	}
+}
+
+func TestClearingDerivedPriceKeepsTheTwoInputs(t *testing.T) {
+	p, err := PreviewPricing(Pricing{}, PricingInput{DurationMinutes: number(90), ExpectedTotalPriceCents: number(120000)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = PreviewPricing(p, PricingInput{HourlyRateCents: Set((*int64)(nil))}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = PreviewPricing(p, PricingInput{}, false)
+	if err != nil || p.HourlyRateCents != nil || p.DurationMinutes == nil || *p.DurationMinutes != 90 || p.ExpectedTotalPriceCents == nil || *p.ExpectedTotalPriceCents != 120000 {
+		t.Fatal(p, err)
 	}
 }

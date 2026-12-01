@@ -310,10 +310,10 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	}
 	now := time.Now()
 	if len(p.Tags.Add)+len(p.Tags.Remove) > 0 {
-		if _, err := profile.NormalizeTags(e.Preview.Tags); err != nil {
-			return e, ErrTags
-		}
 		if err := profile.UpdateTags(ctx, tx, userID, e.Preview.Tags, now); err != nil {
+			if errors.Is(err, profile.ErrInvalidRequest) {
+				return e, ErrTags
+			}
 			return e, err
 		}
 	}

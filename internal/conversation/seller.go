@@ -15,7 +15,7 @@ import (
 	"time-trading-server/internal/sellerprofile"
 )
 
-func sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Participant) ([]Card, error) {
+func (s *Service) sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Participant, _ time.Time) ([]Card, error) {
 	if self.UserID == 0 {
 		return []Card{}, nil
 	}

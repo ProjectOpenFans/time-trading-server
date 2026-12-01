@@ -250,7 +250,7 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 	if err != nil {
 		return SendResult{}, err
 	}
-	cards, err := scenes[sceneID].pinnedCards(ctx, tx, id, self)
+	cards, err := s.pinnedCards(ctx, tx, sceneID, id, self, time.Now())
 	if err != nil {
 		return SendResult{}, err
 	}

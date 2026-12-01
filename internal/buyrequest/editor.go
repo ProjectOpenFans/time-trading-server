@@ -21,12 +21,19 @@ type TargetSeller struct {
 }
 
 type TimeSelection struct {
+	Issue     FieldError      `json:"issue,omitempty"`
 	Windows   []calendar.Slot `json:"time_windows"`
 	Target    *TargetSeller   `json:"target_seller,omitempty"`
 	Confirmed bool            `json:"confirmed"`
 }
 
+type PublishCheck struct {
+	RequiresLogin bool       `json:"requires_login"`
+	InvalidField  FieldError `json:"invalid_field,omitempty"`
+}
+
 type Editor struct {
+	PublishCheck PublishCheck `json:"publish_check"`
 	BuyRequest
 	Pricing       Pricing       `json:"pricing"`
 	TimeSelection TimeSelection `json:"time_selection"`
@@ -49,7 +56,7 @@ func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*Ta
 	return &TargetSeller{id, p.Handle, p.Nickname, p.ExpectedHourlyRateCents, slots}, nil
 }
 
-func ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now time.Time) (Editor, error) {
+func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now time.Time) (Editor, error) {
 	e := Editor{BuyRequest: r, TimeSelection: TimeSelection{Windows: r.TimeWindows}}
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT pricing,time_confirmed FROM buy_request_conversations WHERE conversation_id=? AND buy_request_id=?", id, r.ID).Scan(&raw, &e.TimeSelection.Confirmed); err != nil {
@@ -61,6 +68,9 @@ func ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now tim
 			return e, err
 		}
 		e.TimeSelection.Target = target
+	}
+	if err := s.checkEditor(ctx, tx, &e, now); err != nil {
+		return e, err
 	}
 	if raw != nil {
 		if err := json.Unmarshal(raw, &e.Pricing); err != nil {
@@ -81,6 +91,28 @@ func ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now tim
 	return e, err
 }
 
+func (s *Service) checkEditor(ctx context.Context, tx *sql.Tx, e *Editor, now time.Time) error {
+	e.TimeSelection.Issue = ""
+	e.PublishCheck = PublishCheck{RequiresLogin: e.BuyerID == nil}
+	if e.Status == Published {
+		return nil
+	}
+	var buyerID int64
+	if e.BuyerID != nil {
+		buyerID = *e.BuyerID
+	}
+	e.PublishCheck.InvalidField = requiredPublishField(buyerID, e.BuyRequest)
+	err := s.validateWindows(ctx, tx, e.BuyRequest, now)
+	if errors.Is(err, ErrWindows) {
+		e.TimeSelection.Issue = ErrWindows
+		if e.PublishCheck.InvalidField == "" {
+			e.PublishCheck.InvalidField = ErrWindows
+		}
+		return nil
+	}
+	return err
+}
+
 type EditorChanges struct {
 	Draft          Patch
 	Pricing        PricingInput
@@ -89,7 +121,8 @@ type EditorChanges struct {
 }
 
 func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, changes EditorChanges) (Editor, error) {
-	e, err := ReadEditor(ctx, tx, id, r, s.now())
+	now := s.now()
+	e, err := s.ReadEditor(ctx, tx, id, r, now)
 	if err != nil {
 		return e, err
 	}
@@ -106,6 +139,7 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 	p := e.Pricing
 	target := r.TargetUserID
 	if patch.TargetUserID.Set && !sameNumber(target, patch.TargetUserID.Value) {
+		p.ClearedField = ""
 		target = patch.TargetUserID.Value
 		e.TimeSelection.Target = nil
 		if p.RateSource == "seller" {
@@ -113,7 +147,7 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 			p.RateSource = ""
 		}
 		if target != nil {
-			selected, err := targetSeller(ctx, tx, *target, s.now())
+			selected, err := targetSeller(ctx, tx, *target, now)
 			if err != nil {
 				return e, err
 			}
@@ -148,12 +182,14 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 	if !slices.Equal(draft.TimeWindows, r.TimeWindows) {
 		e.TimeSelection.Confirmed = false
 	}
+	e.BuyRequest = draft
+	e.TimeSelection.Windows = draft.TimeWindows
+	if err := s.checkEditor(ctx, tx, &e, now); err != nil {
+		return e, err
+	}
 	if changes.ConfirmTime {
-		if len(draft.TimeWindows) == 0 {
+		if len(draft.TimeWindows) == 0 || e.TimeSelection.Issue != "" {
 			return e, ErrWindows
-		}
-		if err := s.validateWindows(ctx, tx, draft, s.now()); err != nil {
-			return e, err
 		}
 		e.TimeSelection.Confirmed = true
 	}
@@ -162,9 +198,7 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 		return e, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE buy_request_conversations SET pricing=?,time_confirmed=? WHERE conversation_id=?", string(raw), e.TimeSelection.Confirmed, id)
-	e.BuyRequest = draft
 	e.Pricing = p
-	e.TimeSelection.Windows = draft.TimeWindows
 	return e, err
 }
 

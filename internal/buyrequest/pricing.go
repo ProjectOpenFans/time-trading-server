@@ -25,6 +25,8 @@ type Pricing struct {
 	HourlyRateCents         *int64   `json:"hourly_rate_cents"`
 	ExpectedTotalPriceCents *int64   `json:"expected_total_price_cents"`
 	Basis                   []string `json:"basis"`
+	ClearedField            string   `json:"cleared_field,omitempty"`
+	PreferredBasis          []string `json:"preferred_basis,omitempty"`
 	RateSource              string   `json:"rate_source,omitempty"`
 	Issue                   string   `json:"issue,omitempty"`
 	Confirmed               bool     `json:"confirmed"`
@@ -78,6 +80,9 @@ func (p *Pricing) calculate(directed bool) {
 		}
 		return
 	}
+	if p.ClearedField != "" && !slices.Contains(p.Basis, p.ClearedField) {
+		return
+	}
 	switch {
 	case p.DurationMinutes == nil:
 		p.DurationMinutes = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.HourlyRateCents)
@@ -101,8 +106,7 @@ func PreviewPricing(previous Pricing, in PricingInput, directed bool) (Pricing, 
 		name   string
 		change Change[*int64]
 	}{{Rate, in.HourlyRateCents}, {Duration, in.DurationMinutes}, {Total, in.ExpectedTotalPriceCents}}
-	var cleared bool
-	specified := 0
+	var cleared string
 	for _, f := range fields {
 		if !f.change.Set {
 			continue
@@ -110,43 +114,50 @@ func PreviewPricing(previous Pricing, in PricingInput, directed bool) (Pricing, 
 		if f.change.Value != nil && *f.change.Value <= 0 {
 			return previous, FieldError(f.name)
 		}
+		p.ClearedField = ""
 		p.set(f.name, f.change.Value)
 		if f.change.Value == nil {
-			cleared = true
-		} else {
-			specified++
+			cleared = f.name
 		}
 		if f.name == Rate {
 			p.RateSource = "buyer"
 		}
 	}
 	if in.Basis != nil {
-		if len(in.Basis) != 2 || in.Basis[0] == in.Basis[1] {
+		p.ClearedField = ""
+		if len(in.Basis) < 1 || len(in.Basis) > 2 {
 			return previous, ErrPricing
 		}
-		for _, name := range in.Basis {
-			ptr := p.field(name)
-			if ptr == nil || *ptr == nil {
+		for i, name := range in.Basis {
+			if p.field(name) == nil || slices.Contains(in.Basis[:i], name) {
 				return previous, ErrPricing
 			}
 		}
-		p.Basis = slices.Clone(in.Basis)
+		p.PreferredBasis = slices.Clone(in.Basis)
+	} else {
+		for _, f := range fields {
+			if f.change.Set && (f.change.Value == nil || !slices.Contains(p.PreferredBasis, f.name)) {
+				p.PreferredBasis = nil
+				break
+			}
+		}
+	}
+	if len(p.PreferredBasis) == 2 && *p.field(p.PreferredBasis[0]) != nil && *p.field(p.PreferredBasis[1]) != nil {
+		p.Basis = slices.Clone(p.PreferredBasis)
 	} else if len(p.Basis) > 2 {
 		p.Basis = p.Basis[len(p.Basis)-2:]
-	} else if cleared && len(p.Basis) == 2 {
-		p.Basis = p.Basis[1:]
+	} else if cleared != "" && len(p.Basis) == 2 {
+		p.ClearedField = cleared
 	}
 	p.calculate(directed)
-	if specified == 3 {
-		for _, f := range fields {
-			if !sameNumber(*p.field(f.name), f.change.Value) {
-				return previous, ErrPricing
-			}
+	for _, field := range fields {
+		if field.change.Set && field.change.Value != nil && !sameNumber(*p.field(field.name), field.change.Value) {
+			return previous, ErrPricing
 		}
 	}
 	if !sameNumber(previous.HourlyRateCents, p.HourlyRateCents) || !sameNumber(previous.DurationMinutes, p.DurationMinutes) ||
 		!sameNumber(previous.ExpectedTotalPriceCents, p.ExpectedTotalPriceCents) || previous.RateSource != p.RateSource ||
-		!sameBasis(previous.Basis, p.Basis) {
+		!sameBasis(previous.Basis, p.Basis) || !sameBasis(previous.PreferredBasis, p.PreferredBasis) {
 		p.Confirmed = false
 	}
 	return p, nil

@@ -70,7 +70,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 			close(entered)
 			<-release
 		}
-		return modelAnswer(`{"reply":"已更新时长","pricing":{"duration_minutes":90},"draft_changes":{"details":"聊作品集"}}`), nil
+		return modelAnswer(`{"reply":"已更新时长","pricing":{"duration_minutes":90,"hourly_rate_cents":80000},"draft_changes":{"details":"聊作品集"}}`), nil
 	})
 	r, err := s.Send(ctx, actor, id, SendInput{"rate", "每小时八百"})
 	if err != nil || r.Reply == nil || len(r.Reply.Cards) != 1 {
@@ -94,7 +94,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("model did not start")
 	}
-	act(t, s, actor, id, "price", "confirm_pricing", `{"hourly_rate_cents":60000,"duration_minutes":60}`)
+	act(t, s, actor, id, "price", "edit_pricing", `{"hourly_rate_cents":60000}`)
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)

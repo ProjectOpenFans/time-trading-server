@@ -101,7 +101,7 @@ func participants(ctx context.Context, tx *sql.Tx, id int64) ([]Participant, err
 	return people, rows.Err()
 }
 
-func readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Detail, error) {
+func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Detail, error) {
 	self, sceneID, err := viewer(ctx, tx, actor, id)
 	if err != nil {
 		return Detail{}, err
@@ -115,7 +115,7 @@ func readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Detail,
 	if err != nil {
 		return Detail{}, err
 	}
-	d.PinnedCards, err = scenes[sceneID].pinnedCards(ctx, tx, id, self)
+	d.PinnedCards, err = s.pinnedCards(ctx, tx, sceneID, id, self, time.Now())
 	if err != nil {
 		return Detail{}, err
 	}
@@ -129,7 +129,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error
 		return Detail{}, err
 	}
 	defer tx.Rollback()
-	d, err := readDetail(ctx, tx, actor, id)
+	d, err := s.readDetail(ctx, tx, actor, id)
 	if err != nil {
 		return Detail{}, err
 	}

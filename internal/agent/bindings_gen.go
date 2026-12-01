@@ -33,7 +33,7 @@ type BuyRequestEditorOutput struct {
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "4b258b80c125400ed3bd879886063341f74c13f5101e5e7ef980d9c257938bf2", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "964f2236f7181df18ab72e9c3a62a94eb32d95d15dab56c0efb755e45bc28448", input)
 }
 
 type HourlyValuationInput struct {
