@@ -87,22 +87,28 @@ func (p *Pricing) calculate(directed bool) {
 		}
 		return
 	}
-	if p.ClearedField != "" && !slices.Contains(p.Basis, p.ClearedField) {
-		return
-	}
+	var derived string
+	var value *int64
 	switch {
 	case p.DurationMinutes == nil:
-		p.DurationMinutes = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.HourlyRateCents)
+		derived = Duration
+		value = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.HourlyRateCents)
 	case p.ExpectedTotalPriceCents == nil:
-		p.ExpectedTotalPriceCents = exactRatio(*p.DurationMinutes, *p.HourlyRateCents, 60)
+		derived = Total
+		value = exactRatio(*p.DurationMinutes, *p.HourlyRateCents, 60)
 	default:
-		p.HourlyRateCents = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.DurationMinutes)
-		if p.HourlyRateCents != nil {
+		derived = Rate
+		value = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.DurationMinutes)
+	}
+	if value == nil {
+		p.Issue = "not_exact"
+		return
+	}
+	if derived != p.ClearedField {
+		*p.field(derived) = value
+		if derived == Rate {
 			p.RateSource = "calculated"
 		}
-	}
-	if p.DurationMinutes == nil || p.HourlyRateCents == nil || p.ExpectedTotalPriceCents == nil {
-		p.Issue = "not_exact"
 	}
 }
 
