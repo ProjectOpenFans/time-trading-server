@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"time-trading-server/internal/agent"
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
@@ -173,8 +174,12 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		}
 	}
 	for _, service := range conversations {
+		catalog, err := agent.LoadCatalog(agent.NewRegistry(profiles, time.Now))
+		if err != nil {
+			return pageData{}, err
+		}
 		for _, sample := range seed.Conversations {
-			example, err := sample.create(ctx, service, requests, userIDs)
+			example, err := sample.create(ctx, service, requests, userIDs, catalog, now)
 			if err != nil {
 				return pageData{}, fmt.Errorf("seed %s conversation for %s: %w", sample.Scene, sample.Owner, err)
 			}

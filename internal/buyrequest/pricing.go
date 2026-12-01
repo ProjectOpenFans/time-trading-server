@@ -28,6 +28,7 @@ type Pricing struct {
 	ClearedField            string   `json:"cleared_field,omitempty"`
 	PreferredBasis          []string `json:"preferred_basis,omitempty"`
 	RateSource              string   `json:"rate_source,omitempty"`
+	NeedOneOf               []string `json:"need_one_of,omitempty"`
 	Issue                   string   `json:"issue,omitempty"`
 	Confirmed               bool     `json:"confirmed"`
 }
@@ -66,6 +67,7 @@ func exactRatio(a, b, d int64) *int64 {
 
 func (p *Pricing) calculate(directed bool) {
 	p.Issue = ""
+	p.NeedOneOf = nil
 	for _, name := range []string{Rate, Duration, Total} {
 		if !slices.Contains(p.Basis, name) {
 			*p.field(name) = nil
@@ -77,6 +79,11 @@ func (p *Pricing) calculate(directed bool) {
 	if len(p.Basis) < 2 {
 		if directed || p.ExpectedTotalPriceCents == nil {
 			p.Issue = "needs_input"
+			for _, name := range []string{Duration, Rate, Total} {
+				if *p.field(name) == nil {
+					p.NeedOneOf = append(p.NeedOneOf, name)
+				}
+			}
 		}
 		return
 	}

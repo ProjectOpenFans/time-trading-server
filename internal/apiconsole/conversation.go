@@ -1,13 +1,17 @@
 package apiconsole
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
+	"time-trading-server/internal/agent"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/llm"
 )
 
 type conversationExample struct {
@@ -15,17 +19,29 @@ type conversationExample struct {
 	Label string
 }
 
+type seedModel json.RawMessage
+
+func (m seedModel) Complete(context.Context, llm.Request) (llm.Result, error) {
+	raw, err := json.Marshal(map[string]string{"role": "assistant", "content": string(m)})
+	return llm.Result{Choices: []llm.Choice{{Message: raw, FinishReason: llm.FinishStop}}}, err
+}
+
 type seedReply struct {
+	Editor json.RawMessage `json:"editor"`
+	Slot   *seedSlot       `json:"slot"`
+
 	Text     string            `json:"text"`
 	Draft    *buyrequest.Patch `json:"draft"`
 	Snapshot bool              `json:"snapshot"`
 }
 
 type seedConversation struct {
-	Label    string `json:"label"`
-	Scene    string `json:"scene"`
-	Owner    string `json:"owner"`
-	Peer     string `json:"peer"`
+	Label    string                     `json:"label"`
+	Scene    string                     `json:"scene"`
+	Owner    string                     `json:"owner"`
+	Peer     string                     `json:"peer"`
+	Target   string                     `json:"target"`
+	Actions  []conversation.ActionInput `json:"actions"`
 	Messages []struct {
 		conversation.SendInput
 		From  string     `json:"from"`
@@ -33,7 +49,7 @@ type seedConversation struct {
 	} `json:"messages"`
 }
 
-func (s seedConversation) create(ctx context.Context, chats *conversation.Service, requests *buyrequest.Service, users map[string]int64) (conversationExample, error) {
+func (s seedConversation) create(ctx context.Context, chats *conversation.Service, requests *buyrequest.Service, users map[string]int64, catalog *agent.Catalog, now time.Time) (conversationExample, error) {
 	actor := conversation.Actor{UserID: users[s.Owner]}
 	if actor.UserID == 0 {
 		return conversationExample{}, fmt.Errorf("unknown owner %q", s.Owner)
@@ -49,10 +65,42 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 		return conversationExample{}, err
 	}
 	id := detail.Conversation.ID
+	if s.Target != "" {
+		target := users[s.Target]
+		if target == 0 {
+			return conversationExample{}, fmt.Errorf("unknown target %q", s.Target)
+		}
+		data, err := json.Marshal(map[string]int64{"target_user_id": target})
+		if err != nil {
+			return conversationExample{}, err
+		}
+		if _, err := chats.Act(ctx, actor, id, conversation.ActionInput{ClientActionID: "select-target", Action: "edit_draft", Data: data}); err != nil {
+			return conversationExample{}, err
+		}
+	}
 	for _, m := range s.Messages {
 		sender := actor
 		if m.From != "" {
 			sender.UserID = users[m.From]
+		}
+		if m.Reply != nil && m.Reply.Editor != nil {
+			output := m.Reply.Editor
+			if m.Reply.Slot != nil {
+				slot := m.Reply.Slot.relativeTo(now)
+				output = bytes.ReplaceAll(output, []byte("{slot.start_at}"), []byte(slot.StartAt.Format(time.RFC3339)))
+				output = bytes.ReplaceAll(output, []byte("{slot.end_at}"), []byte(slot.EndAt.Format(time.RFC3339)))
+			}
+			previous := chats.PrepareReply
+			chats.UseAgents(agent.NewRuntime(catalog, seedModel(output)))
+			sent, err := chats.Send(ctx, sender, id, m.SendInput)
+			chats.PrepareReply = previous
+			if err != nil {
+				return conversationExample{}, err
+			}
+			if sent.Reply == nil {
+				return conversationExample{}, fmt.Errorf("missing editor reply to %s", m.ClientMessageID)
+			}
+			continue
 		}
 		sent, err := chats.Send(ctx, sender, id, m.SendInput)
 		if err != nil {
@@ -79,6 +127,11 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 			if err != nil {
 				return conversationExample{}, err
 			}
+		}
+	}
+	for _, in := range s.Actions {
+		if _, err := chats.Act(ctx, actor, id, in); err != nil {
+			return conversationExample{}, err
 		}
 	}
 	return conversationExample{ID: id, Label: s.Label}, nil

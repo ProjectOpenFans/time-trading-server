@@ -1,5 +1,5 @@
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
-import {showConversation} from "./conversation.js";
+import {clientID, showConversation} from "./conversation.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -17,7 +17,7 @@ const statusOutput = document.getElementById("status");
 const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
-function resetPreview(requestLabel, status) {
+function resetPreview(requestLabel, status, keepPanel) {
   lastRequest.textContent = requestLabel;
   statusOutput.textContent = status;
   statusOutput.dataset.state = "pending";
@@ -27,7 +27,7 @@ function resetPreview(requestLabel, status) {
   responseBody.hidden = true;
   editAvailabilities.replaceChildren();
   buyRequestLinks.replaceChildren();
-  document.getElementById("conversation-result").replaceChildren();
+  if (!keepPanel) document.getElementById("conversation-result").replaceChildren();
 }
 
 function field(name) {
@@ -90,6 +90,7 @@ function selectOperation() {
 operation.addEventListener("change", selectOperation);
 form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
+  if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
   if (target.name === "text") field("client_message_id").value = "";
   if (["role", "status", "request_status", "scene_filter", "limit", "cursor"].includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
@@ -141,10 +142,15 @@ function buildRequest(method, pattern, names) {
     if (!json.startsWith("{")) throw new Error("委托字段须为 JSON 对象");
     return {path, body: parseExactJSON(json)};
   }
+  if (names.includes("action_type")) {
+    const key = field("client_action_id");
+    if (!key.value) key.value = clientID();
+    return {path, body: {client_action_id: key.value, action: field("action_type").value, data: parseExactJSON(field("action_data").value)}};
+  }
   const query = new URLSearchParams();
   const body = {};
   if (names.includes("client_message_id") && !field("client_message_id").value) {
-    field("client_message_id").value = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+    field("client_message_id").value = clientID();
   }
   for (const name of names) {
     if (method === "GET") {
@@ -189,7 +195,9 @@ function showAvailabilityEdits(records) {
 
 function applyResponse(pattern, data) {
   if (pattern.startsWith("/api/conversations")) {
-    showConversation(document.getElementById("conversation-result"), pattern, data, field, (route, send) => {
+    const root = document.getElementById("conversation-result");
+    root.replaceChildren();
+    showConversation(root, pattern, data, field, (route, send) => {
       operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
       selectOperation();
       if (send) form.requestSubmit();
@@ -246,7 +254,7 @@ form.addEventListener("submit", async event => {
   if (controls.disabled) return;
   if (event.submitter === next) field("cursor").value = next.value;
   const { method, path: pattern, names } = selectedRequest();
-  resetPreview(method + " " + pattern, "请求中…");
+  resetPreview(method + " " + pattern, "请求中…", pattern.endsWith("/actions"));
   setNextCursor("");
   controls.disabled = true;
   try {
@@ -291,6 +299,18 @@ form.addEventListener("submit", async event => {
     if (response.ok) {
       if (pattern === llmPath) llmForm.receive(body, data);
       else applyResponse(pattern, data);
+    }
+    if (!response.ok && pattern.endsWith("/actions") && data?.message) {
+      const root = document.getElementById("conversation-result");
+      root.querySelector("[role=alert]")?.remove();
+      const error = document.createElement("p");
+      error.setAttribute("role", "alert");
+      error.textContent = data.message + " (" + data.code + ")";
+      root.prepend(error);
+      root.querySelectorAll("[aria-invalid]").forEach(node => node.removeAttribute("aria-invalid"));
+      const invalid = Array.from(root.querySelectorAll("[data-field]")).find(node => node.dataset.field === data.field);
+      invalid?.setAttribute("aria-invalid", "true");
+      if (invalid) invalid.closest("details").open = true;
     }
     if (data?.code === "unauthorized") identity.textContent = "当前未登录";
   } catch (error) {

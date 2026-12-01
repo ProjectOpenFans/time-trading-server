@@ -1,0 +1,7 @@
+{
+  "samples": [
+    {"name":"开放单仅给总预算","arguments":{"expected_total_price_cents":50000},"result":{"duration_minutes":null,"hourly_rate_cents":null,"expected_total_price_cents":50000,"basis":["expected_total_price_cents"],"confirmed":false}},
+    {"name":"每小时八百元，九十分钟","arguments":{"duration_minutes":90,"hourly_rate_cents":80000},"result":{"duration_minutes":90,"hourly_rate_cents":80000,"expected_total_price_cents":120000,"basis":["hourly_rate_cents","duration_minutes"],"rate_source":"buyer","confirmed":false}},
+    {"name":"只有时价","arguments":{"hourly_rate_cents":80000},"result":{"duration_minutes":null,"hourly_rate_cents":80000,"expected_total_price_cents":null,"basis":["hourly_rate_cents"],"rate_source":"buyer","issue":"needs_input","need_one_of":["duration_minutes","expected_total_price_cents"],"confirmed":false}}
+  ]
+}

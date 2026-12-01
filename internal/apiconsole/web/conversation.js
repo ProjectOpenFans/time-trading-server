@@ -1,81 +1,312 @@
-function element(tag, text) {
+import {parseLLMJSON} from "./llm.js";
+
+export function clientID() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function element(tag, text = "") {
   const node = document.createElement(tag);
   node.textContent = text;
   return node;
 }
 
-function action(label, click) {
-  const button = element("button", label);
-  button.type = "button";
-  button.addEventListener("click", click);
-  return button;
+function button(label, click) {
+  const node = element("button", label);
+  node.type = "button";
+  node.addEventListener("click", click);
+  return node;
 }
 
-function renderCard(card) {
-  const section = document.createElement("div");
-  section.className = "conversation-card";
-  if (card.type === "buy_request") {
-    const draft = card.data;
-    section.append(element("strong", draft.title || "未命名求购草稿"));
-    if (draft.expected_total_price_cents != null) {
-      const cents = JSON.stringify(draft.expected_total_price_cents).padStart(3, "0");
-      section.append(element("p", "预期总价 " + cents.slice(0, -2) + "." + cents.slice(-2) + " 元"));
-    }
-    if (draft.private_notes) section.append(element("p", "私密备注 · " + draft.private_notes));
-  } else {
-    section.append(element("strong", card.type), element("pre", JSON.stringify(card.data, null, 2)));
+function section(title, open = false) {
+  const node = element("details");
+  node.className = "conversation-card";
+  node.open = open;
+  node.append(element("summary", title));
+  return node;
+}
+
+function input(root, label, value = "", name = "", type = "text") {
+  const wrapper = element("label", label);
+  const node = element(type === "textarea" ? "textarea" : "input");
+  if (type !== "textarea") node.type = type;
+  node.value = value ?? "";
+  if (name) node.dataset.field = name;
+  wrapper.append(node);
+  root.append(wrapper);
+  return node;
+}
+
+const numberText = value => value == null ? "" : JSON.stringify(value);
+const beijing = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+const localInput = date => date ? new Date(Date.parse(date) + 8 * 3600000).toISOString().slice(0, 16) : "";
+const timeRange = slot => beijing.format(new Date(slot.start_at)) + " — " + beijing.format(new Date(slot.end_at));
+const priceNames = {duration_minutes: "时长（分钟）", hourly_rate_cents: "时价（分/小时）", expected_total_price_cents: "总价（分）"};
+const draftNames = {title: "标题", details: "详情", counterparty_requirements: "对手方要求", meeting_mode: "交易方式", location: "线下地点", private_notes: "买家私密备注"};
+const actionNames = {edit_draft: "编辑合同", edit_pricing: "暂存价格", confirm_pricing: "确认价格", confirm_time: "确认日期", publish_buy_request: "发布买单", edit_seller_preview: "修改资料预览", save_seller_profile: "保存资料"};
+
+function priceSummary(data) {
+  const parts = [];
+  function yuan(value) {
+    const digits = numberText(value).padStart(3, "0");
+    return digits.slice(0, -2) + "." + digits.slice(-2) + " 元";
   }
-  return section;
+  if (data.duration_minutes != null) parts.push(numberText(data.duration_minutes) + " 分钟");
+  if (data.hourly_rate_cents != null) parts.push(yuan(data.hourly_rate_cents) + "/小时");
+  if (data.expected_total_price_cents != null) parts.push("总价 " + yuan(data.expected_total_price_cents));
+  return parts.join(" · ");
+}
+
+function snapshot(card) {
+  const data = card.data;
+  const view = element("div");
+  view.className = "conversation-card";
+  const headings = {buy_request: data.title || "买单草稿", pricing: "价格", time_selection: "候选时间", seller_tags: "公开标签预览", seller_availability: "可交易时间预览", action_result: actionNames[data.action]};
+  view.append(element("strong", headings[card.type] || card.type));
+  if (card.type === "buy_request") {
+    for (const [key, label] of Object.entries(draftNames)) {
+      if (key !== "title" && data[key] != null && data[key] !== "") view.append(element("p", label + " · " + data[key]));
+    }
+    if (priceSummary(data)) view.append(element("p", priceSummary(data)));
+    for (const w of data.time_windows || []) view.append(element("p", timeRange(w)));
+  } else if (card.type === "pricing") {
+    view.append(element("p", priceSummary(data)));
+    view.append(element("p", data.confirmed ? "已确认" : "待确认"));
+  } else if (card.type === "time_selection") {
+    for (const w of data.time_windows) view.append(element("p", timeRange(w)));
+    if (!data.time_windows.length) view.append(element("p", "待选择"));
+    if (data.target_seller) {
+      view.append(element("p", data.target_seller.nickname + " · 当时可选的空档"));
+      for (const w of data.target_seller.available_slots) view.append(element("p", timeRange(w)));
+    }
+    if (data.issue) view.append(element("p", "候选窗口内缺少足够长的连续空档"));
+  } else if (card.type === "seller_tags") {
+    view.append(element("p", data.preview.join("、")));
+  } else if (card.type === "seller_availability") {
+    for (const w of data.preview) view.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
+  } else if (card.type === "action_result") {
+    const details = section("查看本次操作结果");
+    details.append(element("pre", JSON.stringify(data.after, null, 2)));
+    view.append(details);
+  } else {
+    view.append(element("pre", JSON.stringify(data, null, 2)));
+  }
+  return view;
+}
+
+function buyerPanel(draft, submit) {
+  const panel = section(draft.status === "published" ? "已发布买单" : "买单合同草稿", true);
+  if (draft.status === "published") {
+    panel.append(snapshot({type: "buy_request", data: draft}));
+    return panel;
+  }
+  const contract = section("合同字段", true);
+  const edits = {};
+  for (const [key, label] of Object.entries(draftNames)) {
+    if (key === "meeting_mode") {
+      const wrap = element("label", label);
+      edits[key] = element("select");
+      for (const [value, text] of [["", "待定"], ["online", "线上"], ["offline", "线下"]]) edits[key].append(new Option(text, value));
+      edits[key].value = draft[key] || "";
+      wrap.append(edits[key]);
+      contract.append(wrap);
+    } else {
+      edits[key] = input(contract, label, draft[key], key);
+    }
+  }
+  contract.append(button("暂存合同修改", () => {
+    const patch = {};
+    for (const [key, node] of Object.entries(edits)) if (node.value !== (draft[key] || "")) patch[key] = node.value;
+    submit("edit_draft", patch);
+  }));
+  panel.append(contract);
+
+  const seller = draft.time_selection.target_seller;
+  const target = section(seller ? "定向卖家 · " + seller.nickname : "开放求购 · 选择定向卖家");
+  const search = input(target, "@ 公开 ID 或昵称");
+  const results = element("div");
+  target.append(button("搜索卖家", async () => {
+    results.replaceChildren();
+    try {
+      const response = await fetch("/api/users/search?" + new URLSearchParams({query: search.value}));
+      const data = parseLLMJSON(await response.text());
+      if (!response.ok) throw new Error(data.message);
+      if (!data.items.length) results.append(element("p", "没有匹配的卖家"));
+      for (const user of data.items) results.append(button("选择 " + user.nickname + " @" + user.handle, () => submit("edit_draft", {target_user_id: user.user_id})));
+    } catch (error) {
+      results.append(element("p", error.message));
+    }
+  }), results);
+  if (seller) target.append(button("改为开放求购", () => submit("edit_draft", {target_user_id: null})));
+  panel.append(target);
+
+  const current = draft.pricing;
+  const price = section("价格 · " + (current.confirmed ? "已确认" : "待确认"), true);
+  price.dataset.field = "pricing";
+  if (priceSummary(current)) price.append(element("p", priceSummary(current)));
+  const numbers = {};
+  for (const [key, label] of Object.entries(priceNames)) numbers[key] = input(price, label, numberText(current[key]), key);
+  const rateSource = {seller: "卖家公开报价", buyer: "买家指定", calculated: "系统推算"};
+  if (current.rate_source) price.append(element("p", "时价来源 · " + rateSource[current.rate_source]));
+  if (current.issue) price.append(element("p", current.issue === "not_exact" ? "不能精确换算，请调整金额或整分钟数。" : "可补充" + (current.need_one_of || []).map(name => priceNames[name]).join("或") + "。"));
+  const basis = element("select");
+  basis.append(new Option("沿用当前计算依据", ""));
+  for (const [a, b] of [["hourly_rate_cents","duration_minutes"],["duration_minutes","expected_total_price_cents"],["hourly_rate_cents","expected_total_price_cents"]]) {
+    basis.append(new Option(priceNames[a] + " + " + priceNames[b], a + "," + b));
+  }
+  const basisLabel = element("label", "计算依据");
+  basisLabel.append(basis);
+  price.append(basisLabel);
+  function changePrice(action) {
+    const data = {};
+    for (const [key, node] of Object.entries(numbers)) {
+      const value = node.value.trim();
+      if (value !== numberText(current[key])) {
+        if (value && !/^[1-9][0-9]*$/.test(value)) {
+          node.setCustomValidity("请填写正整数"); node.reportValidity(); node.setCustomValidity(""); return;
+        }
+        data[key] = value ? parseLLMJSON(value) : null;
+      }
+    }
+    if (basis.value) data.basis = basis.value.split(",");
+    submit(action, data);
+  }
+  price.append(button("暂存价格输入", () => changePrice("edit_pricing")), button("确认价格", () => changePrice("confirm_pricing")));
+  panel.append(price);
+
+  const dates = section("候选日期 · " + (draft.time_selection.confirmed ? "已确认" : "待确认"));
+  dates.dataset.field = "time_windows";
+  if (draft.time_selection.issue) dates.append(element("p", "候选窗口内缺少足够长的连续空档，请重新选择。"));
+  const rows = element("div");
+  function addWindow(w = {}) {
+    const row = element("div");
+    const from = input(row, "开始（北京时间）", localInput(w.start_at), "", "datetime-local");
+    const to = input(row, "结束（北京时间）", localInput(w.end_at), "", "datetime-local");
+    from.required = to.required = true;
+    row.append(button("移除候选", () => row.remove()));
+    rows.append(row);
+  }
+  for (const w of draft.time_windows) addWindow(w);
+  if (seller) {
+    dates.append(element("p", "卖家未来七天的可用时段（北京时间）"));
+    for (const w of seller.available_slots) dates.append(button(timeRange(w), () => addWindow(w)));
+    if (!seller.available_slots.length) dates.append(element("p", "暂无空档"));
+  }
+  dates.append(rows, button("添加候选时段", () => addWindow()));
+  function saveDates(action) {
+    const windows = [];
+    for (const row of rows.children) {
+      const [from, to] = row.querySelectorAll("input");
+      if (!from.reportValidity() || !to.reportValidity()) return;
+      windows.push({start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00"});
+    }
+    submit(action, {time_windows: windows});
+  }
+  dates.append(button("暂存候选", () => saveDates("edit_draft")), button("确认日期", () => saveDates("confirm_time")));
+  panel.append(dates, button("确认发出", () => submit("publish_buy_request", {})));
+  return panel;
+}
+
+function sellerPanel(data, submit) {
+  const panel = section("我的资料 · " + (data.pending ? "待保存" : "已保存"), true);
+  if (data.conflict) panel.append(element("p", "公开资料已变化，请核对当前值并修正预览。"));
+  const current = section("当前公开资料");
+  current.append(element("p", data.current.tags.join("、")));
+  for (const w of data.current.availabilities) current.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
+  panel.append(current);
+  const tags = input(panel, "预览标签（每行一个）", data.preview.tags.join("\n"), "tag_changes", "textarea");
+  panel.append(button("暂存标签修改", () => {
+    const desired = tags.value.split("\n").map(t => t.trim()).filter(Boolean);
+    submit("edit_seller_preview", {tag_changes: {add: desired.filter(t => !data.preview.tags.includes(t)), remove: data.preview.tags.filter(t => !desired.includes(t))}});
+  }));
+  const slots = section("预览开放时段（北京时间）", true);
+  slots.dataset.field = "availability_changes";
+  function slotEditor(w) {
+    const group = section(w ? timeRange(w) + (w.repeat === "weekly" ? " · 每周" : " · 单次") : "新增开放时段");
+    const from = input(group, "开始", localInput(w?.start_at), "", "datetime-local");
+    const to = input(group, "结束", localInput(w?.end_at), "", "datetime-local");
+    from.required = to.required = true;
+    const repeat = element("select");
+    repeat.append(new Option("单次", ""), new Option("每周重复", "weekly"));
+    repeat.value = w?.repeat || "";
+    const label = element("label", "重复方式");
+    label.append(repeat);
+    group.append(label);
+    const series = w?.repeat === "weekly";
+    function stage(op) {
+      const ch = {op};
+      if (w) {ch.id = w.id; ch.scope = series ? "series" : "once";}
+      if (op !== "remove") {
+        if (!from.reportValidity() || !to.reportValidity()) return;
+        Object.assign(ch, {start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00", repeat: repeat.value});
+      }
+      submit("edit_seller_preview", {availability_changes: [ch]});
+    }
+    group.append(button(w ? (series ? "暂存整组修改" : "暂存时段修改") : "暂存新增时段", () => stage(w ? "update" : "add")));
+    if (w) group.append(button(series ? "暂存移除整组" : "暂存移除时段", () => stage("remove")));
+    slots.append(group);
+  }
+  for (const w of data.preview.availabilities) slotEditor(w);
+  slotEditor();
+  panel.append(slots);
+  if (data.pending) panel.append(button("保存我的资料", () => submit("save_seller_profile", {})), button("撤销全部待保存修改", () => submit("edit_seller_preview", {replace: true})));
+  return panel;
 }
 
 export function showConversation(root, pattern, data, field, navigate) {
   const detailRoute = "GET /api/conversations/:conversationId";
-  const sendRoute = "POST /api/conversations/:conversationId/messages";
   if (pattern === "/api/conversations" && data.items) {
-    const list = document.createElement("div");
+    const list = element("div");
     list.className = "example-buttons";
-    for (const item of data.items) {
-      const id = JSON.stringify(item.id);
-      list.append(action("#" + id + " " + item.title + " · " + (item.last_message_preview || "尚无消息"), () => {
-        field("conversationId").value = id;
-        navigate(detailRoute, true);
-      }));
-    }
+    for (const item of data.items) list.append(button("#" + numberText(item.id) + " " + item.title + " · " + (item.last_message_preview || "尚无消息"), () => {
+      field("conversationId").value = numberText(item.id);
+      navigate(detailRoute, true);
+    }));
     root.append(list);
     return;
   }
-  if (data.conversation) field("conversationId").value = JSON.stringify(data.conversation.id);
-  if (data.pinned_cards?.length) {
-    root.append(element("h3", "当前常驻卡片"));
-    for (const card of data.pinned_cards) {
-      const view = renderCard(card);
-      if (card.type === "buy_request" && card.data.status === "draft") {
-        view.append(action("编辑求购草稿", () => {
-          field("id").value = JSON.stringify(card.data.id);
-          navigate("PATCH /api/buy-requests/:id", false);
-        }));
-      }
-      root.append(view);
-    }
+  if (data.conversation) field("conversationId").value = numberText(data.conversation.id);
+  const id = field("conversationId").value;
+  if (!id) return;
+  let lastAttempt;
+  function submit(action, payload) {
+    const body = JSON.stringify(payload);
+    if (lastAttempt?.action !== action || lastAttempt.body !== body) lastAttempt = {action, body, key: clientID()};
+    field("conversationId").value = id;
+    field("action_type").value = action;
+    field("action_data").value = body;
+    field("client_action_id").value = lastAttempt.key;
+    navigate("POST /api/conversations/:conversationId/actions", true);
+  }
+  root.append(button("继续聊天", () => {
+    field("conversationId").value = id;
+    field("client_message_id").value = field("text").value = "";
+    navigate("POST /api/conversations/:conversationId/messages", false);
+    field("text").focus();
+  }), button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
+  for (const card of data.pinned_cards || []) {
+    if (card.type === "buy_request") root.append(buyerPanel(card.data, submit));
+    else if (card.type === "seller_profile") root.append(sellerPanel(card.data, submit));
+    else root.append(snapshot(card));
   }
   const messages = data.messages?.items ?? data.items ?? [data.message, data.reply].filter(Boolean);
-  if (messages.length) root.append(element("h3", "消息"));
+  const brokerChat = data.conversation
+    ? ["buy_request", "time_listing"].includes(data.conversation.scene)
+    : data.pinned_cards?.some(card => ["buy_request", "seller_profile"].includes(card.type));
+  if (messages.length) root.append(element("h3", "会话历史"));
   for (const message of messages) {
-    const item = document.createElement("article");
-    const id = JSON.stringify(message.id);
-    const sender = JSON.stringify(message.sender_participant_id);
-    const self = sender === JSON.stringify(data.self_participant_id) || message === data.message;
-    item.append(element("strong", "#" + id + " · " + (self ? "我" : "参与者 #" + sender)));
+    const item = element("article");
+    const own = numberText(message.sender_participant_id) === numberText(data.self_participant_id) || message === data.message;
+    item.append(element("strong", "#" + numberText(message.id) + " · " + (own ? "我" : message.reply_to_id ? "经纪人" : "参与者 #" + numberText(message.sender_participant_id))));
     if (message.text) item.append(element("p", message.text));
-    for (const card of message.cards) item.append(renderCard(card));
-    if (self && message.client_message_id) {
-      item.append(action("重试这条消息", () => {
-        field("client_message_id").value = message.client_message_id;
-        field("text").value = message.text;
-        navigate(sendRoute, true);
+    for (const card of message.cards) item.append(snapshot(card));
+    if (own && message.client_message_id && brokerChat && !messages.some(m => numberText(m.reply_to_id) === numberText(message.id))) {
+      item.append(button("重试这条消息的回复", () => {
+        field("conversationId").value = id;
+        field("messageId").value = numberText(message.id);
+        navigate("POST /api/conversations/:conversationId/messages/:messageId/retry", true);
       }));
     }
     root.append(item);
   }
-  if (data.message && data.reply === null) root.append(element("p", "消息已保存，暂无回复。"));
+  if (brokerChat && data.message && data.reply === null) root.append(element("p", "消息已保存，暂无回复。"));
 }

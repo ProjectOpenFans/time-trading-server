@@ -66,3 +66,8 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
 }
 
 #conversation-result p { white-space: pre-wrap; }
+
+#conversation-result summary { cursor: pointer; font-weight: 600; }
+#conversation-result label { margin-block: .55rem; }
+#conversation-result button { margin: .25rem .35rem .25rem 0; }
+#conversation-result [role=alert], #conversation-result [aria-invalid=true] { color: var(--danger); border-color: var(--danger); }
