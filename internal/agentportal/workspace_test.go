@@ -68,6 +68,18 @@ func list(t *testing.T, p *Portal) inventory {
 	return s
 }
 
+func requireBuiltinTools(t *testing.T, s inventory) {
+	t.Helper()
+	if len(s.Tools) != 2 {
+		t.Fatalf("unexpected tools: %+v", s.Tools)
+	}
+	for _, name := range []string{"get_current_time", "get_published_buy_request"} {
+		if tool, ok := s.tool(name); !ok || tool.Proposed {
+			t.Fatalf("missing builtin tool %q", name)
+		}
+	}
+}
+
 func newScene(t *testing.T, p *Portal, id, prompt string, skills, tools []string) {
 	t.Helper()
 	api(t, p, "POST", "/api/scenes", map[string]any{"id": id, "prompt": prompt, "config": map[string]any{"id": id, "system_prompt": "system.md", "input": map[string]string{"type": "string"}, "output": map[string]string{"type": "string"}, "tools": tools, "skills": skills}}, 204)
@@ -79,7 +91,9 @@ func TestWorkspaceLifecycleAndRevisions(t *testing.T) {
 	if res := sendJSON(t.Context(), p, "GET", "/", ""); res.Code != 200 || !strings.Contains(res.Body.String(), "Agent Portal") {
 		t.Fatalf("portal page %d: %s", res.Code, res.Body)
 	}
-	if got := list(t, p); len(got.Scenes) != 0 || len(got.Skills) != 0 || len(got.Tools) != 1 {
+	got := list(t, p)
+	requireBuiltinTools(t, got)
+	if len(got.Scenes) != 0 || len(got.Skills) != 0 {
 		t.Fatal(got)
 	}
 	api(t, p, "POST", "/api/skills", map[string]string{"id": "policy", "description": "说明 #1: \"引用\"", "body": "规则第一版"}, 204)

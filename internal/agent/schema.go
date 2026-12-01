@@ -156,6 +156,14 @@ func (s Schema) normalize(raw json.RawMessage, path string) (json.RawMessage, er
 	return s.value(bytes.TrimSpace(raw), path)
 }
 
+func (s Schema) NormalizeToolArguments(raw string) (json.RawMessage, error) {
+	args, err := s.normalize(json.RawMessage(raw), "arguments")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidToolArgs, err)
+	}
+	return args, nil
+}
+
 func (s Schema) value(raw json.RawMessage, path string) (json.RawMessage, error) {
 	raw = bytes.TrimSpace(raw)
 	switch s.Type {

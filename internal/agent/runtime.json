@@ -3,6 +3,9 @@
   "tools": {
     "get_current_time": {
       "description": "获取服务器当前时间（RFC3339 格式，含服务器时区偏移）。"
+    },
+    "get_published_buy_request": {
+      "description": "按委托 ID 读取当前买家交给经纪人的已发布买入委托，含买家填写的预期总价和私密备注。"
     }
   },
   "skill_tool": {

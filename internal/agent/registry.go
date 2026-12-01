@@ -36,11 +36,13 @@ type ProfileReader interface {
 }
 
 func NewRegistry(profiles ProfileReader, now func() time.Time) *Registry {
-	return &Registry{
+	reg := &Registry{
 		providers:        map[string]contextProvider{selfProfile: selfProfileProvider(profiles)},
 		tools:            map[string]Tool{"get_current_time": currentTimeTool(now)},
 		privateProviders: map[string]bool{selfProfile: true},
 	}
+	reg.BindBuyRequests(nil)
+	return reg
 }
 
 func (r *Registry) ToolParameters() map[string]json.RawMessage {

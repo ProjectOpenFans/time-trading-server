@@ -177,9 +177,10 @@ func (w *workspace) loadTools(s *inventory) error {
 }
 
 type sampleBank struct {
-	schema objectSchema
-	groups map[string][]sample
-	chosen map[string]sample
+	schema   agent.Schema
+	proposed bool
+	groups   map[string][]sample
+	chosen   map[string]sample
 }
 
 func normalizedNumber(raw string) (json.Number, bool, error) {
@@ -204,6 +205,10 @@ func normalizedNumber(raw string) (json.Number, bool, error) {
 }
 
 func (b *sampleBank) key(raw string) (string, error) {
+	if !b.proposed {
+		args, err := b.schema.NormalizeToolArguments(raw)
+		return string(args), err
+	}
 	values, err := agent.ToolArguments(raw)
 	if err != nil {
 		return "", agent.ErrInvalidToolArgs
@@ -246,7 +251,7 @@ func (b *sampleBank) key(raw string) (string, error) {
 }
 
 func indexSamples(doc toolDoc) (*sampleBank, error) {
-	b := &sampleBank{groups: map[string][]sample{}, chosen: map[string]sample{}}
+	b := &sampleBank{proposed: doc.Proposed, groups: map[string][]sample{}, chosen: map[string]sample{}}
 	if err := json.Unmarshal(doc.Parameters, &b.schema); err != nil || b.schema.Type != "object" {
 		return nil, invalid("工具参数需要对象 Schema")
 	}

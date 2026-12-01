@@ -200,8 +200,14 @@ func TestUnsavedToolDraftsAreSessionLocal(t *testing.T) {
 	setup.ProposalDrafts = nil
 	api(t, p, "POST", "/api/conversations", setup, 400)
 	s := list(t, openPortal(t, dir, nil))
-	if len(s.Scenes) != 0 || len(s.Tools) != 1 || len(s.Tools[0].Samples) != 0 {
+	requireBuiltinTools(t, s)
+	if len(s.Scenes) != 0 {
 		t.Fatal("drafts leaked into the workspace")
+	}
+	for _, tool := range s.Tools {
+		if len(tool.Samples) != 0 {
+			t.Fatalf("draft samples leaked into %s", tool.Name)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "portal")); !os.IsNotExist(err) {
 		t.Fatal("trial created tool files", err)

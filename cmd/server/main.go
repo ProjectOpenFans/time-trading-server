@@ -77,12 +77,14 @@ func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool) 
 func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, load func(*agent.Registry) (*agent.Catalog, error)) (http.Handler, error) {
 	accounts := auth.NewService(db)
 	profiles := profile.NewService(db)
-	if _, err := load(agent.NewRegistry(profiles, time.Now)); err != nil {
-		return nil, fmt.Errorf("load agent catalog: %w", err)
-	}
 	calendars := calendar.NewService(db)
 	bookings := booking.NewService(db, calendars)
 	requests := buyrequest.NewService(db, calendars)
+	registry := agent.NewRegistry(profiles, time.Now)
+	registry.BindBuyRequests(requests)
+	if _, err := load(registry); err != nil {
+		return nil, fmt.Errorf("load agent catalog: %w", err)
+	}
 	router := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, secureCookie)
 	if apiConsole {
 		client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))

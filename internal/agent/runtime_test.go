@@ -347,8 +347,9 @@ func TestPrivateToolRequiresUserAndReceivesActor(t *testing.T) {
 	files := catalogFiles(t)
 	files[promptFile].Data = []byte("plain")
 	changeConfig(t, files, "runtime.json", map[string]any{"tools": map[string]any{
-		"get_current_time": map[string]string{"description": "clock"},
-		name:               map[string]string{"description": "my bookings"},
+		"get_current_time":  map[string]string{"description": "clock"},
+		publishedBuyRequest: map[string]string{"description": "buyer materials"},
+		name:                map[string]string{"description": "my bookings"},
 	}})
 	changeConfig(t, files, sceneFile, map[string]any{"tools": []string{name}})
 	catalog, err := LoadCatalogFromFS(files, reg)
