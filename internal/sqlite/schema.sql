@@ -200,16 +200,20 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     sender_participant_id INTEGER NOT NULL,
     client_message_id TEXT,
+    client_action_id TEXT,
+    action_request TEXT,
     text TEXT NOT NULL,
     cards TEXT NOT NULL CHECK (json_type(cards) = 'array'),
     reply_to_id INTEGER,
     created_at INTEGER NOT NULL,
     UNIQUE (conversation_id, id),
     UNIQUE (sender_participant_id, client_message_id),
+    UNIQUE (sender_participant_id, client_action_id),
     UNIQUE (conversation_id, reply_to_id),
     FOREIGN KEY (conversation_id, sender_participant_id) REFERENCES conversation_participants(conversation_id, id),
     FOREIGN KEY (conversation_id, reply_to_id) REFERENCES conversation_messages(conversation_id, id),
-    CHECK ((client_message_id IS NULL) != (reply_to_id IS NULL)),
+    CHECK ((client_message_id IS NOT NULL) + (client_action_id IS NOT NULL) + (reply_to_id IS NOT NULL) = 1),
+    CHECK ((client_action_id IS NULL) = (action_request IS NULL)),
     CHECK (text != '' OR json_array_length(cards) > 0)
 ) STRICT;
 

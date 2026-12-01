@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/calendar"
 )
 
 var (
@@ -21,10 +23,13 @@ const MaxLimit = 50
 
 type Service struct {
 	db           *sql.DB
+	requests     *buyrequest.Service
 	PrepareReply func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
 }
 
-func NewService(db *sql.DB) *Service { return &Service{db: db} }
+func NewService(db *sql.DB) *Service {
+	return &Service{db: db, requests: buyrequest.NewService(db, calendar.NewService(db))}
+}
 
 type Actor struct {
 	UserID      int64
@@ -54,6 +59,7 @@ type Message struct {
 	ID                  int64     `json:"id"`
 	SenderParticipantID int64     `json:"sender_participant_id"`
 	ClientMessageID     string    `json:"client_message_id,omitempty"`
+	ClientActionID      string    `json:"client_action_id,omitempty"`
 	Text                string    `json:"text"`
 	Cards               []Card    `json:"cards"`
 	ReplyToID           *int64    `json:"reply_to_id,omitempty"`

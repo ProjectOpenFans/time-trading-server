@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/conversation"
 )
 
@@ -123,6 +124,37 @@ func (h conversationHandlers) send(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+func (h conversationHandlers) act(c *gin.Context) {
+	id, valid := parsePositiveID(c.Param("id"))
+	in, ok := decodeRequestObject[conversation.ActionInput](c.Request.Body, false)
+	if !valid || !ok || !emptyQuery(c.Request.URL.RawQuery) {
+		writeConversationError(c, conversation.ErrInvalid)
+		return
+	}
+	result, err := h.service.Act(c.Request.Context(), conversationActor(c), id, *in)
+	if err != nil {
+		writeConversationError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func (h conversationHandlers) retry(c *gin.Context) {
+	id, valid := parsePositiveID(c.Param("id"))
+	messageID, ok := parsePositiveID(c.Param("messageId"))
+	_, empty := decodeRequestObject[struct{}](c.Request.Body, true)
+	if !valid || !ok || !empty || !emptyQuery(c.Request.URL.RawQuery) {
+		writeConversationError(c, conversation.ErrInvalid)
+		return
+	}
+	result, err := h.service.Retry(c.Request.Context(), conversationActor(c), id, messageID)
+	if err != nil {
+		writeConversationError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func conversationQuery(raw string, allowed ...string) (url.Values, int, bool) {
 	values, err := url.ParseQuery(raw)
 	if err != nil {
@@ -199,7 +231,16 @@ func (h conversationHandlers) history(c *gin.Context) {
 }
 
 func writeConversationError(c *gin.Context, err error) {
+	var field buyrequest.FieldError
 	switch {
+	case errors.As(err, &field):
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"code": "buy_request_invalid_" + string(field), "message": buyRequestFieldMessages[field], "field": string(field)})
+	case errors.Is(err, buyrequest.ErrUnauthorized), errors.Is(err, auth.ErrUnauthorized):
+		writeAuthError(c, auth.ErrUnauthorized)
+	case errors.Is(err, buyrequest.ErrPublished), errors.Is(err, buyrequest.ErrNotFound):
+		writeBuyRequestError(c, err)
+	case errors.Is(err, conversation.ErrActionConflict):
+		writeError(c, http.StatusConflict, "action_id_conflict", "该操作 ID 已用于其他操作")
 	case errors.Is(err, conversation.ErrInvalid):
 		writeError(c, http.StatusBadRequest, "invalid_request", "会话请求的场景、消息或分页参数无效")
 	case errors.Is(err, conversation.ErrNotFound):

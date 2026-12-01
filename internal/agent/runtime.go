@@ -78,26 +78,57 @@ type Observation struct {
 	Err       error
 }
 
+func (t *turn) initialize(ctx context.Context, s *scene, reg *Registry, actor Actor) (map[string]json.RawMessage, error) {
+	t.messages = append(t.messages, bytes.Clone(s.system))
+	values := make(map[string]json.RawMessage, len(s.preloads))
+	for _, name := range s.preloads {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		started := time.Now()
+		value, status, err := reg.providers[name](ctx, actor)
+		if t.observe != nil {
+			event := TraceEvent{Kind: "preload", Name: name, Status: status}
+			t.observe(Observation{Event: event, Result: value, Elapsed: time.Since(started), Err: err})
+		}
+		if err != nil {
+			return nil, err
+		}
+		values[name] = value
+	}
+	return values, nil
+}
+
+func (r *Runtime) StartHistory(ctx context.Context, sceneID string, actor Actor) ([]json.RawMessage, error) {
+	s, ok := r.catalog.scenes[sceneID]
+	if !ok {
+		return nil, ErrSceneNotFound
+	}
+	if s.userRequiredBy != "" && actor.UserID <= 0 {
+		return nil, ErrAuthenticationRequired
+	}
+	var t turn
+	values, err := t.initialize(ctx, s, r.catalog.reg, actor)
+	if err != nil {
+		return nil, err
+	}
+	if len(values) > 0 {
+		raw, err := json.Marshal(map[string]any{"preloaded_context": values})
+		if err != nil {
+			return nil, err
+		}
+		t.messages = append(t.messages, llm.NewUserMessage(string(raw)))
+	}
+	return t.messages, nil
+}
+
 func (t *turn) start(ctx context.Context, s *scene, reg *Registry, actor Actor, input string) error {
 	if len(t.messages) == 0 {
-		t.messages = append(t.messages, bytes.Clone(s.system))
-		if len(s.preloads) > 0 {
-			values := make(map[string]json.RawMessage, len(s.preloads))
-			for _, name := range s.preloads {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				started := time.Now()
-				value, status, err := reg.providers[name](ctx, actor)
-				if t.observe != nil {
-					event := TraceEvent{Kind: "preload", Name: name, Status: status}
-					t.observe(Observation{Event: event, Result: value, Elapsed: time.Since(started), Err: err})
-				}
-				if err != nil {
-					return err
-				}
-				values[name] = value
-			}
+		values, err := t.initialize(ctx, s, reg, actor)
+		if err != nil {
+			return err
+		}
+		if len(values) > 0 {
 			var message any = input
 			if s.config.Input.Type == "object" {
 				message = json.RawMessage(input)
