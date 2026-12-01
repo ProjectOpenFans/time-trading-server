@@ -1,0 +1,136 @@
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"time-trading-server/internal/agent"
+	"time-trading-server/internal/buyrequest"
+)
+
+func (s *Service) UseAgents(runtime *agent.Runtime) {
+	s.PrepareReply = func(ctx context.Context, scene string, actor Actor, id int64, m Message) (ApplyReply, error) {
+		state, history, err := s.replyHistory(ctx, actor, id, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		identity := agent.Actor{UserID: actor.UserID}
+		var agentID string
+		var editor buyrequest.Editor
+		switch scene {
+		case BuyRequest:
+			agentID = "buy-request-editor"
+			if len(state.cards) == 0 {
+				return state.textReply(actor, id, "这份买单已删除。"), nil
+			}
+			if err := json.Unmarshal(state.cards[0].Data, &editor); err != nil {
+				return nil, err
+			}
+			if editor.Status == buyrequest.Published {
+				return state.textReply(actor, id, "这份买单已发布，可以在合同面板查看。"), nil
+			}
+			ctx = agent.WithBuyerEditor(ctx, editor)
+		default:
+			return nil, nil
+		}
+		initial, err := runtime.StartHistory(ctx, agentID, identity)
+		if err != nil {
+			return nil, err
+		}
+		result, err := runtime.Run(ctx, agentID, identity, append(initial, history...), m.Text)
+		if err != nil {
+			return nil, err
+		}
+		apply, err := s.buyerReply(id, editor, result.Output.JSON)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
+			if err := state.check(ctx, tx, actor, id); err != nil {
+				return ReplyContent{}, err
+			}
+			if _, err := tx.ExecContext(ctx, "SAVEPOINT editor_reply"); err != nil {
+				return ReplyContent{}, err
+			}
+			reply, err := apply(ctx, tx)
+			if err != nil {
+				text := editFeedback(err)
+				if text == "" {
+					return ReplyContent{}, err
+				}
+				if _, err := tx.ExecContext(ctx, "ROLLBACK TO editor_reply"); err != nil {
+					return ReplyContent{}, err
+				}
+				reply = ReplyContent{Text: text}
+			}
+			_, err = tx.ExecContext(ctx, "RELEASE editor_reply")
+			return reply, err
+		}, nil
+	}
+}
+
+func (state replyState) textReply(actor Actor, id int64, text string) ApplyReply {
+	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
+		return ReplyContent{Text: text}, state.check(ctx, tx, actor, id)
+	}
+}
+
+func editFeedback(err error) string {
+	var field buyrequest.FieldError
+	if errors.As(err, &field) {
+		switch field {
+		case buyrequest.ErrPricing:
+			return "这组价格无法按指定依据计算。请选定两项计算依据，金额精确到分，时长精确到整分钟。"
+		case buyrequest.ErrWindows:
+			return "请核对候选日期和起止时间，至少留出一段足够长的连续空档。"
+		default:
+			return "请核对合同字段 " + string(field) + " 后重试，本轮修改尚未写入。"
+		}
+	}
+	return ""
+}
+
+func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMessage) (ApplyReply, error) {
+	var out agent.BuyRequestEditorOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(out.Reply) == "" {
+		return nil, agent.ErrInvalidOutput
+	}
+	change, err := buyerChanges(out)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
+		content := ReplyContent{Text: out.Reply}
+		if out.DraftChanges == nil && out.Pricing == nil && out.TimeSelection == nil {
+			return content, nil
+		}
+		current, err := s.requests.EditConversation(ctx, tx, id, editor.BuyRequest, change)
+		if err != nil {
+			return content, err
+		}
+		for _, item := range []struct {
+			show bool
+			kind string
+			data any
+		}{
+			{out.Pricing != nil, "pricing", current.Pricing},
+			{out.TimeSelection != nil, "time_selection", current.TimeSelection},
+			{out.DraftChanges != nil, BuyRequest, current.BuyRequest},
+		} {
+			if item.show {
+				card, err := makeCard(item.kind, item.data)
+				if err != nil {
+					return content, err
+				}
+				content.Cards = append(content.Cards, card)
+			}
+		}
+		return content, nil
+	}, nil
+}

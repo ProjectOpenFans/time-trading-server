@@ -4,6 +4,38 @@ package agent
 
 import "context"
 
+type BuyRequestEditorInput = string
+
+type BuyRequestEditorOutput struct {
+	DraftChanges *struct {
+		ClearFields              *[]string `json:"clear_fields,omitempty"`
+		CounterpartyRequirements *string   `json:"counterparty_requirements,omitempty"`
+		Details                  *string   `json:"details,omitempty"`
+		Location                 *string   `json:"location,omitempty"`
+		MeetingMode              *string   `json:"meeting_mode,omitempty"`
+		PrivateNotes             *string   `json:"private_notes,omitempty"`
+		Title                    *string   `json:"title,omitempty"`
+	} `json:"draft_changes,omitempty"`
+	Pricing *struct {
+		Basis                   *[]string `json:"basis,omitempty"`
+		ClearFields             *[]string `json:"clear_fields,omitempty"`
+		DurationMinutes         *int64    `json:"duration_minutes,omitempty"`
+		ExpectedTotalPriceCents *int64    `json:"expected_total_price_cents,omitempty"`
+		HourlyRateCents         *int64    `json:"hourly_rate_cents,omitempty"`
+	} `json:"pricing,omitempty"`
+	Reply         string `json:"reply"`
+	TimeSelection *struct {
+		TimeWindows *[]struct {
+			EndAt   string `json:"end_at"`
+			StartAt string `json:"start_at"`
+		} `json:"time_windows,omitempty"`
+	} `json:"time_selection,omitempty"`
+}
+
+func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "4b258b80c125400ed3bd879886063341f74c13f5101e5e7ef980d9c257938bf2", input)
+}
+
 type HourlyValuationInput struct {
 	Tags []string `json:"tags"`
 }

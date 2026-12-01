@@ -42,6 +42,7 @@ func NewRegistry(profiles ProfileReader, now func() time.Time) *Registry {
 		privateProviders: map[string]bool{selfProfile: true},
 	}
 	reg.BindBuyRequests(nil)
+	reg.registerBuyerTools()
 	return reg
 }
 

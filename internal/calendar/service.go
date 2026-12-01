@@ -108,11 +108,22 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 		return nil, err
 	}
 	defer tx.Rollback()
-	open, occupied, err := readCalendarSlots(ctx, tx, userID, window)
+	slots, err := PublicSlots(ctx, tx, userID, window)
 	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return slots, nil
+}
+
+func PublicSlots(ctx context.Context, tx *sql.Tx, userID int64, window Window) ([]Slot, error) {
+	if !window.valid() {
+		return nil, ErrInvalidRequest
+	}
+	open, occupied, err := readCalendarSlots(ctx, tx, userID, window)
+	if err != nil {
 		return nil, err
 	}
 	return window.availableSlots(open, occupied...), nil

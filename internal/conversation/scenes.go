@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"time-trading-server/internal/buyrequest"
 )
@@ -36,7 +37,11 @@ func buyRequestCards(ctx context.Context, tx *sql.Tx, id int64, viewer Participa
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(draft)
+	editor, err := buyrequest.ReadEditor(ctx, tx, id, draft, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(editor)
 	if err != nil {
 		return nil, err
 	}

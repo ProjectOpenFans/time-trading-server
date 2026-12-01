@@ -83,13 +83,14 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 	requests := buyrequest.NewService(db, calendars)
 	registry := agent.NewRegistry(profiles, time.Now)
 	registry.BindBuyRequests(requests)
-	if _, err := load(registry); err != nil {
+	catalog, err := load(registry)
+	if err != nil {
 		return nil, fmt.Errorf("load agent catalog: %w", err)
 	}
 	conversations := conversation.NewService(db)
 	router := httpapi.NewRouterWithConversations(db, accounts, profiles, calendars, bookings, requests, conversations, secureCookie)
+	client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))
 	if apiConsole {
-		client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))
 		if err != nil {
 			return nil, err
 		}
@@ -97,6 +98,11 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings, requests, conversations); err != nil {
 			return nil, err
 		}
+	}
+	if err != nil {
+		log.Printf("conversation agent unavailable: %v", err)
+	} else {
+		conversations.UseAgents(agent.NewRuntime(catalog, client))
 	}
 	return router, nil
 }

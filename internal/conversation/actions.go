@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-
-	"time-trading-server/internal/buyrequest"
 )
 
 var ErrActionConflict = errors.New("client action ID already used for a different action")
@@ -113,18 +111,8 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 }
 
 func (s *Service) applyAction(ctx context.Context, tx *sql.Tx, id int64, scene string, self Participant, in ActionInput) (actionOutcome, error) {
-	out := actionOutcome{Action: in.Action, Result: "updated"}
-	if scene != BuyRequest || in.Action != "edit_draft" {
-		return out, ErrInvalid
+	if scene != BuyRequest {
+		return actionOutcome{}, ErrInvalid
 	}
-	if _, err := buyrequest.ConversationDraft(ctx, tx, id, self.UserID, self.guestHash); err != nil {
-		return out, err
-	}
-	var patch buyrequest.Patch
-	if err := decodeFields(in.Data, &patch); err != nil {
-		return out, err
-	}
-	draft, err := s.requests.UpdateConversationDraft(ctx, tx, id, patch)
-	out.After = draft
-	return out, err
+	return s.buyerAction(ctx, tx, id, self, in)
 }

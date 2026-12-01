@@ -1,0 +1,137 @@
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"time"
+	"time-trading-server/internal/agent"
+
+	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/calendar"
+)
+
+func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, in ActionInput) (actionOutcome, error) {
+	out := actionOutcome{Action: in.Action, Result: "updated"}
+	draft, err := buyrequest.ConversationDraft(ctx, tx, id, self.UserID, self.guestHash)
+	if err != nil {
+		return out, err
+	}
+	var change buyrequest.EditorChanges
+	switch in.Action {
+	case "edit_draft":
+		if err := decodeFields(in.Data, &change.Draft); err != nil {
+			return out, err
+		}
+	case "confirm_pricing":
+		if err := decodeFields(in.Data, &change.Pricing); err != nil {
+			return out, err
+		}
+		change.ConfirmPricing = true
+		out.Result = "confirmed"
+	case "confirm_time":
+		var fields struct {
+			Windows buyrequest.Change[[]calendar.Slot] `json:"time_windows"`
+		}
+		if err := decodeFields(in.Data, &fields); err != nil {
+			return out, err
+		}
+		change.Draft.TimeWindows = fields.Windows
+		change.ConfirmTime = true
+		out.Result = "confirmed"
+	case "publish_buy_request":
+		if err := decodeFields(in.Data, &struct{}{}); err != nil {
+			return out, err
+		}
+		published, err := s.requests.PublishConversation(ctx, tx, id, self.UserID)
+		out.Result = "published"
+		out.After = published
+		return out, err
+	default:
+		return out, ErrInvalid
+	}
+	editor, err := s.requests.EditConversation(ctx, tx, id, draft, change)
+	if err != nil {
+		return out, err
+	}
+	switch in.Action {
+	case "confirm_pricing":
+		out.After = editor.Pricing
+	case "confirm_time":
+		out.After = editor.TimeSelection
+	default:
+		out.After = editor
+	}
+	return out, nil
+}
+
+func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, error) {
+	var change buyrequest.EditorChanges
+	if d := out.DraftChanges; d != nil {
+		fields := map[string]struct {
+			value *string
+			dest  *buyrequest.Change[string]
+		}{
+			"title": {d.Title, &change.Draft.Title}, "details": {d.Details, &change.Draft.Details},
+			"counterparty_requirements": {d.CounterpartyRequirements, &change.Draft.CounterpartyRequirements},
+			"meeting_mode":              {d.MeetingMode, &change.Draft.MeetingMode}, "location": {d.Location, &change.Draft.Location},
+			"private_notes": {d.PrivateNotes, &change.Draft.PrivateNotes},
+		}
+		for _, field := range fields {
+			if field.value != nil {
+				*field.dest = buyrequest.Set(*field.value)
+			}
+		}
+		if d.ClearFields != nil {
+			for _, name := range *d.ClearFields {
+				field, ok := fields[name]
+				if !ok || field.dest.Set {
+					return change, agent.ErrInvalidOutput
+				}
+				*field.dest = buyrequest.Set("")
+			}
+		}
+	}
+	if p := out.Pricing; p != nil {
+		fields := map[string]struct {
+			value *int64
+			dest  *buyrequest.Change[*int64]
+		}{
+			buyrequest.Duration: {p.DurationMinutes, &change.Pricing.DurationMinutes},
+			buyrequest.Rate:     {p.HourlyRateCents, &change.Pricing.HourlyRateCents},
+			buyrequest.Total:    {p.ExpectedTotalPriceCents, &change.Pricing.ExpectedTotalPriceCents},
+		}
+		for _, field := range fields {
+			if field.value != nil {
+				*field.dest = buyrequest.Set(field.value)
+			}
+		}
+		if p.Basis != nil {
+			change.Pricing.Basis = *p.Basis
+		}
+		if p.ClearFields != nil {
+			for _, name := range *p.ClearFields {
+				field, ok := fields[name]
+				if !ok || field.dest.Set {
+					return change, agent.ErrInvalidOutput
+				}
+				*field.dest = buyrequest.Set((*int64)(nil))
+			}
+		}
+	}
+	if selection := out.TimeSelection; selection != nil && selection.TimeWindows != nil {
+		slots := make([]calendar.Slot, 0, len(*selection.TimeWindows))
+		for _, window := range *selection.TimeWindows {
+			start, err := time.Parse(time.RFC3339, window.StartAt)
+			if err != nil {
+				return change, agent.ErrInvalidOutput
+			}
+			end, err := time.Parse(time.RFC3339, window.EndAt)
+			if err != nil {
+				return change, agent.ErrInvalidOutput
+			}
+			slots = append(slots, calendar.Slot{StartAt: start, EndAt: end})
+		}
+		change.Draft.TimeWindows = buyrequest.Set(slots)
+	}
+	return change, nil
+}

@@ -91,9 +91,20 @@ func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error
 	}
 	defer tx.Rollback()
 
+	p, err := GetInTx(ctx, tx, userID)
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
+}
+
+func GetInTx(ctx context.Context, tx *sql.Tx, userID int64) (Profile, error) {
 	var p Profile
 	var createdAt, updatedAt int64
-	err = tx.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at
 		FROM profiles WHERE user_id = ?
 	`, userID).Scan(&p.UserID, &p.Handle, &p.Nickname, &p.Bio, &p.City, &p.Gender, &p.Avatar, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt)
@@ -119,9 +130,6 @@ func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error
 		p.Tags = append(p.Tags, tag)
 	}
 	if err := rows.Err(); err != nil {
-		return Profile{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return Profile{}, err
 	}
 	return p, nil

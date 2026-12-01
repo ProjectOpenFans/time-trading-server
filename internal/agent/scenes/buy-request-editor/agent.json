@@ -1,0 +1,115 @@
+{
+  "id": "buy-request-editor",
+  "system_prompt": "system.md",
+  "single_turn": false,
+  "skills": [],
+  "tools": [
+    "get_current_time",
+    "get_target_seller",
+    "preview_buy_pricing"
+  ],
+  "input": {
+    "type": "string"
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "reply": {
+        "type": "string",
+        "minLength": 1
+      },
+      "pricing": {
+        "type": "object",
+        "properties": {
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hourly_rate_cents": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expected_total_price_cents": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "basis": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clear_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "time_selection": {
+        "type": "object",
+        "properties": {
+          "time_windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start_at": {
+                  "type": "string"
+                },
+                "end_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "start_at",
+                "end_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "draft_changes": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          },
+          "counterparty_requirements": {
+            "type": "string"
+          },
+          "meeting_mode": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "private_notes": {
+            "type": "string"
+          },
+          "clear_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "reply"
+    ],
+    "additionalProperties": false
+  }
+}

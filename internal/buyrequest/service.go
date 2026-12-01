@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"time"
 
 	"time-trading-server/internal/auth"
@@ -116,7 +117,16 @@ func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	r, err = editDraft(ctx, tx, r, patch)
+	var conversationID int64
+	err = tx.QueryRowContext(ctx, "SELECT conversation_id FROM buy_request_conversations WHERE buy_request_id=?", id).Scan(&conversationID)
+	switch {
+	case err == nil:
+		var e Editor
+		e, err = s.EditConversation(ctx, tx, conversationID, r, EditorChanges{Draft: patch})
+		r = e.BuyRequest
+	case errors.Is(err, sql.ErrNoRows):
+		r, err = editDraft(ctx, tx, r, patch)
+	}
 	if err != nil {
 		return BuyRequest{}, err
 	}
@@ -143,6 +153,10 @@ func (s *Service) validatePublish(ctx context.Context, tx *sql.Tx, buyerID int64
 	if r.MeetingMode == "offline" && r.Location == "" {
 		return ErrLocation
 	}
+	return s.validateWindows(ctx, tx, r, now)
+}
+
+func (s *Service) validateWindows(ctx context.Context, tx *sql.Tx, r BuyRequest, now time.Time) error {
 	if len(r.TimeWindows) == 0 {
 		return nil
 	}
@@ -186,23 +200,34 @@ func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyReques
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	if r.Status == Published {
-		return commitRequest(tx, r)
-	}
-	now := s.now().UTC()
-	if err := s.validatePublish(ctx, tx, owner.UserID, r, now); err != nil {
-		return BuyRequest{}, err
-	}
-	_, err = tx.ExecContext(ctx, "UPDATE buy_requests SET buyer_id = ?1, guest_hash = NULL, published_at = ?2, updated_at = ?2 WHERE id = ?3",
-		owner.UserID, now.Unix(), id)
+	r, err = s.publishInTx(ctx, tx, owner.UserID, r)
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	r.BuyerID = &owner.UserID
+	return commitRequest(tx, r)
+}
+
+func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, r BuyRequest) (BuyRequest, error) {
+	if buyerID <= 0 {
+		return BuyRequest{}, ErrUnauthorized
+	}
+	if r.Status == Published {
+		return r, nil
+	}
+	now := s.now().UTC()
+	if err := s.validatePublish(ctx, tx, buyerID, r, now); err != nil {
+		return BuyRequest{}, err
+	}
+	_, err := tx.ExecContext(ctx, "UPDATE buy_requests SET buyer_id = ?1, guest_hash = NULL, published_at = ?2, updated_at = ?2 WHERE id = ?3",
+		buyerID, now.Unix(), r.ID)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	r.BuyerID = &buyerID
 	r.Status = Published
 	r.UpdatedAt = now.Truncate(time.Second)
 	r.PublishedAt = new(r.UpdatedAt)
-	return commitRequest(tx, r)
+	return r, nil
 }
 
 func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
