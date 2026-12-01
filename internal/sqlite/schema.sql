@@ -227,6 +227,7 @@ CREATE TABLE IF NOT EXISTS buy_request_conversations (
 CREATE TABLE IF NOT EXISTS seller_profile_previews (
     conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
-    changes TEXT NOT NULL CHECK (json_type(changes) = 'object'),
+    next_preview_id INTEGER NOT NULL DEFAULT -1 CHECK (next_preview_id < 0),
+    changes TEXT CHECK (changes IS NULL OR json_type(changes) = 'object'),
     FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_participants(conversation_id, user_id)
 ) STRICT;

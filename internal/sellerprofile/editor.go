@@ -44,7 +44,6 @@ type Changes struct {
 type Pending struct {
 	Tags           TagChanges      `json:"tag_changes"`
 	Availabilities []calendar.Edit `json:"availability_changes"`
-	NextID         int64           `json:"next_preview_id"`
 }
 
 type Values struct {
@@ -53,14 +52,15 @@ type Values struct {
 }
 
 type Editor struct {
-	Current  Values   `json:"current"`
-	Preview  Values   `json:"preview"`
-	Pending  *Pending `json:"pending,omitempty"`
-	Conflict string   `json:"conflict,omitempty"`
+	Current       Values   `json:"current"`
+	Preview       Values   `json:"preview"`
+	Pending       *Pending `json:"pending,omitempty"`
+	Conflict      string   `json:"conflict,omitempty"`
+	nextPreviewID int64
 }
 
 func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
-	var e Editor
+	e := Editor{nextPreviewID: -1}
 	if userID <= 0 {
 		return e, auth.ErrUnauthorized
 	}
@@ -83,11 +83,11 @@ func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	e.Current = Values{Tags: p.Tags, Availabilities: records}
 	e.Preview = e.Current
 	var raw []byte
-	err = tx.QueryRowContext(ctx, "SELECT changes FROM seller_profile_previews WHERE conversation_id=? AND user_id=?", id, userID).Scan(&raw)
+	err = tx.QueryRowContext(ctx, "SELECT next_preview_id, changes FROM seller_profile_previews WHERE conversation_id=? AND user_id=?", id, userID).Scan(&e.nextPreviewID, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, nil
 	}
-	if err != nil {
+	if err != nil || raw == nil {
 		return e, err
 	}
 	if err := json.Unmarshal(raw, &e.Pending); err != nil {
@@ -201,7 +201,7 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		return e, err
 	}
 	if e.Pending == nil || replace {
-		e.Pending = &Pending{NextID: -1}
+		e.Pending = &Pending{}
 		e.project()
 	}
 	if changes.TagChanges != nil {
@@ -218,16 +218,18 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		e.project()
 	}
 	p := e.Pending
+	var rawChanges *string
 	if len(p.Tags.Add)+len(p.Tags.Remove)+len(p.Availabilities) == 0 {
-		_, err = tx.ExecContext(ctx, "DELETE FROM seller_profile_previews WHERE conversation_id=? AND user_id=?", id, userID)
 		e.Pending = nil
 	} else {
 		raw, marshalErr := json.Marshal(p)
 		if marshalErr != nil {
 			return e, marshalErr
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO seller_profile_previews (conversation_id,user_id,changes) VALUES (?,?,?) ON CONFLICT(conversation_id) DO UPDATE SET changes=excluded.changes`, id, userID, string(raw))
+		rawChanges = new(string(raw))
 	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO seller_profile_previews (conversation_id,user_id,next_preview_id,changes) VALUES (?,?,?,?)
+		ON CONFLICT(conversation_id) DO UPDATE SET next_preview_id=excluded.next_preview_id, changes=excluded.changes`, id, userID, e.nextPreviewID, rawChanges)
 	e.project()
 	return e, err
 }
@@ -242,8 +244,8 @@ func (e *Editor) editRecord(ch AvailabilityChange) error {
 		if ch.ID != nil || ch.StartAt == nil || ch.EndAt == nil {
 			return calendar.ErrInvalidRequest
 		}
-		id = p.NextID
-		p.NextID--
+		id = e.nextPreviewID
+		e.nextPreviewID--
 	case "update", "remove":
 		if ch.ID == nil || *ch.ID == 0 {
 			return calendar.ErrInvalidRequest
@@ -320,7 +322,7 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, now); err != nil {
 		return e, err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM seller_profile_previews WHERE conversation_id=? AND user_id=?", id, userID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE seller_profile_previews SET changes=NULL WHERE conversation_id=? AND user_id=?", id, userID); err != nil {
 		return e, err
 	}
 	return Read(ctx, tx, id, userID)
