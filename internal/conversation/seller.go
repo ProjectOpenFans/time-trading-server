@@ -26,7 +26,7 @@ func (s *Service) sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Pa
 	if err != nil {
 		return nil, err
 	}
-	card, err := makeCard("seller_profile", e)
+	card, err := makeEditorCard("seller_profile", e, e)
 	return []Card{card}, err
 }
 
@@ -49,7 +49,11 @@ func sellerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, i
 		out.Result = "previewed"
 		return out, err
 	case "save_seller_profile":
-		if err := decodeFields(in.Data, &struct{}{}); err != nil {
+		preview, err := sellerprofile.Read(ctx, tx, id, self.UserID)
+		if err != nil {
+			return out, err
+		}
+		if err := checkEditorVersion(in.Data, preview); err != nil {
 			return out, err
 		}
 		editor, err := sellerprofile.Save(ctx, tx, id, self.UserID)

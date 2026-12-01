@@ -1,0 +1,81 @@
+package conversation
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+
+	"time-trading-server/internal/buyrequest"
+)
+
+func versionData(t *testing.T, cards []Card) json.RawMessage {
+	t.Helper()
+	if len(cards) != 1 || cards[0].Version == "" {
+		t.Fatal("missing editor version", cards)
+	}
+	return json.RawMessage(fmt.Sprintf(`{"expected_version":%q}`, cards[0].Version))
+}
+
+func currentVersionData(t *testing.T, s *Service, a Actor, id int64) json.RawMessage {
+	t.Helper()
+	d, err := s.Get(t.Context(), a, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return versionData(t, d.PinnedCards)
+}
+
+func TestPublishRequiresDisplayedBudget(t *testing.T) {
+	s, _, a := conversationDB(t)
+	ctx := t.Context()
+	id := openChat(t, s, a, BuyRequest).Conversation.ID
+	result := act(t, s, a, id, "draft", "edit_draft", `{"title":"约球","expected_total_price_cents":50000}`)
+	draft := draftCard(t, result.PinnedCards)
+	stale := ActionInput{"publish", "publish_buy_request", versionData(t, result.PinnedCards)}
+	owner := buyrequest.Owner{UserID: a.UserID}
+	if _, err := s.requests.Update(ctx, owner, draft.ID, buyrequest.Patch{ExpectedTotalPriceCents: buyrequest.Set(new(int64(80000)))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Act(ctx, a, id, stale); !errors.Is(err, ErrEditorVersion) {
+		t.Fatal(err)
+	}
+	fresh, err := s.Get(ctx, a, id)
+	if err != nil || draftCard(t, fresh.PinnedCards).Status != buyrequest.Draft || len(fresh.Messages.Items) != 1 {
+		t.Fatal(fresh, err)
+	}
+	stale.Data = versionData(t, fresh.PinnedCards)
+	published, err := s.Act(ctx, a, id, stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := draftCard(t, published.PinnedCards)
+	if saved.Status != buyrequest.Published || *saved.ExpectedTotalPriceCents != 80000 {
+		t.Fatal(saved)
+	}
+	again, err := s.Act(ctx, a, id, stale)
+	if err != nil || again.Message.ID != published.Message.ID {
+		t.Fatal(again, err)
+	}
+}
+
+func TestSaveRequiresDisplayedSellerPreview(t *testing.T) {
+	s, _, a, id := setupSeller(t)
+	first := act(t, s, a, id, "first", "edit_seller_preview", `{"tag_changes":{"add":["网球"]}}`)
+	save := ActionInput{"save", "save_seller_profile", versionData(t, first.PinnedCards)}
+	second := act(t, s, a, id, "second", "edit_seller_preview", `{"tag_changes":{"add":["音乐"],"remove":["网球"]}}`)
+	if _, err := s.Act(t.Context(), a, id, save); !errors.Is(err, ErrEditorVersion) {
+		t.Fatal(err)
+	}
+	if p := sellerPanel(t, s, a, id); !slices.Equal(p.Current.Tags, []string{"摄影"}) || p.Pending == nil {
+		t.Fatal(p)
+	}
+	save.Data = versionData(t, second.PinnedCards)
+	if _, err := s.Act(t.Context(), a, id, save); err != nil {
+		t.Fatal(err)
+	}
+	if p := sellerPanel(t, s, a, id); !slices.Equal(p.Current.Tags, []string{"摄影", "音乐"}) || p.Pending != nil {
+		t.Fatal(p)
+	}
+}

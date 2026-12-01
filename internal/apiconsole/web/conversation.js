@@ -93,7 +93,55 @@ function snapshot(card) {
   return view;
 }
 
-function buyerPanel(draft, submit) {
+const pendingForms = new WeakMap();
+
+export function editorForm(version, submit, restored) {
+  const groups = new Map();
+
+  function track(key, root, rebuild) {
+    const controls = () => Array.from(root.querySelectorAll("input, select, textarea"));
+    const read = () => controls().map(node => node.value);
+    const initial = read();
+    groups.set(key, {initial, read});
+    const edit = restored?.get(key);
+    if (!edit) return;
+    if (rebuild) rebuild(edit.values);
+    controls().forEach((node, i) => {
+      if (rebuild || edit.values[i] !== edit.initial[i]) node.value = edit.values[i];
+    });
+  }
+
+  function unstaged(except) {
+    const edits = new Map();
+    for (const [key, {initial, read}] of groups) {
+      if (key === except) continue;
+      const values = read();
+      if (values.length !== initial.length || values.some((v, i) => v !== initial[i])) edits.set(key, {initial, values});
+    }
+    return edits;
+  }
+
+  function stage(key, action, data) {
+    submit(action, data, unstaged(key));
+  }
+
+  function confirm(action) {
+    if (unstaged().size) return false;
+    submit(action, {expected_version: version});
+    return true;
+  }
+
+  return {track, stage, confirm};
+}
+
+function finalButton(panel, form, label, action) {
+  const notice = element("p", "还有尚未暂存的输入，请先暂存修改，核对面板后再提交。");
+  notice.setAttribute("role", "status");
+  notice.hidden = true;
+  panel.append(notice, button(label, () => { notice.hidden = form.confirm(action); }));
+}
+
+function buyerPanel(draft, form) {
   const panel = section(draft.status === "published" ? "已发布买单" : "买单合同草稿", true);
   if (draft.status === "published") {
     panel.append(snapshot({type: "buy_request", data: draft}));
@@ -116,8 +164,9 @@ function buyerPanel(draft, submit) {
   contract.append(button("暂存合同修改", () => {
     const patch = {};
     for (const [key, node] of Object.entries(edits)) if (node.value !== (draft[key] || "")) patch[key] = node.value;
-    submit("edit_draft", patch);
+    form.stage("contract", "edit_draft", patch);
   }));
+  form.track("contract", contract);
   panel.append(contract);
 
   const seller = draft.time_selection.target_seller;
@@ -131,12 +180,12 @@ function buyerPanel(draft, submit) {
       const data = parseLLMJSON(await response.text());
       if (!response.ok) throw new Error(data.message);
       if (!data.items.length) results.append(element("p", "没有匹配的卖家"));
-      for (const user of data.items) results.append(button("选择 " + user.nickname + " @" + user.handle, () => submit("edit_draft", {target_user_id: user.user_id})));
+      for (const user of data.items) results.append(button("选择 " + user.nickname + " @" + user.handle, () => form.stage("target", "edit_draft", {target_user_id: user.user_id})));
     } catch (error) {
       results.append(element("p", error.message));
     }
   }), results);
-  if (seller) target.append(button("改为开放求购", () => submit("edit_draft", {target_user_id: null})));
+  if (seller) target.append(button("改为开放求购", () => form.stage("target", "edit_draft", {target_user_id: null})));
   panel.append(target);
 
   const current = draft.pricing;
@@ -168,9 +217,10 @@ function buyerPanel(draft, submit) {
       }
     }
     if (basis.value) data.basis = basis.value.split(",");
-    submit(action, data);
+    form.stage("price", action, data);
   }
   price.append(button("暂存价格输入", () => changePrice("edit_pricing")), button("确认价格", () => changePrice("confirm_pricing")));
+  form.track("price", price);
   panel.append(price);
 
   const dates = section("候选日期 · " + (draft.time_selection.confirmed ? "已确认" : "待确认"));
@@ -186,6 +236,10 @@ function buyerPanel(draft, submit) {
     rows.append(row);
   }
   for (const w of draft.time_windows) addWindow(w);
+  form.track("dates", rows, values => {
+    rows.replaceChildren();
+    for (let i = 0; i < values.length; i += 2) addWindow();
+  });
   if (seller) {
     dates.append(element("p", "卖家未来七天的可用时段（北京时间）"));
     for (const w of seller.available_slots) dates.append(button(timeRange(w), () => addWindow(w)));
@@ -199,14 +253,15 @@ function buyerPanel(draft, submit) {
       if (!from.reportValidity() || !to.reportValidity()) return;
       windows.push({start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00"});
     }
-    submit(action, {time_windows: windows});
+    form.stage("dates", action, {time_windows: windows});
   }
   dates.append(button("暂存候选", () => saveDates("edit_draft")), button("确认日期", () => saveDates("confirm_time")));
-  panel.append(dates, button("确认发出", () => submit("publish_buy_request", {})));
+  panel.append(dates);
+  finalButton(panel, form, "确认发出", "publish_buy_request");
   return panel;
 }
 
-function sellerPanel(data, submit) {
+function sellerPanel(data, form, submit) {
   const panel = section("我的资料 · " + (data.pending ? "待保存" : "已保存"), true);
   if (data.conflict) panel.append(element("p", "公开资料已变化，请核对当前值并修正预览。"));
   const current = section("当前公开资料");
@@ -214,9 +269,10 @@ function sellerPanel(data, submit) {
   for (const w of data.current.availabilities) current.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
   panel.append(current);
   const tags = input(panel, "预览标签（每行一个）", data.preview.tags.join("\n"), "tag_changes", "textarea");
+  form.track("tags", tags.parentElement);
   panel.append(button("暂存标签修改", () => {
     const desired = tags.value.split("\n").map(t => t.trim()).filter(Boolean);
-    submit("edit_seller_preview", {tag_changes: {add: desired.filter(t => !data.preview.tags.includes(t)), remove: data.preview.tags.filter(t => !desired.includes(t))}});
+    form.stage("tags", "edit_seller_preview", {tag_changes: {add: desired.filter(t => !data.preview.tags.includes(t)), remove: data.preview.tags.filter(t => !desired.includes(t))}});
   }));
   const slots = section("预览开放时段（北京时间）", true);
   slots.dataset.field = "availability_changes";
@@ -231,6 +287,8 @@ function sellerPanel(data, submit) {
     const label = element("label", "重复方式");
     label.append(repeat);
     group.append(label);
+    const key = w ? "slot-" + numberText(w.id) : "new-slot";
+    form.track(key, group);
     const series = w?.repeat === "weekly";
     function stage(op) {
       const ch = {op};
@@ -239,7 +297,7 @@ function sellerPanel(data, submit) {
         if (!from.reportValidity() || !to.reportValidity()) return;
         Object.assign(ch, {start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00", repeat: repeat.value});
       }
-      submit("edit_seller_preview", {availability_changes: [ch]});
+      form.stage(key, "edit_seller_preview", {availability_changes: [ch]});
     }
     group.append(button(w ? (series ? "暂存整组修改" : "暂存时段修改") : "暂存新增时段", () => stage(w ? "update" : "add")));
     if (w) group.append(button(series ? "暂存移除整组" : "暂存移除时段", () => stage("remove")));
@@ -248,7 +306,10 @@ function sellerPanel(data, submit) {
   for (const w of data.preview.availabilities) slotEditor(w);
   slotEditor();
   panel.append(slots);
-  if (data.pending) panel.append(button("保存我的资料", () => submit("save_seller_profile", {})), button("撤销全部待保存修改", () => submit("edit_seller_preview", {replace: true})));
+  if (data.pending) {
+    finalButton(panel, form, "保存我的资料", "save_seller_profile");
+    panel.append(button("撤销全部待保存修改", () => submit("edit_seller_preview", {replace: true})));
+  }
   return panel;
 }
 
@@ -268,9 +329,13 @@ export function showConversation(root, pattern, data, field, navigate) {
   const id = field("conversationId").value;
   if (!id) return;
   let lastAttempt;
-  function submit(action, payload) {
+  const pending = pendingForms.get(root);
+  pendingForms.delete(root);
+  const restored = pending?.key === data.message?.client_action_id ? pending?.edits : undefined;
+  function submit(action, payload, edits) {
     const body = JSON.stringify(payload);
     if (lastAttempt?.action !== action || lastAttempt.body !== body) lastAttempt = {action, body, key: clientID()};
+    pendingForms.set(root, {key: lastAttempt.key, edits});
     field("conversationId").value = id;
     field("action_type").value = action;
     field("action_data").value = body;
@@ -284,8 +349,9 @@ export function showConversation(root, pattern, data, field, navigate) {
     field("text").focus();
   }), button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
   for (const card of data.pinned_cards || []) {
-    if (card.type === "buy_request") root.append(buyerPanel(card.data, submit));
-    else if (card.type === "seller_profile") root.append(sellerPanel(card.data, submit));
+    const form = editorForm(card.version, submit, restored);
+    if (card.type === "buy_request") root.append(buyerPanel(card.data, form));
+    else if (card.type === "seller_profile") root.append(sellerPanel(card.data, form, submit));
     else root.append(snapshot(card));
   }
   const messages = data.messages?.items ?? data.items ?? [data.message, data.reply].filter(Boolean);
@@ -299,7 +365,7 @@ export function showConversation(root, pattern, data, field, navigate) {
     item.append(element("strong", "#" + numberText(message.id) + " · " + (own ? "我" : message.reply_to_id ? "经纪人" : "参与者 #" + numberText(message.sender_participant_id))));
     if (message.text) item.append(element("p", message.text));
     for (const card of message.cards) item.append(snapshot(card));
-    if (own && message.client_message_id && brokerChat && !messages.some(m => numberText(m.reply_to_id) === numberText(message.id))) {
+    if (own && message.client_message_id && brokerChat && message === messages.at(-1)) {
       item.append(button("重试这条消息的回复", () => {
         field("conversationId").value = id;
         field("messageId").value = numberText(message.id);

@@ -31,12 +31,16 @@ func TestConversationActionHTTPMembershipFieldsAndClaim(t *testing.T) {
 		t.Fatal(acct.Body)
 	}
 	cookie := acct.Result().Cookies()[0]
-	field := chatJSON[map[string]string](t, chatRequest(h, "POST", path+"/actions", publish, cookie), 400)
+	publishAt := func(cards []conversation.Card) string {
+		return fmt.Sprintf(`{"client_action_id":"publish","action":"publish_buy_request","data":{"expected_version":%q}}`, cards[0].Version)
+	}
+	claimed := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", cookie), 200)
+	field := chatJSON[map[string]string](t, chatRequest(h, "POST", path+"/actions", publishAt(claimed.PinnedCards), cookie), 400)
 	if field["code"] != "buy_request_invalid_location" || field["field"] != "location" {
 		t.Fatal(field)
 	}
-	chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"location","action":"edit_draft","data":{"location":"杭州"}}`, cookie), 200)
-	published := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", publish, cookie), 200)
+	location := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"location","action":"edit_draft","data":{"location":"杭州"}}`, cookie), 200)
+	published := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", publishAt(location.PinnedCards), cookie), 200)
 	if conversationDraft(t, conversation.Detail{PinnedCards: published.PinnedCards}).ID != conversationDraft(t, d).ID {
 		t.Fatal(published)
 	}

@@ -254,7 +254,10 @@ form.addEventListener("submit", async event => {
   if (controls.disabled) return;
   if (event.submitter === next) field("cursor").value = next.value;
   const { method, path: pattern, names } = selectedRequest();
-  resetPreview(method + " " + pattern, "请求中…", pattern.endsWith("/actions"));
+  const panelAction = pattern.endsWith("/actions") || pattern.endsWith("/retry");
+  resetPreview(method + " " + pattern, "请求中…", panelAction);
+  const panel = document.getElementById("conversation-result");
+  panel.inert = panelAction;
   setNextCursor("");
   controls.disabled = true;
   try {
@@ -300,7 +303,7 @@ form.addEventListener("submit", async event => {
       if (pattern === llmPath) llmForm.receive(body, data);
       else applyResponse(pattern, data);
     }
-    if (!response.ok && pattern.endsWith("/actions") && data?.message) {
+    if (!response.ok && panelAction && data?.message) {
       const root = document.getElementById("conversation-result");
       root.querySelector("[role=alert]")?.remove();
       const error = document.createElement("p");
@@ -319,6 +322,7 @@ form.addEventListener("submit", async event => {
     responseBody.textContent = error.message;
     responseBody.hidden = false;
   } finally {
+    panel.inert = false;
     controls.disabled = false;
   }
 });

@@ -133,6 +133,7 @@ func TestBuyerGuestActionsPublishSameDraftAfterClaim(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
+	in.Data = currentVersionData(t, s, user, id)
 	got, err := s.Act(ctx, user, id, in)
 	if err != nil {
 		t.Fatal(err)

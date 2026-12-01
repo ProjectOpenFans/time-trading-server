@@ -30,7 +30,7 @@ func TestSellerPreviewIDsSurviveDiscardReplaceAndSave(t *testing.T) {
 	second := add(2, true)
 	act(t, s, a, id, "discard", "edit_seller_preview", `{"replace":true}`)
 	third := add(3, false)
-	act(t, s, a, id, "save", "save_seller_profile", `{}`)
+	act(t, s, a, id, "save", "save_seller_profile", string(currentVersionData(t, s, a, id)))
 	fourth := add(4, false)
 	for _, old := range []int64{first, second, third} {
 		input := ActionInput{"stale", "edit_seller_preview", json.RawMessage(fmt.Sprintf(`{"availability_changes":[{"op":"remove","id":%d}]}`, old))}

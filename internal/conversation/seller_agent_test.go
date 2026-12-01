@@ -60,7 +60,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	save := ActionInput{"save", "save_seller_profile", json.RawMessage(`{}`)}
+	save := ActionInput{"save", "save_seller_profile", currentVersionData(t, s, a, id)}
 	if _, err := s.Act(ctx, a, id, save); !errors.Is(err, calendar.ErrAvailabilityConflict) {
 		t.Fatal(err)
 	}
@@ -72,6 +72,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	act(t, s, a, id, "fix", "edit_seller_preview", fmt.Sprintf(`{"availability_changes":[{"op":"update","id":%d,"start_at":%q,"end_at":%q}]}`, before.Preview.Availabilities[0].ID, end.Format(time.RFC3339), end.Add(time.Hour).Format(time.RFC3339)))
+	save.Data = currentVersionData(t, s, a, id)
 	var savedID int64
 	for range 2 {
 		result, err := s.Act(ctx, a, id, save)
@@ -124,14 +125,14 @@ func TestSellerWeeklyScopeOwnershipAndPublicTags(t *testing.T) {
 	if _, err := c.Update(ctx, a.UserID, weekly.ID, calendar.AvailabilityInput{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(2 * time.Hour)}, Repeat: calendar.Weekly}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Act(ctx, a, id, ActionInput{"save", "save_seller_profile", json.RawMessage(`{}`)}); !errors.Is(err, calendar.ErrAvailabilityConflict) {
+	if _, err := s.Act(ctx, a, id, ActionInput{"save", "save_seller_profile", currentVersionData(t, s, a, id)}); !errors.Is(err, calendar.ErrAvailabilityConflict) {
 		t.Fatal(err)
 	}
 	if e := sellerPanel(t, s, a, id); e.Conflict != "availability_changes" || e.Pending == nil {
 		t.Fatal(e)
 	}
 	act(t, s, a, id, "restage", "edit_seller_preview", fmt.Sprintf(`{"replace":true,"availability_changes":[{"op":"remove","id":%d,"scope":"series"}]}`, weekly.ID))
-	act(t, s, a, id, "save", "save_seller_profile", `{}`)
+	act(t, s, a, id, "save", "save_seller_profile", string(currentVersionData(t, s, a, id)))
 	if e := sellerPanel(t, s, a, id); len(e.Current.Availabilities) != 0 {
 		t.Fatal(e)
 	}

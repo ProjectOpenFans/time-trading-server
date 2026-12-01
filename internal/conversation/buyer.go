@@ -41,7 +41,14 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		change.ConfirmTime = true
 		out.Result = "confirmed"
 	case "publish_buy_request":
-		if err := decodeFields(in.Data, &struct{}{}); err != nil {
+		if self.UserID <= 0 {
+			return out, buyrequest.ErrUnauthorized
+		}
+		editor, err := s.requests.ReadEditor(ctx, tx, id, draft, time.Now())
+		if err != nil {
+			return out, err
+		}
+		if err := checkEditorVersion(in.Data, termsOf(editor)); err != nil {
 			return out, err
 		}
 		published, err := s.requests.PublishConversation(ctx, tx, id, self.UserID)

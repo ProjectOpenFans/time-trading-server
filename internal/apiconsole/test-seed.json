@@ -55,6 +55,22 @@
         {"client_message_id": "ask", "text": "你想在哪里见面？"},
         {"client_message_id": "answer", "from": "photographer", "text": "西湖边见。"}
       ]
+    },
+    {
+      "label": "新用户的求购 · 核对版本后发布",
+      "scene": "buy_request", "owner": "newcomer",
+      "actions": [
+        {"client_action_id": "draft", "action": "edit_draft", "data": {"title": "跑步训练交流", "expected_total_price_cents": 50000}},
+        {"client_action_id": "publish", "action": "publish_buy_request", "data": {"expected_version": "{panel.version}"}}
+      ]
+    },
+    {
+      "label": "摄影师的资料 · 核对预览后保存",
+      "scene": "time_listing", "owner": "photographer",
+      "actions": [
+        {"client_action_id": "tags", "action": "edit_seller_preview", "data": {"tag_changes": {"add": ["夜景摄影"]}}},
+        {"client_action_id": "save", "action": "save_seller_profile", "data": {"expected_version": "{panel.version}"}}
+      ]
     }
   ],
   "llm_examples": [

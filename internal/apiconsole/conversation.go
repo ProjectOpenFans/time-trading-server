@@ -130,6 +130,16 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 		}
 	}
 	for _, in := range s.Actions {
+		if bytes.Contains(in.Data, []byte("{panel.version}")) {
+			current, err := chats.Get(ctx, actor, id)
+			if err != nil {
+				return conversationExample{}, err
+			}
+			if len(current.PinnedCards) != 1 || current.PinnedCards[0].Version == "" {
+				return conversationExample{}, fmt.Errorf("missing editor version for %s", in.Action)
+			}
+			in.Data = bytes.ReplaceAll(in.Data, []byte("{panel.version}"), []byte(current.PinnedCards[0].Version))
+		}
 		if _, err := chats.Act(ctx, actor, id, in); err != nil {
 			return conversationExample{}, err
 		}

@@ -51,8 +51,9 @@ type Participant struct {
 }
 
 type Card struct {
-	Type string          `json:"type"`
-	Data json.RawMessage `json:"data"`
+	Type    string          `json:"type"`
+	Data    json.RawMessage `json:"data"`
+	Version string          `json:"version,omitempty"`
 }
 
 type Message struct {

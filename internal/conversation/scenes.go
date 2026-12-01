@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -41,11 +40,8 @@ func (s *Service) buyRequestCards(ctx context.Context, tx *sql.Tx, id int64, vie
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(editor)
-	if err != nil {
-		return nil, err
-	}
-	return []Card{{Type: BuyRequest, Data: data}}, nil
+	card, err := makeEditorCard(BuyRequest, editor, termsOf(editor))
+	return []Card{card}, err
 }
 
 func (s *Service) pinnedCards(ctx context.Context, tx *sql.Tx, scene string, id int64, viewer Participant, at time.Time) ([]Card, error) {

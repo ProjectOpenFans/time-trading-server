@@ -32,6 +32,9 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 	if err != nil {
 		return state, err
 	}
+	for i := range state.cards {
+		state.cards[i].Version = ""
+	}
 	state.latestID, state.directEditAfter, err = conversationProgress(ctx, tx, id)
 	return state, err
 }
