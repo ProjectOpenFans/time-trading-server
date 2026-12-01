@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/llm"
 )
 
@@ -15,6 +16,7 @@ type replyState struct {
 	at               time.Time
 	viewer           Participant
 	latestID         int64
+	directEditAfter  int64
 	cards            []Card
 	laterBuyerFields map[string]bool
 }
@@ -30,7 +32,7 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 	if err != nil {
 		return state, err
 	}
-	err = tx.QueryRowContext(ctx, "SELECT coalesce(max(id),0) FROM conversation_messages WHERE conversation_id=?", id).Scan(&state.latestID)
+	state.latestID, state.directEditAfter, err = conversationProgress(ctx, tx, id)
 	return state, err
 }
 
@@ -39,7 +41,7 @@ func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id i
 	if err != nil {
 		return err
 	}
-	if current.latestID != state.latestID || current.viewer != state.viewer || len(current.cards) != len(state.cards) {
+	if current.latestID != state.latestID || current.directEditAfter != state.directEditAfter || current.viewer != state.viewer || len(current.cards) != len(state.cards) {
 		return errReplyStateChanged
 	}
 	for i, card := range state.cards {
@@ -70,7 +72,14 @@ func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[s
 			return nil, err
 		}
 		switch request.Action {
-		case "edit_pricing", "confirm_pricing", "edit_draft", "confirm_time":
+		case "confirm_pricing":
+			fields[buyrequest.Rate] = true
+			fields[buyrequest.Duration] = true
+			fields[buyrequest.Total] = true
+			fields["basis"] = true
+		case "confirm_time":
+			fields["time_windows"] = true
+		case "edit_pricing", "edit_draft":
 			for field := range request.Data {
 				fields[field] = true
 			}

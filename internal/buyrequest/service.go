@@ -121,9 +121,13 @@ func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch
 	err = tx.QueryRowContext(ctx, "SELECT conversation_id FROM buy_request_conversations WHERE buy_request_id=?", id).Scan(&conversationID)
 	switch {
 	case err == nil:
-		var e Editor
-		e, err = s.EditConversation(ctx, tx, conversationID, r, EditorChanges{Draft: patch})
-		r = e.BuyRequest
+		editor, editErr := s.EditConversation(ctx, tx, conversationID, r, EditorChanges{Draft: patch})
+		if editErr != nil {
+			return BuyRequest{}, editErr
+		}
+		r = editor.BuyRequest
+		_, err = tx.ExecContext(ctx, `UPDATE buy_request_conversations SET direct_edit_after_message_id =
+			(SELECT coalesce(max(id),0) FROM conversation_messages WHERE conversation_id=?1) WHERE conversation_id=?1`, conversationID)
 	case errors.Is(err, sql.ErrNoRows):
 		r, err = editDraft(ctx, tx, r, patch)
 	}

@@ -34,6 +34,9 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 			if editor.Status == buyrequest.Published {
 				return state.textReply(actor, id, "这份买单已发布，可以在合同面板查看。"), nil
 			}
+			if state.directEditAfter >= m.ID {
+				return state.textReply(actor, id, "这条消息之后你已手动编辑买单，已保留最新草稿。"), nil
+			}
 			ctx = agent.WithBuyerEditor(ctx, editor)
 			decode = func(raw json.RawMessage) (ApplyReply, error) {
 				return s.buyerReply(id, editor, raw, state.laterBuyerFields)
@@ -124,7 +127,7 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	keptManual := preserveManualEdits(&change, laterFields)
+	keptManual := preserveManualEdits(&change, editor, laterFields)
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
 		content := ReplyContent{Text: out.Reply}
 		if keptManual {

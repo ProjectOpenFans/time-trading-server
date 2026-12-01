@@ -47,6 +47,24 @@ func (p *Pricing) field(name string) **int64 {
 
 func sameNumber(a, b *int64) bool { return a == b || a != nil && b != nil && *a == *b }
 
+func (p Pricing) RetainsValues(previous Pricing, fields map[string]bool) bool {
+	if fields["basis"] && !sameBasis(p.PreferredBasis, previous.PreferredBasis) {
+		return false
+	}
+	for _, name := range []string{Rate, Duration, Total} {
+		if !fields[name] {
+			continue
+		}
+		if !sameNumber(*p.field(name), *previous.field(name)) {
+			return false
+		}
+		if slices.Contains(previous.Basis, name) && !slices.Contains(p.Basis, name) {
+			return false
+		}
+	}
+	return true
+}
+
 func (p *Pricing) set(name string, value *int64) {
 	p.Basis = slices.DeleteFunc(p.Basis, func(s string) bool { return s == name })
 	*p.field(name) = value

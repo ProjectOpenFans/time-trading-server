@@ -258,6 +258,8 @@ func writeConversationError(c *gin.Context, err error) {
 		writeBuyRequestError(c, err)
 	case errors.Is(err, conversation.ErrActionConflict):
 		writeError(c, http.StatusConflict, "action_id_conflict", "该操作 ID 已用于其他操作")
+	case errors.Is(err, conversation.ErrRetrySuperseded):
+		writeError(c, http.StatusConflict, "message_retry_superseded", "这条消息之后已有新进展，请根据当前面板发送新消息")
 	case errors.Is(err, conversation.ErrInvalid):
 		writeError(c, http.StatusBadRequest, "invalid_request", "会话请求的场景、消息或分页参数无效")
 	case errors.Is(err, conversation.ErrNotFound):

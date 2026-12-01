@@ -160,9 +160,19 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 	return commit(tx, savedMessage{message: m, scene: sceneID, created: created})
 }
 
-func findReply(ctx context.Context, tx *sql.Tx, id, messageID int64) (*Message, error) {
+type replyMode int
+
+const (
+	initialReply replyMode = iota
+	retryReply
+)
+
+func replyForInput(ctx context.Context, tx *sql.Tx, id, messageID int64, mode replyMode) (*Message, error) {
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id = ? AND reply_to_id = ?", id, messageID))
 	if errors.Is(err, sql.ErrNoRows) {
+		if mode == retryReply {
+			return nil, checkRetryCurrent(ctx, tx, id, messageID)
+		}
 		return nil, nil
 	}
 	return &m, err
@@ -177,26 +187,45 @@ func (s *Service) Send(ctx context.Context, actor Actor, id int64, input SendInp
 		return SendResult{}, err
 	}
 	if saved.created {
-		s.prepareAndReply(ctx, actor, id, saved.scene, saved.message)
+		s.prepareAndReply(ctx, actor, id, saved.scene, saved.message, initialReply)
 	}
-	return s.sendResult(ctx, actor, id, saved.message)
+	return s.sendResult(ctx, actor, id, saved.message, initialReply)
 }
 
 var errReplyStateChanged = errors.New("conversation changed while preparing reply")
+var ErrRetrySuperseded = errors.New("conversation has progressed since this message")
 
-func (s *Service) prepareAndReply(ctx context.Context, actor Actor, id int64, scene string, m Message) {
+func conversationProgress(ctx context.Context, tx *sql.Tx, id int64) (latestMessageID, directEditAfter int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0),
+		coalesce((SELECT direct_edit_after_message_id FROM buy_request_conversations WHERE conversation_id=?1),0)
+		FROM conversation_messages WHERE conversation_id=?1`, id).Scan(&latestMessageID, &directEditAfter)
+	return
+}
+
+func checkRetryCurrent(ctx context.Context, tx *sql.Tx, id, messageID int64) error {
+	latest, editedAfter, err := conversationProgress(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if latest > messageID || editedAfter >= messageID {
+		return ErrRetrySuperseded
+	}
+	return nil
+}
+
+func (s *Service) prepareAndReply(ctx context.Context, actor Actor, id int64, scene string, m Message, mode replyMode) {
 	if s.PrepareReply == nil || scene == Discussion {
 		return
 	}
 	for range 3 {
 		apply, err := s.PrepareReply(ctx, scene, actor, id, m)
 		if err == nil && apply != nil {
-			_, err = s.Reply(ctx, id, m.ID, apply)
+			_, err = s.reply(ctx, id, m.ID, apply, mode)
 		}
 		if errors.Is(err, errReplyStateChanged) {
 			continue
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrRetrySuperseded) {
 			log.Printf("conversation %d reply to message %d: %v", id, m.ID, err)
 		}
 		return
@@ -223,7 +252,7 @@ func (s *Service) Retry(ctx context.Context, actor Actor, id, messageID int64) (
 	if err != nil {
 		return SendResult{}, err
 	}
-	reply, err := findReply(ctx, tx, id, m.ID)
+	reply, err := replyForInput(ctx, tx, id, m.ID, retryReply)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -231,12 +260,12 @@ func (s *Service) Retry(ctx context.Context, actor Actor, id, messageID int64) (
 		return SendResult{}, err
 	}
 	if reply == nil {
-		s.prepareAndReply(ctx, actor, id, scene, m)
+		s.prepareAndReply(ctx, actor, id, scene, m, retryReply)
 	}
-	return s.sendResult(ctx, actor, id, m)
+	return s.sendResult(ctx, actor, id, m, retryReply)
 }
 
-func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Message) (SendResult, error) {
+func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Message, mode replyMode) (SendResult, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return SendResult{}, err
@@ -246,7 +275,7 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 	if err != nil {
 		return SendResult{}, err
 	}
-	reply, err := findReply(ctx, tx, id, m.ID)
+	reply, err := replyForInput(ctx, tx, id, m.ID, mode)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -258,6 +287,10 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 }
 
 func (s *Service) Reply(ctx context.Context, id, messageID int64, apply ApplyReply) (Message, error) {
+	return s.reply(ctx, id, messageID, apply, initialReply)
+}
+
+func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyReply, mode replyMode) (Message, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Message{}, err
@@ -275,7 +308,7 @@ func (s *Service) Reply(ctx context.Context, id, messageID int64, apply ApplyRep
 	if err != nil {
 		return Message{}, err
 	}
-	existing, err := findReply(ctx, tx, id, messageID)
+	existing, err := replyForInput(ctx, tx, id, messageID, mode)
 	if err != nil {
 		return Message{}, err
 	}

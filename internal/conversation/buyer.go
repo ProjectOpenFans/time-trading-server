@@ -138,7 +138,7 @@ func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, e
 	return change, nil
 }
 
-func preserveManualEdits(change *buyrequest.EditorChanges, fields map[string]bool) bool {
+func preserveManualEdits(change *buyrequest.EditorChanges, editor buyrequest.Editor, fields map[string]bool) bool {
 	if len(fields) == 0 {
 		return false
 	}
@@ -156,8 +156,16 @@ func preserveManualEdits(change *buyrequest.EditorChanges, fields map[string]boo
 			skipped = true
 		}
 	}
-	if price.Basis != nil && (fields["basis"] || fields[buyrequest.Rate] || fields[buyrequest.Total] || fields[buyrequest.Duration]) {
+	if !fields["basis"] && !fields[buyrequest.Rate] && !fields[buyrequest.Total] && !fields[buyrequest.Duration] {
+		return skipped
+	}
+	if price.Basis != nil {
 		price.Basis = nil
+		skipped = true
+	}
+	next, err := buyrequest.PreviewPricing(editor.Pricing, *price, editor.TargetUserID != nil)
+	if err != nil || !next.RetainsValues(editor.Pricing, fields) {
+		*price = buyrequest.PricingInput{}
 		skipped = true
 	}
 	return skipped
