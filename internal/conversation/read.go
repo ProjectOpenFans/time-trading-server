@@ -1,0 +1,137 @@
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+type Cursor struct{ Activity, ID int64 }
+type ListFilter struct {
+	Scene string
+	Limit int
+	After *Cursor
+}
+type ListPage struct {
+	Items []Summary
+	Next  *Cursor
+}
+
+type scanner interface{ Scan(...any) error }
+
+const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
+	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
+		WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1), '')`
+
+func scanSummary(row scanner) (Summary, error) {
+	var s Summary
+	var created, activity int64
+	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &s.LastMessagePreview)
+	s.CreatedAt = time.UnixMicro(created).UTC()
+	s.LastActivityAt = time.UnixMicro(activity).UTC()
+	return s, err
+}
+
+func (s *Service) List(ctx context.Context, actor Actor, f ListFilter) (ListPage, error) {
+	if f.Limit < 1 || f.Limit > MaxLimit || f.After != nil && f.After.ID <= 0 {
+		return ListPage{}, ErrInvalid
+	}
+	query := "SELECT " + summaryColumns + ` FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id WHERE ` + memberMatch
+	args := []any{actor.UserID, actor.guestHashes()}
+	if f.Scene != "" {
+		if _, ok := scenes[f.Scene]; !ok {
+			return ListPage{}, ErrInvalid
+		}
+		query += " AND c.scene = ?"
+		args = append(args, f.Scene)
+	}
+	if f.After != nil {
+		query += " AND (c.last_activity_at, c.id) < (?, ?)"
+		args = append(args, f.After.Activity, f.After.ID)
+	}
+	query += " ORDER BY c.last_activity_at DESC, c.id DESC LIMIT ?"
+	rows, err := s.db.QueryContext(ctx, query, append(args, f.Limit+1)...)
+	if err != nil {
+		return ListPage{}, err
+	}
+	defer rows.Close()
+	page := ListPage{Items: []Summary{}}
+	for rows.Next() {
+		if len(page.Items) == f.Limit {
+			last := page.Items[f.Limit-1]
+			page.Next = &Cursor{Activity: last.LastActivityAt.UnixMicro(), ID: last.ID}
+			break
+		}
+		item, err := scanSummary(rows)
+		if err != nil {
+			return ListPage{}, err
+		}
+		page.Items = append(page.Items, item)
+	}
+	return page, rows.Err()
+}
+
+func viewer(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Participant, string, error) {
+	var p Participant
+	var sceneID string
+	err := tx.QueryRowContext(ctx, `SELECT p.id, p.kind, coalesce(p.user_id, 0), coalesce(p.guest_hash, ''), c.scene
+		FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id
+		WHERE c.id = ? AND `+memberMatch, id, actor.UserID, actor.guestHashes()).Scan(&p.ID, &p.Kind, &p.UserID, &p.guestHash, &sceneID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Participant{}, "", ErrNotFound
+	}
+	return p, sceneID, err
+}
+
+func participants(ctx context.Context, tx *sql.Tx, id int64) ([]Participant, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT id, kind, coalesce(user_id, 0) FROM conversation_participants WHERE conversation_id = ? ORDER BY position", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var people []Participant
+	for rows.Next() {
+		var p Participant
+		if err := rows.Scan(&p.ID, &p.Kind, &p.UserID); err != nil {
+			return nil, err
+		}
+		people = append(people, p)
+	}
+	return people, rows.Err()
+}
+
+func readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Detail, error) {
+	self, sceneID, err := viewer(ctx, tx, actor, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	d := Detail{SelfParticipantID: self.ID}
+	d.Conversation, err = scanSummary(tx.QueryRowContext(ctx, "SELECT "+summaryColumns+" FROM conversations c WHERE c.id = ?", id))
+	if err != nil {
+		return Detail{}, err
+	}
+	d.Participants, err = participants(ctx, tx, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	d.PinnedCards, err = scenes[sceneID].pinnedCards(ctx, tx, id, self)
+	if err != nil {
+		return Detail{}, err
+	}
+	d.Messages, err = readMessages(ctx, tx, id, MessageFilter{Limit: DefaultLimit})
+	return d, err
+}
+
+func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Detail{}, err
+	}
+	defer tx.Rollback()
+	d, err := readDetail(ctx, tx, actor, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	return commit(tx, d)
+}

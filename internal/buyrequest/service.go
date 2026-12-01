@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"time"
 
+	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 )
@@ -42,7 +43,7 @@ func (s *Service) Create(ctx context.Context, owner Owner, patch Patch) (BuyRequ
 			owner.UserID, now.Unix(), now.Unix()).Scan(&r.ID)
 	} else {
 		issued = rand.Text()
-		newHash := guestHash(issued)
+		newHash := auth.GuestTokenHash(issued)
 		var stored string
 		err = tx.QueryRowContext(ctx, `INSERT INTO buy_requests (guest_hash, created_at, updated_at)
 			VALUES (coalesce((SELECT guest_hash FROM buy_requests WHERE `+guestFilter+` ORDER BY guest_hash LIMIT 1), ?), ?, ?)
@@ -95,9 +96,13 @@ func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) erro
 }
 
 func lockOwned(ctx context.Context, tx *sql.Tx, owner Owner, id int64, now time.Time) (BuyRequest, error) {
+	return lockRequest(ctx, tx, now, "id = ? AND "+ownerFilter, id, owner.UserID, owner.guestHashes())
+}
+
+func lockRequest(ctx context.Context, tx *sql.Tx, now time.Time, filter string, args ...any) (BuyRequest, error) {
 	row := tx.QueryRowContext(ctx, `UPDATE buy_requests
-		SET updated_at = CASE WHEN published_at IS NULL THEN max(updated_at, ?) ELSE updated_at END WHERE id = ? AND `+ownerFilter+" RETURNING "+columns,
-		now.Unix(), id, owner.UserID, owner.guestHashes())
+		SET updated_at = CASE WHEN published_at IS NULL THEN max(updated_at, ?) ELSE updated_at END WHERE `+filter+" RETURNING "+columns,
+		append([]any{now.Unix()}, args...)...)
 	return readRequest(ctx, tx, row)
 }
 
@@ -111,13 +116,21 @@ func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch
 	if err != nil {
 		return BuyRequest{}, err
 	}
+	r, err = editDraft(ctx, tx, r, patch)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	return commitRequest(tx, r)
+}
+
+func editDraft(ctx context.Context, tx *sql.Tx, r BuyRequest, patch Patch) (BuyRequest, error) {
 	if r.Status == Published {
 		return BuyRequest{}, ErrPublished
 	}
 	if err := saveDraft(ctx, tx, &r, patch); err != nil {
 		return BuyRequest{}, err
 	}
-	return commitRequest(tx, r)
+	return r, nil
 }
 
 func (s *Service) validatePublish(ctx context.Context, tx *sql.Tx, buyerID int64, r BuyRequest, now time.Time) error {

@@ -1,4 +1,5 @@
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
+import {showConversation} from "./conversation.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -26,6 +27,7 @@ function resetPreview(requestLabel, status) {
   responseBody.hidden = true;
   editAvailabilities.replaceChildren();
   buyRequestLinks.replaceChildren();
+  document.getElementById("conversation-result").replaceChildren();
 }
 
 function field(name) {
@@ -88,7 +90,8 @@ function selectOperation() {
 operation.addEventListener("change", selectOperation);
 form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
-  if (["role", "status", "request_status", "limit", "cursor"].includes(target.name)) {
+  if (target.name === "text") field("client_message_id").value = "";
+  if (["role", "status", "request_status", "scene_filter", "limit", "cursor"].includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
     setNextCursor("");
   }
@@ -109,6 +112,9 @@ examples.addEventListener("click", event => {
     route = "POST /api/auth/login";
     field("email").value = button.dataset.exampleEmail;
     field("password").value = document.getElementById("example-password").textContent;
+  } else if (button.dataset.exampleConversation) {
+    route = "GET /api/conversations/:conversationId";
+    field("conversationId").value = button.dataset.exampleConversation;
   } else {
     route = "GET /api/bookings/:bookingId";
     field("bookingId").value = button.dataset.exampleBooking;
@@ -137,10 +143,14 @@ function buildRequest(method, pattern, names) {
   }
   const query = new URLSearchParams();
   const body = {};
+  if (names.includes("client_message_id") && !field("client_message_id").value) {
+    field("client_message_id").value = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
   for (const name of names) {
     if (method === "GET") {
       const value = field(name).type === "datetime-local" ? readValue(name) : field(name).value;
-      if (value !== "") query.set(name === "request_status" ? "status" : name, value);
+      const queryName = {request_status: "status", scene_filter: "scene"}[name] ?? name;
+      if (value !== "") query.set(queryName, value);
     } else {
       const value = readValue(name);
       if (value !== undefined) body[name] = value;
@@ -178,6 +188,13 @@ function showAvailabilityEdits(records) {
 }
 
 function applyResponse(pattern, data) {
+  if (pattern.startsWith("/api/conversations")) {
+    showConversation(document.getElementById("conversation-result"), pattern, data, field, (route, send) => {
+      operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
+      selectOperation();
+      if (send) form.requestSubmit();
+    });
+  }
   if (data?.buy_request) field("id").value = JSON.stringify(data.buy_request.id);
   if (pattern === "/api/buy-requests" && data?.items) {
     for (const request of data.items) {
@@ -265,7 +282,7 @@ form.addEventListener("submit", async event => {
     let data;
     if (raw && response.headers.get("Content-Type")?.includes("application/json")) {
       try {
-        data = pattern === llmPath || pattern.startsWith("/api/buy-requests") ? parseExactJSON(raw) : JSON.parse(raw);
+        data = pattern === llmPath || pattern.startsWith("/api/buy-requests") || pattern.startsWith("/api/conversations") ? parseExactJSON(raw) : JSON.parse(raw);
       } catch {
         return;
       }

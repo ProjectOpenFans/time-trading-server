@@ -25,6 +25,12 @@ func NewService(db *sql.DB) *Service {
 }
 
 func (s *Service) Register(ctx context.Context, credentials Credentials) (Session, error) {
+	return s.RegisterWithClaim(ctx, credentials, nil)
+}
+
+type GuestClaim func(context.Context, *sql.Tx, int64) error
+
+func (s *Service) RegisterWithClaim(ctx context.Context, credentials Credentials, claim GuestClaim) (Session, error) {
 	email, err := credentials.validate()
 	if err != nil {
 		return Session{}, err
@@ -54,10 +60,14 @@ func (s *Service) Register(ctx context.Context, credentials Credentials) (Sessio
 	if err != nil {
 		return Session{}, err
 	}
-	return commitSession(ctx, tx, user, string(hash), now)
+	return commitSession(ctx, tx, user, string(hash), now, claim)
 }
 
 func (s *Service) Login(ctx context.Context, credentials Credentials) (Session, error) {
+	return s.LoginWithClaim(ctx, credentials, nil)
+}
+
+func (s *Service) LoginWithClaim(ctx context.Context, credentials Credentials, claim GuestClaim) (Session, error) {
 	email, err := credentials.validate()
 	if err != nil {
 		return Session{}, err
@@ -92,10 +102,10 @@ func (s *Service) Login(ctx context.Context, credentials Credentials) (Session, 
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	return commitSession(ctx, tx, user, hash, s.now().Unix())
+	return commitSession(ctx, tx, user, hash, s.now().Unix(), claim)
 }
 
-func commitSession(ctx context.Context, tx *sql.Tx, user User, hash string, now int64) (Session, error) {
+func commitSession(ctx context.Context, tx *sql.Tx, user User, hash string, now int64, claim GuestClaim) (Session, error) {
 	var secret [32]byte
 	if _, err := rand.Read(secret[:]); err != nil {
 		return Session{}, err
@@ -117,6 +127,11 @@ func commitSession(ctx context.Context, tx *sql.Tx, user User, hash string, now 
 	}
 	if count == 0 {
 		return Session{}, ErrInvalidCredentials
+	}
+	if claim != nil {
+		if err := claim(ctx, tx, user.ID); err != nil {
+			return Session{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Session{}, err

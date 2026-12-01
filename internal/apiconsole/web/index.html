@@ -22,7 +22,7 @@
       <div class="pane-heading"><h2 id="request-title">接口请求</h2></div>
       <fieldset id="controls" disabled>
         <details id="examples" class="surface-details" hidden>
-          <summary>示例账号与预约</summary>
+          <summary>示例账号、预约与会话</summary>
           <div class="details-body">
             <h3>登录账号</h3>
             <div class="example-buttons" role="group" aria-label="示例账号">
@@ -32,6 +32,10 @@
             <h3>以参与者身份查看预约</h3>
             <div class="example-buttons" role="group" aria-label="示例预约">
               {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "accepted"}}已接受{{else}}待回应{{end}}）</button>{{end}}
+            </div>
+            <h3>以参与者身份查看会话</h3>
+            <div class="example-buttons" role="group" aria-label="示例会话">
+              {{range .Conversations}}<button type="button" data-example-conversation="{{.ID}}">{{.Label}}</button>{{end}}
             </div>
           </div>
         </details>
@@ -76,6 +80,13 @@
               <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">拒绝最新报价</option>
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消已接受的预约</option>
             </optgroup>
+            <optgroup label="对话管理">
+              <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
+              <option data-route="GET /api/conversations" data-fields="scene_filter limit cursor">我的会话列表</option>
+              <option data-route="GET /api/conversations/:conversationId">会话详情与常驻卡片</option>
+              <option data-route="GET /api/conversations/:conversationId/messages" data-fields="before_id after_id limit">翻阅历史或拉取新消息</option>
+              <option data-route="POST /api/conversations/:conversationId/messages" data-fields="text client_message_id">发送或重试消息</option>
+            </optgroup>
             <optgroup label="模型联调">
               <option data-route="POST /api-console/llm/complete">LLM 单次调用</option>
             </optgroup>
@@ -91,6 +102,13 @@
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
           <label>委托 ID<input name="id" type="number" min="1" step="1" required></label>
+          <label>会话 ID<input name="conversationId" type="number" min="1" step="1" required></label>
+          <label>新建场景<select name="scene"><option value="buy_request">发布求购</option><option value="time_listing">上架我的时间</option></select></label>
+          <label>筛选场景<select name="scene_filter"><option value="">全部</option><option value="buy_request">发布求购</option><option value="time_listing">上架我的时间</option><option value="discussion">双方讨论</option></select></label>
+          <label>读取此消息之前的历史<input name="before_id" type="number" min="1" step="1" placeholder="与 after_id 二选一"></label>
+          <label>读取此消息之后的新消息<input name="after_id" type="number" min="1" step="1" placeholder="与 before_id 二选一"></label>
+          <label class="wide">消息正文<textarea name="text" rows="2" required></textarea></label>
+          <label class="wide">客户端消息 ID<input name="client_message_id" placeholder="留空自动生成，重试沿用同一 ID"></label>
           <label>委托状态<select name="request_status"><option value="">全部</option><option value="draft">草稿</option><option value="published">已发布</option></select></label>
           <label class="wide">草稿字段（JSON，可留空。发布须有标题，选线下时还须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
@@ -172,6 +190,7 @@
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
       <div id="buy-request-links" class="example-buttons" role="group" aria-label="查看我的委托"></div>
+      <div id="conversation-result" aria-live="polite"></div>
     </section>
   </main>
   <script id="llm-samples" type="application/json">{{.LLMExamples}}</script>

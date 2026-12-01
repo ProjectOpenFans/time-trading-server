@@ -1,5 +1,35 @@
 {
   "password": "time-trading-demo",
+  "conversations": [
+    {
+      "label": "设计师的求购 · 预算从 200 元改为 300 元",
+      "scene": "buy_request", "owner": "designer",
+      "messages": [
+        {
+          "client_message_id": "portfolio-200", "text": "想聊作品集，预算 200 元。",
+          "reply": {"text": "已把预算写入草稿。", "draft": {"title": "作品集交流", "expected_total_price_cents": 20000}, "snapshot": true}
+        },
+        {
+          "client_message_id": "portfolio-300", "text": "预算改成 300 元。",
+          "reply": {"text": "已改为 300 元。", "draft": {"expected_total_price_cents": 30000}}
+        },
+        {"client_message_id": "portfolio-time", "text": "还可以约周末吗？"}
+      ]
+    },
+    {
+      "label": "买家的上架会话 · 暂无回复",
+      "scene": "time_listing", "owner": "buyer",
+      "messages": [{"client_message_id": "listing-weekend", "text": "我想开放周末的时间。"}]
+    },
+    {
+      "label": "买家和摄影师的双人讨论",
+      "scene": "discussion", "owner": "buyer", "peer": "photographer",
+      "messages": [
+        {"client_message_id": "ask", "text": "你想在哪里见面？"},
+        {"client_message_id": "answer", "from": "photographer", "text": "西湖边见。"}
+      ]
+    }
+  ],
   "llm_examples": [
     {"label": "纯文本", "prompt": "用一句话解释什么是时间交换。"},
     {

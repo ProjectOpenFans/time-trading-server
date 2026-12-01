@@ -57,3 +57,12 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
   #fields { grid-template-columns: minmax(0, 1fr); }
   .identity { max-width: 55%; justify-content: flex-end; text-align: right; }
 }
+#conversation-result article, .conversation-card {
+  margin-block: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+#conversation-result p { white-space: pre-wrap; }

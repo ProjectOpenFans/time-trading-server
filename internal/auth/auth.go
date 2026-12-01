@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/mail"
 	"strings"
@@ -57,4 +58,20 @@ func (c Credentials) validate() (string, error) {
 func tokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
+}
+
+func GuestTokenHash(token string) string {
+	if token == "" {
+		return ""
+	}
+	return tokenHash(token)
+}
+
+func GuestHashesJSON(tokens []string) string {
+	hashes := make([]string, len(tokens))
+	for i, token := range tokens {
+		hashes[i] = GuestTokenHash(token)
+	}
+	raw, _ := json.Marshal(hashes)
+	return string(raw)
 }

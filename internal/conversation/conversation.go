@@ -1,0 +1,101 @@
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"time-trading-server/internal/auth"
+)
+
+var (
+	ErrInvalid         = errors.New("invalid conversation request")
+	ErrNotFound        = errors.New("conversation not found")
+	ErrMessageConflict = errors.New("client message ID already used for different text")
+)
+
+const DefaultLimit = 20
+const MaxLimit = 50
+
+type Service struct {
+	db           *sql.DB
+	PrepareReply func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
+}
+
+func NewService(db *sql.DB) *Service { return &Service{db: db} }
+
+type Actor struct {
+	UserID      int64
+	GuestTokens []string
+}
+
+func (a Actor) guestHashes() string {
+	if a.UserID != 0 {
+		return "[]"
+	}
+	return auth.GuestHashesJSON(a.GuestTokens)
+}
+
+type Participant struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	UserID    int64  `json:"user_id,omitempty"`
+	guestHash string
+}
+
+type Card struct {
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+type Message struct {
+	ID                  int64     `json:"id"`
+	SenderParticipantID int64     `json:"sender_participant_id"`
+	ClientMessageID     string    `json:"client_message_id,omitempty"`
+	Text                string    `json:"text"`
+	Cards               []Card    `json:"cards"`
+	ReplyToID           *int64    `json:"reply_to_id,omitempty"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+type Summary struct {
+	ID                 int64     `json:"id"`
+	Scene              string    `json:"scene"`
+	Title              string    `json:"title"`
+	CreatedAt          time.Time `json:"created_at"`
+	LastActivityAt     time.Time `json:"last_activity_at"`
+	LastMessagePreview string    `json:"last_message_preview"`
+}
+
+type MessagePage struct {
+	Items   []Message `json:"items"`
+	HasMore bool      `json:"has_more"`
+}
+
+type Detail struct {
+	Conversation      Summary       `json:"conversation"`
+	Participants      []Participant `json:"participants"`
+	SelfParticipantID int64         `json:"self_participant_id"`
+	PinnedCards       []Card        `json:"pinned_cards"`
+	Messages          MessagePage   `json:"messages"`
+}
+
+type SendInput struct {
+	ClientMessageID string `json:"client_message_id"`
+	Text            string `json:"text"`
+}
+
+type SendResult struct {
+	Message     Message  `json:"message"`
+	Reply       *Message `json:"reply"`
+	PinnedCards []Card   `json:"pinned_cards"`
+}
+
+type ReplyContent struct {
+	Text  string
+	Cards []Card
+}
+
+type ApplyReply func(ctx context.Context, tx *sql.Tx) (ReplyContent, error)

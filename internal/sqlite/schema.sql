@@ -165,3 +165,55 @@ CREATE TABLE IF NOT EXISTS buy_request_time_windows (
     end_at INTEGER NOT NULL CHECK (end_at % 60 = 0 AND end_at > start_at),
     PRIMARY KEY (buy_request_id, start_at)
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scene TEXT NOT NULL,
+    title TEXT NOT NULL CHECK (title != ''),
+    created_at INTEGER NOT NULL,
+    last_activity_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_conversations_activity ON conversations(last_activity_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS conversation_participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK (position IN (1, 2)),
+    kind TEXT NOT NULL CHECK (kind IN ('user', 'guest', 'broker')),
+    user_id INTEGER REFERENCES users(id),
+    guest_hash TEXT,
+    UNIQUE (conversation_id, position),
+    UNIQUE (conversation_id, id),
+    UNIQUE (conversation_id, user_id),
+    CHECK ((kind = 'user') = (user_id IS NOT NULL)),
+    CHECK ((kind = 'guest') = (guest_hash IS NOT NULL)),
+    CHECK (guest_hash IS NULL OR length(guest_hash) = 64)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_user ON conversation_participants(user_id, conversation_id);
+CREATE INDEX IF NOT EXISTS idx_conversation_participants_guest ON conversation_participants(guest_hash, conversation_id)
+    WHERE guest_hash IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    sender_participant_id INTEGER NOT NULL,
+    client_message_id TEXT,
+    text TEXT NOT NULL,
+    cards TEXT NOT NULL CHECK (json_type(cards) = 'array'),
+    reply_to_id INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (conversation_id, id),
+    UNIQUE (sender_participant_id, client_message_id),
+    UNIQUE (conversation_id, reply_to_id),
+    FOREIGN KEY (conversation_id, sender_participant_id) REFERENCES conversation_participants(conversation_id, id),
+    FOREIGN KEY (conversation_id, reply_to_id) REFERENCES conversation_messages(conversation_id, id),
+    CHECK ((client_message_id IS NULL) != (reply_to_id IS NULL)),
+    CHECK (text != '' OR json_array_length(cards) > 0)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS buy_request_conversations (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    buy_request_id INTEGER NOT NULL UNIQUE REFERENCES buy_requests(id) ON DELETE CASCADE
+) STRICT;

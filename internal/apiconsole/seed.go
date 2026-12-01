@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/conversation"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
@@ -54,9 +55,10 @@ type llmExample struct {
 }
 
 type testSeed struct {
-	Password    string       `json:"password"`
-	LLMExamples []llmExample `json:"llm_examples"`
-	Accounts    []struct {
+	Conversations []seedConversation `json:"conversations"`
+	Password      string             `json:"password"`
+	LLMExamples   []llmExample       `json:"llm_examples"`
+	Accounts      []struct {
 		Key            string             `json:"key"`
 		Email          string             `json:"email"`
 		Profile        *profile.Input     `json:"profile"`
@@ -79,7 +81,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service) (pageData, error) {
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations ...*conversation.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -168,6 +170,15 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			if _, err := requests.Publish(ctx, owner, request.ID); err != nil {
 				return pageData{}, fmt.Errorf("publish seed buy request: %w", err)
 			}
+		}
+	}
+	for _, service := range conversations {
+		for _, sample := range seed.Conversations {
+			example, err := sample.create(ctx, service, requests, userIDs)
+			if err != nil {
+				return pageData{}, fmt.Errorf("seed %s conversation for %s: %w", sample.Scene, sample.Owner, err)
+			}
+			examples.Conversations = append(examples.Conversations, example)
 		}
 	}
 	return examples, nil

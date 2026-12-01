@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/conversation"
 )
 
 const sessionCookie = "session_id"
@@ -33,7 +35,7 @@ func checkOrigin() gin.HandlerFunc {
 	}
 }
 
-func (h authHandlers) startSession(status int, issue func(context.Context, auth.Credentials) (auth.Session, error)) gin.HandlerFunc {
+func (h authHandlers) startSession(status int, issue func(context.Context, auth.Credentials, auth.GuestClaim) (auth.Session, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var input auth.Credentials
 		decoder := json.NewDecoder(c.Request.Body)
@@ -46,12 +48,23 @@ func (h authHandlers) startSession(status int, issue func(context.Context, auth.
 			writeAuthError(c, auth.ErrInvalidRequest)
 			return
 		}
-		session, err := issue(c.Request.Context(), input)
+		guests := conversationGuestCookies(c.Request)
+		var claim auth.GuestClaim
+		if len(guests) > 0 {
+			tokens := cookieValues(guests)
+			claim = func(ctx context.Context, tx *sql.Tx, userID int64) error {
+				return conversation.ClaimGuests(ctx, tx, userID, tokens)
+			}
+		}
+		session, err := issue(c.Request.Context(), input, claim)
 		if err != nil {
 			writeAuthError(c, err)
 			return
 		}
 		h.setSessionCookie(c, session.Token, int(auth.SessionLifetime/time.Second))
+		for _, guest := range guests {
+			setConversationCookie(c, guest.Name, "", -1, h.secureCookie)
+		}
 		c.JSON(status, gin.H{"user": session.User})
 	}
 }

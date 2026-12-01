@@ -2,14 +2,12 @@ package buyrequest
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
+	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
 )
 
@@ -18,21 +16,8 @@ type Owner struct {
 	GuestTokens []string
 }
 
-func guestHash(token string) string {
-	if token == "" {
-		return ""
-	}
-	hash := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(hash[:])
-}
-
 func (o Owner) guestHashes() string {
-	hashes := make([]string, len(o.GuestTokens))
-	for i, token := range o.GuestTokens {
-		hashes[i] = guestHash(token)
-	}
-	data, _ := json.Marshal(hashes)
-	return string(data)
+	return auth.GuestHashesJSON(o.GuestTokens)
 }
 
 const guestFilter = "guest_hash IN (SELECT value FROM json_each(?))"

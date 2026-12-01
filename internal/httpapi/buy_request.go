@@ -59,7 +59,11 @@ func identifyBuyRequestOwner(accounts *auth.Service) gin.HandlerFunc {
 }
 
 func requestOwner(c *gin.Context) buyrequest.Owner {
-	return c.MustGet("buyRequestOwner").(buyrequest.Owner)
+	owner := c.MustGet("buyRequestOwner").(buyrequest.Owner)
+	if owner.UserID == 0 {
+		owner.GuestTokens = append(owner.GuestTokens, cookieValues(conversationGuestCookies(c.Request))...)
+	}
+	return owner
 }
 
 type buyRequestInput struct {
@@ -115,7 +119,8 @@ func (h buyRequestHandlers) create(c *gin.Context) {
 		writeBuyRequestError(c, err)
 		return
 	}
-	r, guest, err := h.service.Create(c.Request.Context(), requestOwner(c), patch)
+	owner := c.MustGet("buyRequestOwner").(buyrequest.Owner)
+	r, guest, err := h.service.Create(c.Request.Context(), owner, patch)
 	if err != nil {
 		writeBuyRequestError(c, err)
 		return

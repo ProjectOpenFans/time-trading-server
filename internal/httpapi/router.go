@@ -10,11 +10,16 @@ import (
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/conversation"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
 
 func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, secureCookie bool) *gin.Engine {
+	return NewRouterWithConversations(db, service, profiles, calendars, bookings, requests, conversation.NewService(db), secureCookie)
+}
+
+func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service, secureCookie bool) *gin.Engine {
 	router := gin.New()
 	router.ForwardedByClientIP = false
 	router.HandleMethodNotAllowed = true
@@ -33,8 +38,8 @@ func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, cal
 	authenticated := requireAuth(service, writeAuthError)
 	routes := router.Group("/api/auth")
 	writes := routes.Group("", checkOrigin())
-	writes.POST("/register", handlers.startSession(http.StatusCreated, service.Register))
-	writes.POST("/login", handlers.startSession(http.StatusOK, service.Login))
+	writes.POST("/register", handlers.startSession(http.StatusCreated, service.RegisterWithClaim))
+	writes.POST("/login", handlers.startSession(http.StatusOK, service.LoginWithClaim))
 	writes.POST("/logout", handlers.logout)
 	routes.GET("/me", authenticated, currentUser)
 
@@ -64,6 +69,8 @@ func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, cal
 	requestWrites.POST("/:id/publish", requestAPI.publish)
 	requestWrites.DELETE("/:id", requestAPI.delete)
 
+	registerConversations(router, service, conversations, secureCookie)
+
 	bookingAPI := bookingHandlers{service: bookings}
 	bookingRoutes := router.Group("/api/bookings")
 	bookingRoutes.GET("", authenticated, bookingAPI.list)
@@ -83,4 +90,15 @@ func writeError(c *gin.Context, status int, code, message string) {
 
 func RegisterConsoleLLM(router *gin.Engine, accounts *auth.Service, client *llm.Client) {
 	router.POST("/api-console/llm/complete", checkOrigin(), requireAuth(accounts, writeAuthError), completeLLM(client))
+}
+
+func registerConversations(router *gin.Engine, accounts *auth.Service, service *conversation.Service, secureCookie bool) {
+	h := conversationHandlers{service: service, secureCookie: secureCookie}
+	routes := router.Group("/api/conversations", identifyConversationActor(accounts))
+	routes.GET("", h.list)
+	routes.GET("/:id", h.get)
+	routes.GET("/:id/messages", h.history)
+	writes := routes.Group("", checkOrigin())
+	writes.POST("", h.create)
+	writes.POST("/:id/messages", h.send)
 }
