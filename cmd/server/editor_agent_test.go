@@ -17,6 +17,7 @@ import (
 
 func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 	var calls atomic.Int32
+	var formID atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req llm.Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -29,7 +30,18 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 			return
 		}
 		all := string(raw)
-		if strings.Count(all, "预算五百元") != 1 || !strings.Contains(all, "action_result") || !strings.Contains(all, "买家经纪人") {
+		var message struct{ Role, Content string }
+		var entry struct {
+			ID     int64 `json:"message_id"`
+			Update struct {
+				Object, Actor, Action string
+				Changes               struct{ Title struct{ To string } }
+			} `json:"state_update"`
+		}
+		if len(req.Messages) < 2 || json.Unmarshal(req.Messages[1], &message) != nil || message.Role != "user" ||
+			json.Unmarshal([]byte(message.Content), &entry) != nil || entry.ID != formID.Load() || entry.Update.Object != "buy_request" ||
+			entry.Update.Actor != "user" || entry.Update.Action != "edit_draft" || entry.Update.Changes.Title.To != "周末交流" ||
+			strings.Count(all, "预算五百元") != 1 || !strings.Contains(all, "买家经纪人") {
 			t.Errorf("missing history or duplicate input in %s", all)
 			return
 		}
@@ -70,6 +82,11 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 			if edited.Code != 200 {
 				return fmt.Errorf("action: %s", edited.Body)
 			}
+			var form conversation.ActionResult
+			if err := json.Unmarshal(edited.Body.Bytes(), &form); err != nil || form.Message.ID == 0 {
+				return fmt.Errorf("action message: %s", edited.Body)
+			}
+			formID.Store(form.Message.ID)
 			sent := serverRequest(t.Context(), h, "POST", path+"/messages", `{"client_message_id":"first","text":"预算五百元"}`, guest)
 			var result conversation.SendResult
 			if err := json.Unmarshal(sent.Body.Bytes(), &result); err != nil || result.Reply != nil || result.Message.ID == 0 {

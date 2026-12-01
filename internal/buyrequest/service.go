@@ -126,8 +126,7 @@ func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch
 			return BuyRequest{}, editErr
 		}
 		r = editor.BuyRequest
-		_, err = tx.ExecContext(ctx, `UPDATE buy_request_conversations SET direct_edit_after_message_id =
-			(SELECT coalesce(max(id),0) FROM conversation_messages WHERE conversation_id=?1) WHERE conversation_id=?1`, conversationID)
+		err = recordDirectEdit(ctx, tx, conversationID, editor.Update, s.now())
 	case errors.Is(err, sql.ErrNoRows):
 		r, err = editDraft(ctx, tx, r, patch)
 	}

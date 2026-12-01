@@ -10,6 +10,7 @@ import (
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/statechange"
 )
 
 var (
@@ -101,8 +102,9 @@ type SendResult struct {
 }
 
 type ReplyContent struct {
-	Text  string
-	Cards []Card
+	Text        string
+	Cards       []Card
+	StateUpdate *statechange.Update
 }
 
 type ApplyReply func(ctx context.Context, tx *sql.Tx) (ReplyContent, error)

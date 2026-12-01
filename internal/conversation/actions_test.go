@@ -38,9 +38,11 @@ func TestActionHistoryAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, history, err := s.replyHistory(ctx, actor, id, pending.Message.ID)
-	if err != nil || len(history) != DefaultLimit+3 || !strings.Contains(string(history[0]), "action_result") {
+	if err != nil || len(history) != DefaultLimit+3 {
 		t.Fatal(len(history), err)
 	}
+	changes := requireUpdate(t, history[0], first.Message.ID, BuyRequest, "user", "edit_draft")
+	requireJSON(t, changes, `{"details":{"from":"","to":"初稿"},"title":{"from":"","to":"先手填"}}`)
 	for _, m := range history {
 		if strings.Contains(string(m), "请处理本轮") {
 			t.Fatal("duplicated current input")

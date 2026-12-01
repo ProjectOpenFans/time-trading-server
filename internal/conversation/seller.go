@@ -44,7 +44,8 @@ func sellerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, i
 		if err := decodeFields(in.Data, &patch); err != nil {
 			return out, err
 		}
-		editor, err := sellerprofile.Stage(ctx, tx, id, self.UserID, patch.Changes, patch.Replace)
+		editor, update, err := sellerprofile.Stage(ctx, tx, id, self.UserID, patch.Changes, patch.Replace)
+		out.update = update
 		out.After = editor
 		out.Result = "previewed"
 		return out, err
@@ -56,7 +57,8 @@ func sellerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, i
 		if err := checkEditorVersion(in.Data, preview); err != nil {
 			return out, err
 		}
-		editor, err := sellerprofile.Save(ctx, tx, id, self.UserID)
+		editor, update, err := sellerprofile.Save(ctx, tx, id, self.UserID)
+		out.update = update
 		out.After = editor.Current
 		out.Result = "saved"
 		return out, err
@@ -109,10 +111,11 @@ func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
 		if out.TagChanges == nil && out.AvailabilityChanges == nil {
 			return content, nil
 		}
-		e, err := sellerprofile.Stage(ctx, tx, id, userID, changes, false)
+		e, update, err := sellerprofile.Stage(ctx, tx, id, userID, changes, false)
 		if err != nil {
 			return content, err
 		}
+		content.StateUpdate = update
 		if out.TagChanges != nil {
 			card, err := makeCard("seller_tags", map[string]any{"current": e.Current.Tags, "preview": e.Preview.Tags})
 			if err != nil {

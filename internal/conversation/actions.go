@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"time-trading-server/internal/statechange"
 )
 
 var ErrActionConflict = errors.New("client action ID already used for a different action")
@@ -27,6 +29,7 @@ type actionOutcome struct {
 	Action string `json:"action"`
 	Result string `json:"result"`
 	After  any    `json:"after"`
+	update *statechange.Update
 }
 
 func makeCard(kind string, data any) (Card, error) {
@@ -94,7 +97,7 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 		if err != nil {
 			return ActionResult{}, err
 		}
-		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{actionID: in.ClientActionID, actionRequest: request}, ReplyContent{Cards: []Card{card}})
+		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{actionID: in.ClientActionID, actionRequest: request}, ReplyContent{Cards: []Card{card}, StateUpdate: result.update})
 		if err != nil {
 			return ActionResult{}, err
 		}

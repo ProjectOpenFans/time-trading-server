@@ -110,12 +110,17 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 			_, err := chats.Reply(ctx, id, sent.Message.ID, func(ctx context.Context, tx *sql.Tx) (conversation.ReplyContent, error) {
 				content := conversation.ReplyContent{Text: reply.Text}
 				if reply.Draft != nil {
-					draft, err := requests.UpdateConversationDraft(ctx, tx, id, *reply.Draft)
+					draft, err := buyrequest.ConversationDraft(ctx, tx, id, actor.UserID, "")
 					if err != nil {
 						return content, err
 					}
+					edited, err := requests.EditConversation(ctx, tx, id, draft, buyrequest.EditorChanges{Draft: *reply.Draft})
+					if err != nil {
+						return content, err
+					}
+					content.StateUpdate = edited.Update
 					if reply.Snapshot {
-						data, err := json.Marshal(draft)
+						data, err := json.Marshal(edited.BuyRequest)
 						if err != nil {
 							return content, err
 						}

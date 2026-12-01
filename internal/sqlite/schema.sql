@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     action_request TEXT,
     text TEXT NOT NULL,
     cards TEXT NOT NULL CHECK (json_type(cards) = 'array'),
+    state_update TEXT CHECK (state_update IS NULL OR json_type(state_update) = 'object'),
     reply_to_id INTEGER,
     created_at INTEGER NOT NULL,
     UNIQUE (conversation_id, id),
@@ -212,9 +213,10 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     UNIQUE (conversation_id, reply_to_id),
     FOREIGN KEY (conversation_id, sender_participant_id) REFERENCES conversation_participants(conversation_id, id),
     FOREIGN KEY (conversation_id, reply_to_id) REFERENCES conversation_messages(conversation_id, id),
-    CHECK ((client_message_id IS NOT NULL) + (client_action_id IS NOT NULL) + (reply_to_id IS NOT NULL) = 1),
+    CHECK ((client_message_id IS NOT NULL) + (client_action_id IS NOT NULL) + (reply_to_id IS NOT NULL)
+           = (text != '' OR json_array_length(cards) > 0)),
     CHECK ((client_action_id IS NULL) = (action_request IS NULL)),
-    CHECK (text != '' OR json_array_length(cards) > 0)
+    CHECK (text != '' OR json_array_length(cards) > 0 OR state_update IS NOT NULL)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS buy_request_conversations (

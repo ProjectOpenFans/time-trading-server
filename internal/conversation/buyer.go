@@ -51,7 +51,8 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		if err := checkEditorVersion(in.Data, termsOf(editor)); err != nil {
 			return out, err
 		}
-		published, err := s.requests.PublishConversation(ctx, tx, id, self.UserID)
+		published, update, err := s.requests.PublishConversation(ctx, tx, id, self.UserID)
+		out.update = update
 		out.Result = "published"
 		out.After = published
 		return out, err
@@ -62,13 +63,14 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 	if err != nil {
 		return out, err
 	}
+	out.update = editor.Update
 	switch in.Action {
 	case "edit_pricing", "confirm_pricing":
 		out.After = editor.Pricing
 	case "confirm_time":
 		out.After = editor.TimeSelection
 	default:
-		out.After = editor
+		out.After = editor.Editor
 	}
 	return out, nil
 }

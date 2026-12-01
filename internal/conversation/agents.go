@@ -140,6 +140,7 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 		if err != nil {
 			return content, err
 		}
+		content.StateUpdate = current.Update
 		for _, item := range []struct {
 			show bool
 			kind string

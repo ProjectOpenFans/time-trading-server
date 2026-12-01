@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/statechange"
 )
 
 var (
@@ -195,11 +196,12 @@ func (e *Editor) project() {
 	e.Preview.Availabilities = records
 }
 
-func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, replace bool) (Editor, error) {
+func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, replace bool) (Editor, *statechange.Update, error) {
 	e, err := Read(ctx, tx, id, userID)
 	if err != nil {
-		return e, err
+		return e, nil, err
 	}
+	before := e.Preview
 	if e.Pending == nil || replace {
 		e.Pending = &Pending{}
 		e.project()
@@ -207,13 +209,13 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 	if changes.TagChanges != nil {
 		tags, err := changes.TagChanges.edit(e.Preview.Tags)
 		if err != nil {
-			return e, err
+			return e, nil, err
 		}
 		e.Pending.Tags = tagDelta(e.Current.Tags, tags)
 	}
 	for _, change := range changes.AvailabilityChanges {
 		if err := e.editRecord(change); err != nil {
-			return e, err
+			return e, nil, err
 		}
 		e.project()
 	}
@@ -224,14 +226,18 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 	} else {
 		raw, marshalErr := json.Marshal(p)
 		if marshalErr != nil {
-			return e, marshalErr
+			return e, nil, marshalErr
 		}
 		rawChanges = new(string(raw))
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO seller_profile_previews (conversation_id,user_id,next_preview_id,changes) VALUES (?,?,?,?)
 		ON CONFLICT(conversation_id) DO UPDATE SET next_preview_id=excluded.next_preview_id, changes=excluded.changes`, id, userID, e.nextPreviewID, rawChanges)
+	if err != nil {
+		return e, nil, err
+	}
 	e.project()
-	return e, err
+	update, err := valuesUpdate(before, e.Preview, "preview", "edit_seller_preview")
+	return e, update, err
 }
 
 func (e *Editor) editRecord(ch AvailabilityChange) error {
@@ -301,29 +307,34 @@ func (e *Editor) editRecord(ch AvailabilityChange) error {
 	return nil
 }
 
-func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
+func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, *statechange.Update, error) {
 	e, err := Read(ctx, tx, id, userID)
 	if err != nil || e.Pending == nil {
-		return e, err
+		return e, nil, err
 	}
 	p := e.Pending
 	if e.Conflict == "availability_changes" {
-		return e, calendar.ErrAvailabilityConflict
+		return e, nil, calendar.ErrAvailabilityConflict
 	}
 	now := time.Now()
 	if len(p.Tags.Add)+len(p.Tags.Remove) > 0 {
 		if err := profile.UpdateTags(ctx, tx, userID, e.Preview.Tags, now); err != nil {
 			if errors.Is(err, profile.ErrInvalidRequest) {
-				return e, ErrTags
+				return e, nil, ErrTags
 			}
-			return e, err
+			return e, nil, err
 		}
 	}
 	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, now); err != nil {
-		return e, err
+		return e, nil, err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE seller_profile_previews SET changes=NULL WHERE conversation_id=? AND user_id=?", id, userID); err != nil {
-		return e, err
+		return e, nil, err
 	}
-	return Read(ctx, tx, id, userID)
+	after, err := Read(ctx, tx, id, userID)
+	if err != nil {
+		return after, nil, err
+	}
+	update, err := valuesUpdate(e.Current, after.Current, "current", "save_seller_profile")
+	return after, update, err
 }

@@ -10,9 +10,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"time-trading-server/internal/statechange"
 )
 
 const messageColumns = "id, sender_participant_id, coalesce(client_message_id, ''), coalesce(client_action_id, ''), text, cards, reply_to_id, created_at"
+const visibleMessage = "(client_message_id IS NOT NULL OR client_action_id IS NOT NULL OR reply_to_id IS NOT NULL)"
 
 func scanMessage(row scanner) (Message, error) {
 	var m Message
@@ -34,7 +37,7 @@ type MessageFilter struct {
 }
 
 func readMessages(ctx context.Context, tx *sql.Tx, id int64, f MessageFilter) (MessagePage, error) {
-	query := "SELECT " + messageColumns + " FROM conversation_messages WHERE conversation_id = ?"
+	query := "SELECT " + messageColumns + " FROM conversation_messages WHERE conversation_id = ? AND " + visibleMessage
 	args := []any{id}
 	if f.BeforeID > 0 {
 		query += " AND id < ?"
@@ -115,10 +118,18 @@ func insertMessage(ctx context.Context, tx *sql.Tx, id, sender int64, origin mes
 	if err != nil {
 		return Message{}, err
 	}
+	actor := statechange.User
+	if origin.replyTo != nil {
+		actor = statechange.Agent
+	}
+	update, err := content.StateUpdate.Encode(actor)
+	if err != nil {
+		return Message{}, err
+	}
 	now := time.Now().UnixMicro()
 	row := tx.QueryRowContext(ctx, `INSERT INTO conversation_messages
-		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, reply_to_id, created_at)
-		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), origin.replyTo, now)
+		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at)
+		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now)
 	m, err := scanMessage(row)
 	if err != nil {
 		return Message{}, err

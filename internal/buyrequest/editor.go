@@ -10,6 +10,7 @@ import (
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/statechange"
 )
 
 type TargetSeller struct {
@@ -120,12 +121,22 @@ type EditorChanges struct {
 	ConfirmTime    bool
 }
 
-func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, changes EditorChanges) (Editor, error) {
+func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, changes EditorChanges) (EditResult, error) {
 	now := s.now()
-	e, err := s.ReadEditor(ctx, tx, id, r, now)
+	before, err := s.ReadEditor(ctx, tx, id, r, now)
 	if err != nil {
-		return e, err
+		return EditResult{}, err
 	}
+	after, err := s.applyEditorChanges(ctx, tx, id, before, changes, now)
+	if err != nil {
+		return EditResult{}, err
+	}
+	update, err := editorUpdate(before, after, changes)
+	return EditResult{after, update}, err
+}
+
+func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, e Editor, changes EditorChanges, now time.Time) (Editor, error) {
+	r := e.BuyRequest
 	if r.Status != Draft {
 		return e, ErrPublished
 	}
@@ -139,6 +150,7 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 	p := e.Pricing
 	target := r.TargetUserID
 	if patch.TargetUserID.Set && !sameNumber(target, patch.TargetUserID.Value) {
+		p.Basis = slices.Clone(p.Basis)
 		p.ClearedField = ""
 		target = patch.TargetUserID.Value
 		e.TimeSelection.Target = nil
@@ -160,7 +172,7 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 		p.Confirmed = false
 		e.TimeSelection.Confirmed = false
 	}
-	p, err = PreviewPricing(p, in, target != nil)
+	p, err := PreviewPricing(p, in, target != nil)
 	if err != nil {
 		return e, err
 	}
@@ -202,13 +214,21 @@ func (s *Service) EditConversation(ctx context.Context, tx *sql.Tx, id int64, r 
 	return e, err
 }
 
-func (s *Service) PublishConversation(ctx context.Context, tx *sql.Tx, conversationID, userID int64) (BuyRequest, error) {
+func (s *Service) PublishConversation(ctx context.Context, tx *sql.Tx, conversationID, userID int64) (BuyRequest, *statechange.Update, error) {
 	if userID <= 0 {
-		return BuyRequest{}, ErrUnauthorized
+		return BuyRequest{}, nil, ErrUnauthorized
 	}
 	draft, err := ConversationDraft(ctx, tx, conversationID, userID, "")
 	if err != nil {
-		return BuyRequest{}, err
+		return BuyRequest{}, nil, err
 	}
-	return s.publishInTx(ctx, tx, userID, draft)
+	published, err := s.publishInTx(ctx, tx, userID, draft)
+	if err != nil || draft.Status == published.Status {
+		return published, nil, err
+	}
+	fields, err := statechange.Diff(draft.draftFields(), published.draftFields())
+	if err != nil {
+		return BuyRequest{}, nil, err
+	}
+	return published, &statechange.Update{Object: "buy_request", Action: "publish_buy_request", Changes: fields}, nil
 }

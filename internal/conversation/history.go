@@ -91,6 +91,28 @@ func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[s
 	return fields, rows.Err()
 }
 
+type historyEntry struct {
+	ID      int64           `json:"message_id"`
+	Text    string          `json:"text,omitempty"`
+	ReplyTo *int64          `json:"reply_to_id,omitempty"`
+	Update  json.RawMessage `json:"state_update,omitempty"`
+}
+
+func (entry historyEntry) message() (json.RawMessage, error) {
+	content, err := json.Marshal(entry)
+	if err != nil {
+		return nil, err
+	}
+	role := "user"
+	if entry.ReplyTo != nil {
+		role = "assistant"
+	}
+	return json.Marshal(struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}{role, string(content)})
+}
+
 func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -101,38 +123,33 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 	if err != nil {
 		return state, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id=? AND id<>? ORDER BY id", id, inputID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update FROM conversation_messages
+		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL) ORDER BY id`, id, inputID)
 	if err != nil {
 		return state, nil, err
 	}
 	defer rows.Close()
 	var history []json.RawMessage
 	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
+		var entry historyEntry
+		var update []byte
+		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update); err != nil {
 			return state, nil, err
 		}
-		role := "user"
-		if m.ReplyToID != nil {
-			role = "assistant"
+		if entry.Text != "" {
+			message, err := entry.message()
+			if err != nil {
+				return state, nil, err
+			}
+			history = append(history, message)
 		}
-		content, err := json.Marshal(struct {
-			ID      int64  `json:"message_id"`
-			Text    string `json:"text,omitempty"`
-			Cards   []Card `json:"cards,omitempty"`
-			ReplyTo *int64 `json:"reply_to_id,omitempty"`
-		}{m.ID, m.Text, m.Cards, m.ReplyToID})
-		if err != nil {
-			return state, nil, err
+		if update != nil {
+			message, err := (historyEntry{ID: entry.ID, Update: update}).message()
+			if err != nil {
+				return state, nil, err
+			}
+			history = append(history, message)
 		}
-		wire, err := json.Marshal(struct {
-			Role    string `json:"role"`
-			Content string `json:"content"`
-		}{role, string(content)})
-		if err != nil {
-			return state, nil, err
-		}
-		history = append(history, wire)
 	}
 	if err := rows.Err(); err != nil {
 		return state, nil, err

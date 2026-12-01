@@ -22,7 +22,7 @@ type scanner interface{ Scan(...any) error }
 
 const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
 	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
-		WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1), '')`
+		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), '')`
 
 func scanSummary(row scanner) (Summary, error) {
 	var s Summary

@@ -41,7 +41,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 	s, _, actor := conversationDB(t)
 	ctx := t.Context()
 	id := openChat(t, s, actor, BuyRequest).Conversation.ID
-	act(t, s, actor, id, "form", "edit_draft", `{"title":"作品集交流"}`)
+	form := act(t, s, actor, id, "form", "edit_draft", `{"title":"作品集交流"}`)
 	entered, release := make(chan struct{}), make(chan struct{})
 	calls := 0
 	connectModel(t, s, func(_ context.Context, req llm.Request) (llm.Result, error) {
@@ -57,9 +57,14 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 			parts = append(parts, m.Content)
 		}
 		all := strings.Join(parts, "\n")
-		if !strings.Contains(all, "action_result") || !strings.Contains(all, "current_state") {
-			t.Error(all)
-		}
+		t.Run("model history", func(t *testing.T) {
+			formChanges := requireUpdate(t, req.Messages[1], form.Message.ID, BuyRequest, "user", "edit_draft")
+			requireJSON(t, formChanges, `{"title":{"from":"","to":"作品集交流"}}`)
+			role, snapshot := readEntry(t, req.Messages[len(req.Messages)-2])
+			if role != "user" || len(snapshot.State) != 1 || snapshot.State[0].Type != BuyRequest {
+				t.Error("missing current buyer state", snapshot)
+			}
+		})
 		if calls == 1 {
 			return modelAnswer(`{"reply":"已记下时价","pricing":{"hourly_rate_cents":80000}}`), nil
 		}
