@@ -11,6 +11,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
@@ -69,9 +70,16 @@ type testSeed struct {
 		Slot       seedSlot `json:"slot"`
 		Accepted   bool     `json:"accepted"`
 	} `json:"bookings"`
+	BuyRequests []struct {
+		Buyer       string           `json:"buyer"`
+		Target      string           `json:"target"`
+		Fields      buyrequest.Patch `json:"fields"`
+		TimeWindows []seedSlot       `json:"time_windows"`
+		Published   bool             `json:"published"`
+	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service) (pageData, error) {
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -133,6 +141,34 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			}
 		}
 		examples.Bookings = append(examples.Bookings, b.Summary)
+	}
+	for _, sample := range seed.BuyRequests {
+		owner := buyrequest.Owner{UserID: userIDs[sample.Buyer]}
+		if owner.UserID == 0 {
+			return pageData{}, fmt.Errorf("unknown buy request owner %q", sample.Buyer)
+		}
+		patch := sample.Fields
+		if sample.Target != "" {
+			target := userIDs[sample.Target]
+			if target == 0 {
+				return pageData{}, fmt.Errorf("unknown buy request target %q", sample.Target)
+			}
+			patch.TargetUserID = buyrequest.Set(&target)
+		}
+		windows := make([]calendar.Slot, 0, len(sample.TimeWindows))
+		for _, slot := range sample.TimeWindows {
+			windows = append(windows, slot.relativeTo(now))
+		}
+		patch.TimeWindows = buyrequest.Set(windows)
+		request, _, err := requests.Create(ctx, owner, patch)
+		if err != nil {
+			return pageData{}, fmt.Errorf("seed buy request: %w", err)
+		}
+		if sample.Published {
+			if _, err := requests.Publish(ctx, owner, request.ID); err != nil {
+				return pageData{}, fmt.Errorf("publish seed buy request: %w", err)
+			}
+		}
 	}
 	return examples, nil
 }

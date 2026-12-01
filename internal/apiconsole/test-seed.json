@@ -94,6 +94,28 @@
       }
     }
   ],
+  "buy_requests": [
+    {
+      "buyer": "buyer",
+      "fields": {
+        "title": "聊聊开一家独立书店",
+        "counterparty_requirements": "有实体书店经营经验",
+        "expected_total_price_cents": 49999
+      }
+    },
+    {
+      "buyer": "buyer", "target": "photographer", "published": true,
+      "fields": {
+        "title": "一起练习街头摄影",
+        "details": "想练习街头人像的构图和用光。",
+        "duration_minutes": 60,
+        "meeting_mode": "offline",
+        "location": "西湖附近",
+        "private_notes": "优先安排下午，具体集合地点可协商。"
+      },
+      "time_windows": [{"days_ahead": 4, "start_hour": 14, "end_hour": 17}]
+    }
+  ],
   "bookings": [
     {
       "buyer": "buyer", "seller": "photographer",

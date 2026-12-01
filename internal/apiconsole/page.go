@@ -13,6 +13,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/uitheme"
@@ -28,8 +29,8 @@ type pageData struct {
 	LLMExamples []llmExample
 }
 
-func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service) error {
-	examples, err := seedTestData(ctx, accounts, profiles, calendars, bookings)
+func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service) error {
+	examples, err := seedTestData(ctx, accounts, profiles, calendars, bookings, requests)
 	if err != nil {
 		return fmt.Errorf("seed in-memory database: %w", err)
 	}

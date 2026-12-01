@@ -13,6 +13,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
@@ -28,7 +29,7 @@ func authRouter(t *testing.T, secure bool) (http.Handler, *sql.DB) {
 	}
 	t.Cleanup(func() { db.Close() })
 	calendars := calendar.NewService(db)
-	return NewRouter(db, auth.NewService(db), profile.NewService(db), calendars, booking.NewService(db, calendars), secure), db
+	return NewRouter(db, auth.NewService(db), profile.NewService(db), calendars, booking.NewService(db, calendars), buyrequest.NewService(db, calendars), secure), db
 }
 
 func authRequest(router http.Handler, method, endpoint, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {

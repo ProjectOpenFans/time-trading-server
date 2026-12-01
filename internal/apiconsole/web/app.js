@@ -1,4 +1,4 @@
-import {createLLMForm, parseLLMJSON} from "./llm.js";
+import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -11,6 +11,7 @@ const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
 const editAvailabilities = document.getElementById("edit-availabilities");
+const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
 const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
@@ -24,6 +25,7 @@ function resetPreview(requestLabel, status) {
   responseBody.textContent = "";
   responseBody.hidden = true;
   editAvailabilities.replaceChildren();
+  buyRequestLinks.replaceChildren();
 }
 
 function field(name) {
@@ -43,6 +45,18 @@ field("from").value = defaultTime(0, 0);
 field("to").value = defaultTime(7, 0);
 field("start_at").value = defaultTime(2, 10);
 field("end_at").value = defaultTime(2, 11);
+field("draft_create").value = JSON.stringify({
+  title: "一起练习街头摄影",
+  details: "想练习人像构图",
+  target_user_id: null,
+  counterparty_requirements: "有街头摄影经验",
+  duration_minutes: 60,
+  expected_total_price_cents: 49999,
+  time_windows: [{start_at: defaultTime(2, 10) + ":00+08:00", end_at: defaultTime(2, 13) + ":00+08:00"}],
+  meeting_mode: "offline",
+  location: "西湖附近",
+  private_notes: ""
+}, null, 2);
 
 function selectedRequest() {
   const { route, fields } = operation.selectedOptions[0].dataset;
@@ -74,7 +88,7 @@ function selectOperation() {
 operation.addEventListener("change", selectOperation);
 form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
-  if (["role", "status", "limit", "cursor"].includes(target.name)) {
+  if (["role", "status", "request_status", "limit", "cursor"].includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
     setNextCursor("");
   }
@@ -116,12 +130,17 @@ function readValue(name) {
 
 function buildRequest(method, pattern, names) {
   let path = pattern.replace(/:(\w+)/g, (_, name) => encodeURIComponent(field(name).value));
+  if (names[0] === "draft_create" || names[0] === "draft_patch") {
+    const json = field(names[0]).value.trim() || "{}";
+    if (!json.startsWith("{")) throw new Error("委托字段须为 JSON 对象");
+    return {path, body: parseExactJSON(json)};
+  }
   const query = new URLSearchParams();
   const body = {};
   for (const name of names) {
     if (method === "GET") {
       const value = field(name).type === "datetime-local" ? readValue(name) : field(name).value;
-      if (value !== "") query.set(name, value);
+      if (value !== "") query.set(name === "request_status" ? "status" : name, value);
     } else {
       const value = readValue(name);
       if (value !== undefined) body[name] = value;
@@ -159,6 +178,22 @@ function showAvailabilityEdits(records) {
 }
 
 function applyResponse(pattern, data) {
+  if (data?.buy_request) field("id").value = JSON.stringify(data.buy_request.id);
+  if (pattern === "/api/buy-requests" && data?.items) {
+    for (const request of data.items) {
+      const button = document.createElement("button");
+      button.type = "button";
+      const id = JSON.stringify(request.id);
+      button.textContent = "#" + id + " " + (request.title || "未命名草稿");
+      button.addEventListener("click", () => {
+        operation.selectedIndex = operation.querySelector('[data-route="GET /api/buy-requests/:id"]').index;
+        selectOperation();
+        field("id").value = id;
+        form.requestSubmit();
+      });
+      buyRequestLinks.append(button);
+    }
+  }
   if (data?.user) {
     identity.textContent = "当前账号 " + data.user.email + " · ID " + data.user.id;
     field("password").value = "";
@@ -230,7 +265,7 @@ form.addEventListener("submit", async event => {
     let data;
     if (raw && response.headers.get("Content-Type")?.includes("application/json")) {
       try {
-        data = pattern === llmPath ? parseLLMJSON(raw) : JSON.parse(raw);
+        data = pattern === llmPath || pattern.startsWith("/api/buy-requests") ? parseExactJSON(raw) : JSON.parse(raw);
       } catch {
         return;
       }

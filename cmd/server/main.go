@@ -18,6 +18,7 @@ import (
 	"time-trading-server/internal/apiconsole"
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/httpapi"
 	"time-trading-server/internal/llm"
@@ -81,14 +82,15 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 	}
 	calendars := calendar.NewService(db)
 	bookings := booking.NewService(db, calendars)
-	router := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, secureCookie)
+	requests := buyrequest.NewService(db, calendars)
+	router := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, secureCookie)
 	if apiConsole {
 		client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))
 		if err != nil {
 			return nil, err
 		}
 		httpapi.RegisterConsoleLLM(router, accounts, client)
-		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings); err != nil {
+		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings, requests); err != nil {
 			return nil, err
 		}
 	}

@@ -8,12 +8,13 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
 
-func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, secureCookie bool) *gin.Engine {
+func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, secureCookie bool) *gin.Engine {
 	router := gin.New()
 	router.ForwardedByClientIP = false
 	router.HandleMethodNotAllowed = true
@@ -52,6 +53,16 @@ func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, cal
 	availabilityWrites.POST("", calendarAPI.create)
 	availabilityWrites.PUT("/:availabilityId", calendarAPI.update)
 	availabilityWrites.DELETE("/:availabilityId", calendarAPI.delete)
+
+	requestAPI := buyRequestHandlers{service: requests, secureCookie: secureCookie}
+	buyRequests := router.Group("/api/buy-requests", identifyBuyRequestOwner(service))
+	buyRequests.GET("", requestAPI.list)
+	buyRequests.GET("/:id", requestAPI.get)
+	requestWrites := buyRequests.Group("", checkOrigin())
+	requestWrites.POST("", requestAPI.create)
+	requestWrites.PATCH("/:id", requestAPI.update)
+	requestWrites.POST("/:id/publish", requestAPI.publish)
+	requestWrites.DELETE("/:id", requestAPI.delete)
 
 	bookingAPI := bookingHandlers{service: bookings}
 	bookingRoutes := router.Group("/api/bookings")

@@ -13,6 +13,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
@@ -43,7 +44,7 @@ func TestRouterResponses(t *testing.T) {
 			}
 			defer db.Close()
 			calendars := calendar.NewService(db)
-			router := NewRouter(db, auth.NewService(db), profile.NewService(db), calendars, booking.NewService(db, calendars), false)
+			router := NewRouter(db, auth.NewService(db), profile.NewService(db), calendars, booking.NewService(db, calendars), buyrequest.NewService(db, calendars), false)
 			router.GET("/panic", func(_ *gin.Context) { panic("private failure details") })
 			if tc.closeDB {
 				if err := db.Close(); err != nil {

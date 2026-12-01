@@ -59,6 +59,14 @@
               <option data-route="PUT /api/calendar/availabilities/:availabilityId" data-fields="start_at end_at repeat">更新开放时段或整组规则</option>
               <option data-route="DELETE /api/calendar/availabilities/:availabilityId">删除开放时段或整组规则</option>
             </optgroup>
+            <optgroup label="买入委托">
+              <option data-route="POST /api/buy-requests" data-fields="draft_create">创建委托草稿</option>
+              <option data-route="GET /api/buy-requests" data-fields="request_status limit cursor">我的委托列表</option>
+              <option data-route="GET /api/buy-requests/:id">查看委托详情</option>
+              <option data-route="PATCH /api/buy-requests/:id" data-fields="draft_patch">编辑委托草稿</option>
+              <option data-route="POST /api/buy-requests/:id/publish">发布委托</option>
+              <option data-route="DELETE /api/buy-requests/:id">删除委托</option>
+            </optgroup>
             <optgroup label="预约与报价">
               <option data-route="POST /api/bookings" data-fields="seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
@@ -82,6 +90,10 @@
           <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
+          <label>委托 ID<input name="id" type="number" min="1" step="1" required></label>
+          <label>委托状态<select name="request_status"><option value="">全部</option><option value="draft">草稿</option><option value="published">已发布</option></select></label>
+          <label class="wide">草稿字段（JSON，可留空。发布须有标题，选线下时还须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
+          <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
           <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
@@ -159,6 +171,7 @@
       </details>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
+      <div id="buy-request-links" class="example-buttons" role="group" aria-label="查看我的委托"></div>
     </section>
   </main>
   <script id="llm-samples" type="application/json">{{.LLMExamples}}</script>

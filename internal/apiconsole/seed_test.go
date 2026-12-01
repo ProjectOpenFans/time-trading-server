@@ -15,6 +15,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
+	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/httpapi"
 	"time-trading-server/internal/profile"
@@ -58,8 +59,9 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		profiles := profile.NewService(db)
 		calendars := calendar.NewService(db)
 		bookings := booking.NewService(db, calendars)
-		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, false)
-		if err := Enable(ctx, h, accounts, profiles, calendars, bookings); err != nil {
+		requests := buyrequest.NewService(db, calendars)
+		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, false)
+		if err := Enable(ctx, h, accounts, profiles, calendars, bookings, requests); err != nil {
 			return err
 		}
 		page := httptest.NewRecorder()
