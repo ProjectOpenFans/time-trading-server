@@ -70,10 +70,11 @@ func list(t *testing.T, p *Portal) inventory {
 
 func requireBuiltinTools(t *testing.T, s inventory) {
 	t.Helper()
-	if len(s.Tools) != 2 {
+	names := []string{"get_current_time", "get_published_buy_request", "get_target_seller", "preview_buy_pricing", "get_my_availability"}
+	if len(s.Tools) != len(names) {
 		t.Fatalf("unexpected tools: %+v", s.Tools)
 	}
-	for _, name := range []string{"get_current_time", "get_published_buy_request"} {
+	for _, name := range names {
 		if tool, ok := s.tool(name); !ok || tool.Proposed {
 			t.Fatalf("missing builtin tool %q", name)
 		}

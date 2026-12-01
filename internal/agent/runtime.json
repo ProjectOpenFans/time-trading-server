@@ -4,6 +4,7 @@
     "get_current_time": {
       "description": "获取服务器当前时间（RFC3339 格式，含服务器时区偏移）。"
     },
+    "get_my_availability": {"description": "读取当前登录卖家本人的开放记录及每周规则，返回原记录 ID、首次时段和重复类型。"},
     "get_target_seller": {"description": "查询当前草稿选定卖家的公开时价及未来七天扣除预约后的实际空档，未选择时返回空。"},
     "preview_buy_pricing": {"description": "在当前定价状态上试算本轮明确输入的金额（分）与时长（分钟），返回计算依据、待补项及确认状态。"},
     "get_published_buy_request": {

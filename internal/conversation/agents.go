@@ -9,6 +9,7 @@ import (
 
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/sellerprofile"
 )
 
 func (s *Service) UseAgents(runtime *agent.Runtime) {
@@ -20,6 +21,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		identity := agent.Actor{UserID: actor.UserID}
 		var agentID string
 		var editor buyrequest.Editor
+		var decode func(json.RawMessage) (ApplyReply, error)
 		switch scene {
 		case BuyRequest:
 			agentID = "buy-request-editor"
@@ -33,6 +35,21 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 				return state.textReply(actor, id, "这份买单已发布，可以在合同面板查看。"), nil
 			}
 			ctx = agent.WithBuyerEditor(ctx, editor)
+			decode = func(raw json.RawMessage) (ApplyReply, error) { return s.buyerReply(id, editor, raw) }
+		case TimeListing:
+			agentID = "seller-profile-editor"
+			if actor.UserID <= 0 {
+				return state.textReply(actor, id, "请先登录，再编辑本人的公开标签和可交易时间。"), nil
+			}
+			if len(state.cards) == 0 {
+				return state.textReply(actor, id, "请先建立公开资料，再回来编辑标签和可交易时间。"), nil
+			}
+			var seller sellerprofile.Editor
+			if err := json.Unmarshal(state.cards[0].Data, &seller); err != nil {
+				return nil, err
+			}
+			ctx = agent.WithSellerRecords(ctx, actor.UserID, seller.Current.Availabilities)
+			decode = func(raw json.RawMessage) (ApplyReply, error) { return sellerReply(id, actor.UserID, raw) }
 		default:
 			return nil, nil
 		}
@@ -44,7 +61,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		if err != nil {
 			return nil, err
 		}
-		apply, err := s.buyerReply(id, editor, result.Output.JSON)
+		apply, err := decode(result.Output.JSON)
 		if err != nil {
 			return nil, err
 		}
@@ -90,7 +107,7 @@ func editFeedback(err error) string {
 			return "请核对合同字段 " + string(field) + " 后重试，本轮修改尚未写入。"
 		}
 	}
-	return ""
+	return sellerFeedback(err)
 }
 
 func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMessage) (ApplyReply, error) {

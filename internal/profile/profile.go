@@ -74,25 +74,32 @@ func (in Input) normalize() (Input, error) {
 	if rate := in.ExpectedHourlyRateCents; rate != nil && (*rate < 1 || *rate > 100_000_000) {
 		return Input{}, ErrInvalidRequest
 	}
-	if !validAvatar(in.Avatar) || len(in.Tags) < 1 || len(in.Tags) > 20 {
+	if !validAvatar(in.Avatar) {
 		return Input{}, ErrInvalidRequest
 	}
 
-	tags := make([]string, 0, len(in.Tags))
-	seen := make(map[string]bool, len(in.Tags))
-	for _, tag := range in.Tags {
+	in.Tags, err = NormalizeTags(in.Tags)
+	return in, err
+}
+
+func NormalizeTags(input []string) ([]string, error) {
+	if len(input) < 1 || len(input) > 20 {
+		return nil, ErrInvalidRequest
+	}
+	tags := make([]string, 0, len(input))
+	seen := make(map[string]bool, len(input))
+	for _, tag := range input {
 		if hasForbiddenText(tag) {
-			return Input{}, ErrInvalidRequest
+			return nil, ErrInvalidRequest
 		}
 		tag = strings.TrimSpace(tag)
 		if tag == "" || utf8.RuneCountInString(tag) > 20 || seen[tag] {
-			return Input{}, ErrInvalidRequest
+			return nil, ErrInvalidRequest
 		}
 		seen[tag] = true
 		tags = append(tags, tag)
 	}
-	in.Tags = tags
-	return in, nil
+	return tags, nil
 }
 
 func validAvatar(value string) bool {

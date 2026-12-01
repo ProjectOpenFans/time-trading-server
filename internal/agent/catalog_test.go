@@ -19,7 +19,8 @@ func catalogFiles(t *testing.T) fstest.MapFS {
 	t.Helper()
 	return fstest.MapFS{
 		"runtime.json": {Data: []byte(`{
-			"infra_prompt":"infra.md","tools":{"get_current_time":{"description":"clock"},"get_published_buy_request":{"description":"buyer materials"}},
+			"infra_prompt":"infra.md","tools":{"get_current_time":{"description":"clock"},"get_published_buy_request":{"description":"buyer materials"},
+            "get_target_seller":{"description":"selected seller"},"preview_buy_pricing":{"description":"price preview"},"get_my_availability":{"description":"own calendar"}},
 			"skill_tool":{"description":"read","id_description":"id","already_loaded_message":"loaded","superseded_note":"latest"},
 			"defaults":{"limits":{"max_llm_calls":10,"max_tool_calls":10}}}`)},
 		"infra.md": {Data: []byte(testInfra)},

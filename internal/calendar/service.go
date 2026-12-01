@@ -224,21 +224,38 @@ func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID in
 }
 
 func (s *Service) save(ctx context.Context, userID int64, id *int64, input AvailabilityInput) (Availability, error) {
-	if !input.Slot.Valid(maxAvailabilitySpan) || (input.Repeat != "" && input.Repeat != Weekly) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Availability{}, err
+	}
+	defer tx.Rollback()
+	record, err := writeAvailability(ctx, tx, userID, id, input, s.now())
+	if err != nil {
+		return Availability{}, err
+	}
+	if err := checkOverlap(ctx, tx, userID, record); err != nil {
+		return Availability{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Availability{}, err
+	}
+	return record, nil
+}
+
+func (input AvailabilityInput) Valid() bool {
+	return input.Slot.Valid(maxAvailabilitySpan) && (input.Repeat == "" || input.Repeat == Weekly)
+}
+
+func writeAvailability(ctx context.Context, tx *sql.Tx, userID int64, id *int64, input AvailabilityInput, now time.Time) (Availability, error) {
+	if !input.Valid() {
 		return Availability{}, ErrInvalidRequest
 	}
 	kind := "once"
 	if input.Repeat == Weekly {
 		kind = Weekly
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Availability{}, err
-	}
-	defer tx.Rollback()
-
 	start, end := input.StartAt.Unix(), input.EndAt.Unix()
-	now := s.now()
+	var err error
 	var record Availability
 	if id == nil {
 		record, err = insertAvailability(ctx, tx, userID, input.Slot, kind, now)
@@ -255,27 +272,32 @@ func (s *Service) save(ctx context.Context, userID int64, id *int64, input Avail
 		return Availability{}, err
 	}
 
-	if kind == "once" {
-		var overlaps bool
-		err = tx.QueryRowContext(ctx, `
-			SELECT EXISTS (SELECT 1 FROM calendar_availabilities
-			WHERE user_id = ? AND id <> ? AND kind <> 'weekly' AND start_at < ? AND end_at > ?)`,
-			userID, record.ID, end, start).Scan(&overlaps)
-		if err != nil {
-			return Availability{}, err
-		}
-		if overlaps {
-			return Availability{}, ErrAvailabilityConflict
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Availability{}, err
-	}
 	return record, nil
 }
 
+func checkOverlap(ctx context.Context, tx *sql.Tx, userID int64, record Availability) error {
+	if record.Repeat != Weekly {
+		var overlaps bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM calendar_availabilities
+			WHERE user_id = ? AND id <> ? AND kind <> 'weekly' AND start_at < ? AND end_at > ?)`,
+			userID, record.ID, record.EndAt.Unix(), record.StartAt.Unix()).Scan(&overlaps)
+		if err != nil {
+			return err
+		}
+		if overlaps {
+			return ErrAvailabilityConflict
+		}
+	}
+	return nil
+}
+
 func (s *Service) Delete(ctx context.Context, userID, id int64) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM calendar_availabilities WHERE id = ? AND user_id = ?", id, userID)
+	return deleteRecord(ctx, s.db, userID, id)
+}
+
+func deleteRecord(ctx context.Context, exec Executor, userID, id int64) error {
+	result, err := exec.ExecContext(ctx, "DELETE FROM calendar_availabilities WHERE id = ? AND user_id = ?", id, userID)
 	if err != nil {
 		return err
 	}

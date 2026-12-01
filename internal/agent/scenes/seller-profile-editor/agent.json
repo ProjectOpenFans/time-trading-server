@@ -1,0 +1,75 @@
+{
+  "id": "seller-profile-editor",
+  "system_prompt": "system.md",
+  "single_turn": false,
+  "skills": [],
+  "tools": [
+    "get_current_time",
+    "get_my_availability"
+  ],
+  "input": {
+    "type": "string"
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "reply": {
+        "type": "string",
+        "minLength": 1
+      },
+      "tag_changes": {
+        "type": "object",
+        "properties": {
+          "add": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remove": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "availability_changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string"
+            },
+            "id": {
+              "type": "integer"
+            },
+            "scope": {
+              "type": "string"
+            },
+            "start_at": {
+              "type": "string"
+            },
+            "end_at": {
+              "type": "string"
+            },
+            "repeat": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "reply"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -25,7 +25,7 @@ type scene struct {
 
 var scenes = map[string]scene{
 	BuyRequest:  {title: "发布求购", open: buyrequest.CreateConversationDraft, cards: buyRequestCards, claim: buyrequest.ClaimConversationDraft},
-	TimeListing: {title: "上架我的时间"},
+	TimeListing: {title: "上架我的时间", cards: sellerCards},
 	Discussion:  {title: "双方讨论"},
 }
 

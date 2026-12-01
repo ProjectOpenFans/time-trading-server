@@ -223,3 +223,10 @@ CREATE TABLE IF NOT EXISTS buy_request_conversations (
     time_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (time_confirmed IN (0, 1)),
     buy_request_id INTEGER NOT NULL UNIQUE REFERENCES buy_requests(id) ON DELETE CASCADE
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS seller_profile_previews (
+    conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
+    changes TEXT NOT NULL CHECK (json_type(changes) = 'object'),
+    FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_participants(conversation_id, user_id)
+) STRICT;

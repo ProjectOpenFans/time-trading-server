@@ -56,3 +56,25 @@ type PlatformSupportOutput = string
 func (c *Client) PlatformSupport(ctx context.Context, input PlatformSupportInput) (PlatformSupportOutput, error) {
 	return callAgent[PlatformSupportOutput](ctx, c, "platform-support", "9db55820c767e5c3e5f5ccd4ba175dd48ce5976efe011e96a674e28f85e8a253", input)
 }
+
+type SellerProfileEditorInput = string
+
+type SellerProfileEditorOutput struct {
+	AvailabilityChanges *[]struct {
+		EndAt   *string `json:"end_at,omitempty"`
+		ID      *int64  `json:"id,omitempty"`
+		Op      string  `json:"op"`
+		Repeat  *string `json:"repeat,omitempty"`
+		Scope   *string `json:"scope,omitempty"`
+		StartAt *string `json:"start_at,omitempty"`
+	} `json:"availability_changes,omitempty"`
+	Reply      string `json:"reply"`
+	TagChanges *struct {
+		Add    *[]string `json:"add,omitempty"`
+		Remove *[]string `json:"remove,omitempty"`
+	} `json:"tag_changes,omitempty"`
+}
+
+func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "f902880336d1e6fbf34648eb58a0de54b590dc15e58c94c25586f4d5e07b3c74", input)
+}

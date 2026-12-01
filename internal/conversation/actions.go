@@ -111,6 +111,9 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 }
 
 func (s *Service) applyAction(ctx context.Context, tx *sql.Tx, id int64, scene string, self Participant, in ActionInput) (actionOutcome, error) {
+	if scene == TimeListing {
+		return sellerAction(ctx, tx, id, self, in)
+	}
 	if scene != BuyRequest {
 		return actionOutcome{}, ErrInvalid
 	}

@@ -1,0 +1,144 @@
+package conversation
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"time-trading-server/internal/agent"
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/profile"
+	"time-trading-server/internal/sellerprofile"
+)
+
+func sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Participant) ([]Card, error) {
+	if self.UserID == 0 {
+		return []Card{}, nil
+	}
+	e, err := sellerprofile.Read(ctx, tx, id, self.UserID)
+	if errors.Is(err, profile.ErrNotFound) {
+		return []Card{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	card, err := makeCard("seller_profile", e)
+	return []Card{card}, err
+}
+
+func sellerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, in ActionInput) (actionOutcome, error) {
+	out := actionOutcome{Action: in.Action}
+	if self.UserID <= 0 {
+		return out, auth.ErrUnauthorized
+	}
+	switch in.Action {
+	case "edit_seller_preview":
+		var patch struct {
+			sellerprofile.Changes
+			Replace bool `json:"replace"`
+		}
+		if err := decodeFields(in.Data, &patch); err != nil {
+			return out, err
+		}
+		editor, err := sellerprofile.Stage(ctx, tx, id, self.UserID, patch.Changes, patch.Replace)
+		out.After = editor
+		out.Result = "previewed"
+		return out, err
+	case "save_seller_profile":
+		if err := decodeFields(in.Data, &struct{}{}); err != nil {
+			return out, err
+		}
+		editor, err := sellerprofile.Save(ctx, tx, id, self.UserID)
+		out.After = editor.Current
+		out.Result = "saved"
+		return out, err
+	default:
+		return out, ErrInvalid
+	}
+}
+
+func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
+	var out agent.SellerProfileEditorOutput
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(out.Reply) == "" {
+		return nil, agent.ErrInvalidOutput
+	}
+	var changes sellerprofile.Changes
+	if tags := out.TagChanges; tags != nil {
+		changes.TagChanges = &sellerprofile.TagChanges{}
+		if tags.Add != nil {
+			changes.TagChanges.Add = *tags.Add
+		}
+		if tags.Remove != nil {
+			changes.TagChanges.Remove = *tags.Remove
+		}
+	}
+	if out.AvailabilityChanges != nil {
+		for _, item := range *out.AvailabilityChanges {
+			ch := sellerprofile.AvailabilityChange{Op: item.Op, ID: item.ID, Repeat: item.Repeat}
+			if item.Scope != nil {
+				ch.Scope = *item.Scope
+			}
+			for _, field := range []struct {
+				raw  *string
+				dest **time.Time
+			}{{item.StartAt, &ch.StartAt}, {item.EndAt, &ch.EndAt}} {
+				if field.raw != nil {
+					date, err := time.Parse(time.RFC3339, *field.raw)
+					if err != nil {
+						return nil, agent.ErrInvalidOutput
+					}
+					*field.dest = &date
+				}
+			}
+			changes.AvailabilityChanges = append(changes.AvailabilityChanges, ch)
+		}
+	}
+	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
+		content := ReplyContent{Text: out.Reply}
+		if out.TagChanges == nil && out.AvailabilityChanges == nil {
+			return content, nil
+		}
+		e, err := sellerprofile.Stage(ctx, tx, id, userID, changes, false)
+		if err != nil {
+			return content, err
+		}
+		if out.TagChanges != nil {
+			card, err := makeCard("seller_tags", map[string]any{"current": e.Current.Tags, "preview": e.Preview.Tags})
+			if err != nil {
+				return content, err
+			}
+			content.Cards = append(content.Cards, card)
+		}
+		if out.AvailabilityChanges != nil {
+			card, err := makeCard("seller_availability", map[string]any{"current": e.Current.Availabilities, "preview": e.Preview.Availabilities})
+			if err != nil {
+				return content, err
+			}
+			content.Cards = append(content.Cards, card)
+		}
+		return content, nil
+	}, nil
+}
+
+func sellerFeedback(err error) string {
+	switch {
+	case errors.Is(err, sellerprofile.ErrTags):
+		return "请保留 1 至 20 个不同的公开标签，每个标签最多 20 个字。"
+	case errors.Is(err, sellerprofile.ErrPreference):
+		return "最低接单价和接单偏好属于私密信息。本次可以编辑公开标签和开放时段。"
+	case errors.Is(err, sellerprofile.ErrWeeklyScope):
+		return "这个时段按周重复。目前只能调整整组周规则，本周的单次例外尚不支持。原规则已保留。"
+	case errors.Is(err, calendar.ErrAvailabilityNotFound):
+		return "找不到本人这条开放记录，请在资料面板核对时段。"
+	case errors.Is(err, calendar.ErrInvalidRequest):
+		return "请核对开放时段的起止时间、重复方式和修改范围。"
+	}
+	return ""
+}

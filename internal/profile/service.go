@@ -70,13 +70,8 @@ func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profil
 	if err != nil {
 		return Profile{}, false, err
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM profile_tags WHERE user_id = ?", userID); err != nil {
+	if err := replaceTags(ctx, tx, userID, input.Tags); err != nil {
 		return Profile{}, false, err
-	}
-	for position, tag := range input.Tags {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO profile_tags (user_id, position, tag) VALUES (?, ?, ?)", userID, position, tag); err != nil {
-			return Profile{}, false, err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Profile{}, false, err
@@ -133,4 +128,35 @@ func GetInTx(ctx context.Context, tx *sql.Tx, userID int64) (Profile, error) {
 		return Profile{}, err
 	}
 	return p, nil
+}
+
+func replaceTags(ctx context.Context, tx *sql.Tx, userID int64, tags []string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM profile_tags WHERE user_id = ?", userID); err != nil {
+		return err
+	}
+	for position, tag := range tags {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO profile_tags (user_id, position, tag) VALUES (?, ?, ?)", userID, position, tag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func UpdateTags(ctx context.Context, tx *sql.Tx, userID int64, tags []string, now time.Time) error {
+	tags, err := NormalizeTags(tags)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE profiles SET updated_at=? WHERE user_id=?", now.Unix(), userID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return replaceTags(ctx, tx, userID, tags)
 }
