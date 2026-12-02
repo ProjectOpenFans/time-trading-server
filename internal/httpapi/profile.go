@@ -1,10 +1,7 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -55,39 +52,14 @@ func (h profileHandlers) get(c *gin.Context, userID int64) {
 	c.JSON(http.StatusOK, gin.H{"profile": p})
 }
 
-func decodeProfile(body io.Reader) (profile.Input, error) {
-	var request struct {
-		profile.Input
-		Bio  json.RawMessage `json:"bio"`
-		Tags json.RawMessage `json:"tags"`
-	}
-	if !decodeJSONBody(body, &request) {
-		return profile.Input{}, profile.ErrInvalidRequest
-	}
-	if request.Bio != nil {
-		if bytes.Equal(request.Bio, []byte("null")) {
-			return profile.Input{}, profile.ErrInvalidRequest
-		}
-		if err := json.Unmarshal(request.Bio, &request.Input.Bio); err != nil {
-			return profile.Input{}, profile.ErrInvalidRequest
-		}
-	}
-	if request.Tags != nil {
-		if err := json.Unmarshal(request.Tags, &request.Input.Tags); err != nil || request.Input.Tags == nil {
-			return profile.Input{}, profile.ErrInvalidRequest
-		}
-	}
-	return request.Input, nil
-}
-
 func (h profileHandlers) update(c *gin.Context) {
-	input, err := decodeProfile(c.Request.Body)
-	if err != nil {
-		writeProfileError(c, err)
+	input, ok := decodeRequestObject[profile.Identity](c.Request.Body, false)
+	if !ok {
+		writeProfileError(c, profile.ErrInvalidRequest)
 		return
 	}
 	userID := c.MustGet(authenticatedUser).(auth.User).ID
-	p, err := h.service.Update(c.Request.Context(), userID, input)
+	p, err := h.service.Update(c.Request.Context(), userID, *input)
 	if err != nil {
 		writeProfileError(c, err)
 		return

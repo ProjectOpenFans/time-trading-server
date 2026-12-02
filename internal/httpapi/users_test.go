@@ -37,18 +37,23 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 	registered := func(id int64, handle string) map[string]any {
 		return map[string]any{
 			"user_id": float64(id), "handle": handle, "nickname": "小明", "bio": "", "city": "上海",
-			"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{},
+			"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{}, "attachment_urls": []any{}, "has_listed": false,
 		}
 	}
 	other, owner := registered(otherID, "OTHER"), registered(id, "MING")
 	items := []any{other, owner}
 	checkList(nil, items)
-	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 200)
+	input := sampleListingRequest()
+	input.Bio = "周末写 Go"
+	input.Tags = []string{"摄影", "Go"}
+	createTestListing(t, router, cookie, input)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
 		t.Fatal(err)
 	}
 	owner["bio"] = "周末写 Go"
 	owner["tags"] = []any{"摄影", "Go"}
+	owner["has_listed"] = true
+	owner["expected_hourly_rate_cents"] = float64(*input.ExpectedHourlyRateCents)
 	for _, session := range []*http.Cookie{nil, cookie, expired} {
 		checkList(session, items)
 	}
@@ -158,13 +163,13 @@ func TestUserListMethodNotAllowed(t *testing.T) {
 func TestUserListTagReadFailure(t *testing.T) {
 	router, db := authRouter(t, false)
 	cookie, _ := profileAccountWithHandle(t, router, "test@example.com", "MING")
-	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 200)
-	if _, err := db.ExecContext(t.Context(), "DROP TABLE profile_tags"); err != nil {
+	createTestListing(t, router, cookie, sampleListingRequest())
+	if _, err := db.ExecContext(t.Context(), "DROP TABLE listing_tags"); err != nil {
 		t.Fatal(err)
 	}
 	resp := profileRequest(router, "GET", usersPath, "", nil, "")
 	expectAuthError(t, resp, 500, "internal_error")
-	if strings.Contains(resp.Body.String(), "profile_tags") {
+	if strings.Contains(resp.Body.String(), "listing_tags") {
 		t.Fatalf("database details in response: %s", resp.Body.String())
 	}
 	const cursorAtEpoch = "AAAAAAAAAAAAAAAAAAAAAQ"

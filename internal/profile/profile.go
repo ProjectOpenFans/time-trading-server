@@ -34,16 +34,11 @@ func SupportedCities() []string {
 	return []string{"北京", "上海", "深圳", "杭州", "香港"}
 }
 
-type Input struct {
-	Identity
-	Bio                     string   `json:"bio"`
-	Tags                    []string `json:"tags"`
-	ExpectedHourlyRateCents *int64   `json:"expected_hourly_rate_cents,omitempty"`
-}
-
 type Profile struct {
 	UserID int64 `json:"user_id"`
-	Input
+	Identity
+	ListingFields
+	HasListed bool      `json:"has_listed"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -73,7 +68,7 @@ func (in Identity) normalize() (Identity, error) {
 		}
 		*field = strings.TrimSpace(*field)
 	}
-	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || !validAvatar(in.Avatar) {
+	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || !validHTTPURL(in.Avatar) {
 		return Identity{}, ErrInvalidRequest
 	}
 	if in.Gender != "male" && in.Gender != "female" {
@@ -85,49 +80,7 @@ func (in Identity) normalize() (Identity, error) {
 	return in, nil
 }
 
-func (in Input) normalize() (Input, error) {
-	identity, err := in.Identity.normalize()
-	if err != nil {
-		return Input{}, err
-	}
-	in.Identity = identity
-	if hasForbiddenText(in.Bio) {
-		return Input{}, ErrInvalidRequest
-	}
-	in.Bio = strings.TrimSpace(in.Bio)
-	if utf8.RuneCountInString(in.Bio) > 40 {
-		return Input{}, ErrInvalidRequest
-	}
-	if rate := in.ExpectedHourlyRateCents; rate != nil && (*rate < 1 || *rate > 100_000_000) {
-		return Input{}, ErrInvalidRequest
-	}
-	if in.Tags != nil {
-		in.Tags, err = NormalizeTags(in.Tags)
-	}
-	return in, err
-}
-
-func NormalizeTags(input []string) ([]string, error) {
-	if len(input) < 1 || len(input) > 20 {
-		return nil, ErrInvalidRequest
-	}
-	tags := make([]string, 0, len(input))
-	seen := make(map[string]bool, len(input))
-	for _, tag := range input {
-		if hasForbiddenText(tag) {
-			return nil, ErrInvalidRequest
-		}
-		tag = strings.TrimSpace(tag)
-		if tag == "" || utf8.RuneCountInString(tag) > 20 || seen[tag] {
-			return nil, ErrInvalidRequest
-		}
-		seen[tag] = true
-		tags = append(tags, tag)
-	}
-	return tags, nil
-}
-
-func validAvatar(value string) bool {
+func validHTTPURL(value string) bool {
 	if len(value) > 2048 || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 		return false
 	}

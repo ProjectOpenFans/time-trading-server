@@ -26,14 +26,9 @@ CREATE TABLE IF NOT EXISTS profiles (
         handle NOT GLOB '*[^A-Z0-9]*' AND handle GLOB '*[A-Z]*'
     ),
     nickname TEXT NOT NULL CHECK (nickname != ''),
-    bio TEXT NOT NULL DEFAULT '',
     city TEXT NOT NULL CHECK (city IN ('北京', '上海', '深圳', '杭州', '香港')),
     gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
     avatar TEXT NOT NULL CHECK (avatar != ''),
-    expected_hourly_rate_cents INTEGER CONSTRAINT profile_hourly_rate_range CHECK (
-        expected_hourly_rate_cents IS NULL OR
-        (typeof(expected_hourly_rate_cents) = 'integer' AND expected_hourly_rate_cents BETWEEN 1 AND 100000000)
-    ),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -47,8 +42,18 @@ BEGIN
     SELECT RAISE(ABORT, 'profile handle is immutable');
 END;
 
-CREATE TABLE IF NOT EXISTS profile_tags (
-    user_id INTEGER NOT NULL REFERENCES profiles(user_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS seller_listings (
+    user_id INTEGER PRIMARY KEY REFERENCES profiles(user_id) ON DELETE CASCADE,
+    first_listed_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    bio TEXT NOT NULL DEFAULT '' CHECK (length(bio) <= 20),
+    attachment_urls TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachment_urls) = 'array' AND json_array_length(attachment_urls) <= 10),
+    trading_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(trading_preferences) = 'array'),
+    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 1 AND 100000000)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS listing_tags (
+    user_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
     position INTEGER NOT NULL CHECK (position BETWEEN 0 AND 19),
     tag TEXT NOT NULL CHECK (tag != ''),
     PRIMARY KEY (user_id, position),

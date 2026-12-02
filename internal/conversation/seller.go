@@ -20,7 +20,7 @@ func (s *Service) sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		return []Card{}, nil
 	}
 	e, err := sellerprofile.Read(ctx, tx, id, self.UserID)
-	if errors.Is(err, profile.ErrNotFound) {
+	if errors.Is(err, profile.ErrNotFound) || errors.Is(err, profile.ErrListingRequired) {
 		return []Card{}, nil
 	}
 	if err != nil {
@@ -139,7 +139,7 @@ func sellerFeedback(err error) string {
 	case errors.Is(err, sellerprofile.ErrTags):
 		return "请保留 1 至 20 个不同的公开标签，每个标签最多 20 个字。"
 	case errors.Is(err, sellerprofile.ErrPreference):
-		return "最低接单价和接单偏好属于私密信息。本次可以编辑公开标签和开放时段。"
+		return "最低接单价和接单偏好属于私密信息，请在上架资料中自行编辑。"
 	case errors.Is(err, sellerprofile.ErrWeeklyScope):
 		return "这个时段按周重复。目前只能调整整组周规则，本周的单次例外尚不支持。原规则已保留。"
 	case errors.Is(err, calendar.ErrAvailabilityNotFound):

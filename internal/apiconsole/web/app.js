@@ -18,6 +18,8 @@ const editAvailabilities = document.getElementById("edit-availabilities");
 const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
 const registrationPath = "/api/auth/register";
+const listingPath = "/api/listing";
+const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch"]);
 const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
 let registrationStep = "";
 const llmPath = "/api-console/llm/complete";
@@ -65,6 +67,20 @@ field("draft_create").value = JSON.stringify({
   location: "西湖附近",
   private_notes: ""
 }, null, 2);
+
+function resetListingForms() {
+  field("listing_create").value = JSON.stringify({
+    tags: ["摄影"],
+    expected_hourly_rate_cents: 20000,
+    availabilities: [{
+      start_at: defaultTime(2, 10) + ":00+08:00",
+      end_at: defaultTime(2, 12) + ":00+08:00"
+    }]
+  }, null, 2);
+  field("listing_patch").value = "";
+}
+
+resetListingForms();
 
 function selectedRequest() {
   const { route, fields } = operation.selectedOptions[0].dataset;
@@ -168,10 +184,6 @@ examples.addEventListener("click", event => {
 
 function readValue(name) {
   const input = field(name);
-  if (name === "tags") {
-    const tags = input.value.split("\n").filter(tag => tag.trim() !== "");
-    return tags.length ? tags : undefined;
-  }
   if (name === "repeat" && input.value === "") return undefined;
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
   if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
@@ -180,9 +192,9 @@ function readValue(name) {
 
 function buildRequest(method, pattern, names) {
   let path = pattern.replace(/:(\w+)/g, (_, name) => encodeURIComponent(field(name).value));
-  if (names[0] === "draft_create" || names[0] === "draft_patch") {
+  if (jsonRequestFields.has(names[0])) {
     const json = field(names[0]).value.trim() || "{}";
-    if (!json.startsWith("{")) throw new Error("委托字段须为 JSON 对象");
+    if (!json.startsWith("{")) throw new Error("请求字段须为 JSON 对象");
     return {path, body: parseExactJSON(json)};
   }
   if (names.includes("action_type")) {
@@ -273,14 +285,14 @@ function applyResponse(pattern, data) {
   if (pattern === "/api/auth/logout") {
     identity.textContent = "当前未登录";
   }
+  if ([registrationPath, "/api/auth/login", "/api/auth/logout"].includes(pattern)) resetListingForms();
   if (data?.availability) fillAvailability(data.availability);
   if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar.availabilities);
   if (pattern === "/api/profile" && data?.profile) {
     const profile = data.profile;
-    for (const name of ["handle", "nickname", "city", "gender", "bio", "avatar", "expected_hourly_rate_cents"]) {
+    for (const name of ["handle", "nickname", "city", "gender", "avatar"]) {
       field(name).value = profile[name] ?? "";
     }
-    field("tags").value = profile.tags.join("\n");
   }
   if (pattern.startsWith("/api/users/:userId/")) field("seller_id").value = field("userId").value;
   if (data?.booking) {
@@ -346,7 +358,7 @@ form.addEventListener("submit", async event => {
     let data;
     if (raw && response.headers.get("Content-Type")?.includes("application/json")) {
       try {
-        data = pattern === llmPath || pattern.startsWith("/api/buy-requests") || pattern.startsWith("/api/conversations") ? parseExactJSON(raw) : JSON.parse(raw);
+        data = pattern === llmPath || pattern === listingPath || pattern.startsWith("/api/buy-requests") || pattern.startsWith("/api/conversations") ? parseExactJSON(raw) : JSON.parse(raw);
       } catch {
         return;
       }

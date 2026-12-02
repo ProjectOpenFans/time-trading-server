@@ -23,8 +23,8 @@ func TestAvatarURLHostAndPort(t *testing.T) {
 	} {
 		t.Run(tc.authority, func(t *testing.T) {
 			url := "https://" + tc.authority + "/a.png"
-			if got := validAvatar(url); got != tc.valid {
-				t.Errorf("validAvatar(%q) = %v, want %v", url, got, tc.valid)
+			if got := validHTTPURL(url); got != tc.valid {
+				t.Errorf("validHTTPURL(%q) = %v, want %v", url, got, tc.valid)
 			}
 		})
 	}

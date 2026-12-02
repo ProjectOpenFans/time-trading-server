@@ -17,8 +17,8 @@ import (
 )
 
 const ownProfilePath = "/api/profile"
-const firstProfileBody = `{"handle":"MING","nickname":"小明","bio":"周末写 Go","city":"上海","gender":"male","avatar":"https://example.com/a.png","tags":["摄影","Go"]}`
-const secondProfileBody = `{"handle":"MING","nickname":"小红","bio":"工作日","city":"北京","gender":"female","avatar":"http://example.com/b.png","tags":["Go","音乐","摄影"]}`
+const firstProfileBody = `{"handle":"MING","nickname":"小明","city":"上海","gender":"male","avatar":"https://example.com/a.png"}`
+const secondProfileBody = `{"handle":"MING","nickname":"小红","city":"北京","gender":"female","avatar":"http://example.com/b.png"}`
 
 func profileRequest(router http.Handler, method, path, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -64,7 +64,10 @@ func expectProfile(t *testing.T, resp *httptest.ResponseRecorder, status int) pr
 		t.Fatal(err)
 	}
 	fields := wire["profile"]
-	expected := []string{"user_id", "handle", "nickname", "bio", "city", "gender", "avatar", "tags", "created_at", "updated_at"}
+	expected := []string{"user_id", "handle", "nickname", "bio", "city", "gender", "avatar", "tags", "attachment_urls", "has_listed", "created_at", "updated_at"}
+	if string(fields["has_listed"]) == "true" {
+		expected = append(expected, "expected_hourly_rate_cents")
+	}
 	if len(wire) != 1 || len(fields) != len(expected) {
 		t.Fatalf("unexpected profile response: %s", resp.Body.String())
 	}
@@ -92,17 +95,21 @@ func TestProfileFlowAndOwnership(t *testing.T) {
 	bob, bobID := profileAccountWithHandle(t, router, "bob@example.com", "BOB")
 	publicPath := fmt.Sprintf("/api/users/%d/profile", aliceID)
 	registered := expectProfile(t, profileRequest(router, "GET", ownProfilePath, "", alice, ""), 200)
-	if registered.UserID != aliceID || registered.Handle != "MING" || registered.Nickname != "小明" || registered.Bio != "" || registered.Tags == nil || len(registered.Tags) != 0 {
+	if registered.UserID != aliceID || registered.Handle != "MING" || registered.Nickname != "小明" || registered.HasListed || registered.Bio != "" || registered.Tags == nil || len(registered.Tags) != 0 {
 		t.Fatalf("registered profile: %+v", registered)
 	}
 	if got := expectProfile(t, profileRequest(router, "GET", publicPath, "", nil, ""), 200); !reflect.DeepEqual(got, registered) {
 		t.Fatalf("public profile after registration: %+v", got)
 	}
 	expectAuthError(t, profileRequest(router, "GET", "/api/users/9223372036854775807/profile", "", nil, ""), 404, "profile_not_found")
+	input := sampleListingRequest()
+	input.Bio = "周末写 Go"
+	listing := createTestListing(t, router, alice, input)
 	first := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, alice, ""), 200)
 	bobBody := strings.Replace(firstProfileBody, `"MING"`, `"BOB"`, 1)
 	other := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, bobBody, bob, ""), 200)
-	if first.UserID != aliceID || other.UserID != bobID || first.Bio != "周末写 Go" || first.CreatedAt != registered.CreatedAt {
+	if first.UserID != aliceID || other.UserID != bobID || !first.HasListed || other.HasListed ||
+		!reflect.DeepEqual(first.ListingFields, listing.ListingFields) || first.CreatedAt != registered.CreatedAt {
 		t.Fatalf("updated profiles: %+v, %+v", first, other)
 	}
 	for _, resp := range []*httptest.ResponseRecorder{
@@ -113,15 +120,16 @@ func TestProfileFlowAndOwnership(t *testing.T) {
 			t.Fatalf("read = %+v, want %+v", got, first)
 		}
 	}
-	body := strings.Replace(secondProfileBody, `"bio":"工作日",`, "", 1)
+	body := secondProfileBody
 	forged := strings.Replace(body, "{", fmt.Sprintf(`{"user_id":%d,`, bobID), 1)
 	expectAuthError(t, profileRequest(router, "PUT", ownProfilePath, forged, alice, ""), 400, "invalid_request")
 	updated := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, body, alice, ""), 200)
-	var want profile.Input
+	var want profile.Identity
 	if err := json.Unmarshal([]byte(body), &want); err != nil {
 		t.Fatal(err)
 	}
-	if updated.UserID != aliceID || updated.CreatedAt != first.CreatedAt || !reflect.DeepEqual(updated.Input, want) {
+	if updated.UserID != aliceID || updated.CreatedAt != first.CreatedAt || updated.Identity != want ||
+		!reflect.DeepEqual(updated.ListingFields, listing.ListingFields) {
 		t.Fatalf("updated = %+v, want input %+v", updated, want)
 	}
 	if got := expectProfile(t, profileRequest(router, "GET", publicPath, "", bob, ""), 200); !reflect.DeepEqual(got, updated) {
@@ -132,29 +140,38 @@ func TestProfileFlowAndOwnership(t *testing.T) {
 	}
 }
 
-func TestProfileInputErrorsAndTagLimits(t *testing.T) {
+func TestListingTagLimits(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, _ := profileAccountWithHandle(t, router, "test@example.com", "MING")
 	tags := make([]string, 21)
 	for i := range tags {
 		tags[i] = strconv.Itoa(21 - i)
 	}
-	withTags := func(tags []string) string {
-		raw, err := json.Marshal(tags)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Replace(firstProfileBody, `["摄影","Go"]`, string(raw), 1)
-	}
-	first := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, withTags(tags[:1]), cookie, ""), 200)
+	input := sampleListingRequest()
+	input.Tags = tags[:1]
+	first := createTestListing(t, router, cookie, input)
 	if !reflect.DeepEqual(first.Tags, tags[:1]) {
 		t.Fatalf("first tags = %v", first.Tags)
 	}
-	body := strings.Replace(withTags(tags[:20]), "周末写 Go", "", 1)
-	saved := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, body+" \n", cookie, ""), 200)
+	changeTags := func(values []string) *httptest.ResponseRecorder {
+		return profileRequest(router, "PATCH", listingPath, listingJSON(t, map[string][]string{"tags": values})+" \n", cookie, "")
+	}
+	saved := expectListing(t, changeTags(tags[:20]), 200)
 	if saved.Bio != "" || !reflect.DeepEqual(saved.Tags, tags[:20]) {
 		t.Fatalf("expected empty bio and twenty ordered tags, got %+v", saved)
 	}
+	for _, invalid := range [][]string{nil, {}, tags, {"Go", " Go "}, {" "}, {"Go\r"}, {strings.Repeat("字", 21)}} {
+		expectAuthError(t, changeTags(invalid), 400, "invalid_listing_tags")
+	}
+	if got := expectListing(t, profileRequest(router, "GET", listingPath, "", cookie, ""), 200); !reflect.DeepEqual(got, saved) {
+		t.Fatalf("stored after invalid update = %+v, want %+v", got, saved)
+	}
+}
+
+func TestProfileInputErrors(t *testing.T) {
+	router, _ := authRouter(t, false)
+	cookie, _ := profileAccountWithHandle(t, router, "test@example.com", "MING")
+	saved := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 200)
 	for _, body := range []string{
 		"", "{", "null", "[]", firstProfileBody + "{}", firstProfileBody + "x",
 		strings.Replace(firstProfileBody, "{", `{"extra":true,`, 1),
@@ -162,10 +179,10 @@ func TestProfileInputErrorsAndTagLimits(t *testing.T) {
 		strings.Replace(firstProfileBody, "{", `{"created_at":0,`, 1),
 		strings.Replace(firstProfileBody, "小明", "\xff", 1),
 		strings.Replace(firstProfileBody, "小明", `小明\n`, 1),
-		strings.Replace(firstProfileBody, `"周末写 Go"`, "null", 1),
-		strings.Replace(firstProfileBody, `"周末写 Go"`, "42", 1),
 		strings.Replace(firstProfileBody, "https://example.com/a.png", "", 1),
-		withTags(nil), withTags([]string{}), withTags(tags), withTags([]string{"Go", " Go "}),
+		strings.Replace(firstProfileBody, "{", `{"tags":["摄影"],`, 1),
+		strings.Replace(firstProfileBody, "{", `{"bio":"周末写 Go",`, 1),
+		strings.Replace(firstProfileBody, "{", `{"expected_hourly_rate_cents":20000,`, 1),
 	} {
 		expectAuthError(t, profileRequest(router, "PUT", ownProfilePath, body, cookie, ""), 400, "invalid_request")
 	}
@@ -231,12 +248,12 @@ func TestConcurrentProfileUpdates(t *testing.T) {
 	for i := range saved {
 		result := <-results
 		saved[i] = expectProfile(t, result.resp, 200)
-		var want profile.Input
+		var want profile.Identity
 		if err := json.Unmarshal([]byte(result.body), &want); err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(saved[i].Input, want) {
-			t.Fatalf("response = %+v, submitted %+v", saved[i].Input, want)
+		if saved[i].Identity != want {
+			t.Fatalf("response = %+v, submitted %+v", saved[i].Identity, want)
 		}
 	}
 	if got := expectProfile(t, profileRequest(router, "GET", ownProfilePath, "", cookie, ""), 200); !reflect.DeepEqual(got, saved[0]) && !reflect.DeepEqual(got, saved[1]) {

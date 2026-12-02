@@ -62,7 +62,7 @@ func (s *Service) RegisterWithClaim(ctx context.Context, input Registration, cla
 	if err != nil {
 		return Session{}, err
 	}
-	if err := profile.CreateInTx(ctx, tx, user.ID, profile.Input{Identity: input.Identity}, now); err != nil {
+	if err := profile.CreateInTx(ctx, tx, user.ID, input.Identity, now); err != nil {
 		return Session{}, err
 	}
 	return commitSession(ctx, tx, user, string(hash), now.Unix(), claim)

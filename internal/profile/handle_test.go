@@ -28,7 +28,7 @@ func TestConcurrentHandleClaim(t *testing.T) {
 	results := make(chan error, 2)
 	for i, handle := range []string{"Tom7", "tOm7"} {
 		go func() {
-			input := sampleInput()
+			input := sampleIdentity()
 			input.Handle = handle
 			<-start
 			results <- createTestProfile(ctx, s, int64(i+1), input)

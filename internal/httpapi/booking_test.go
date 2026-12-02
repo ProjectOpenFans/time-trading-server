@@ -101,6 +101,9 @@ func TestBookingHTTPCalendarFlow(t *testing.T) {
 	buyer, buyerID := profileAccount(t, router, "buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "seller@example.com")
 	other, otherID := profileAccount(t, router, "other@example.com")
+	enableTestCalendar(t, router, buyer)
+	enableTestCalendar(t, router, seller)
+	enableTestCalendar(t, router, other)
 	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	open := calendar.Slot{StartAt: start, EndAt: start.Add(3 * time.Hour)}
 	slot := calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}
@@ -195,6 +198,7 @@ func TestBookingHTTPSellerSlotsStayPublicAfterReschedulingAndRejection(t *testin
 	buyer, _ := profileAccount(t, router, "offer-buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "offer-seller@example.com")
 	other, _ := profileAccount(t, router, "offer-other@example.com")
+	enableTestCalendar(t, router, seller)
 	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	first := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	second := calendar.Slot{StartAt: start.Add(24 * time.Hour), EndAt: first.EndAt.Add(24 * time.Hour)}
@@ -255,6 +259,7 @@ func TestBookingHTTPAccessAndTransitions(t *testing.T) {
 	seller, sellerID := profileAccount(t, router, "s@example.com")
 	other, otherID := profileAccount(t, router, "o@example.com")
 	expired, expiredID := profileAccount(t, router, "expired@example.com")
+	enableTestCalendar(t, router, seller)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at=0 WHERE user_id=?", expiredID); err != nil {
 		t.Fatal(err)
 	}
@@ -320,6 +325,7 @@ func TestBookingHTTPAccessAndTransitions(t *testing.T) {
 func TestBookingHTTPList(t *testing.T) {
 	router, db := authRouter(t, false)
 	who, actor := profileAccount(t, router, "list@example.com")
+	enableTestCalendar(t, router, who)
 	_, peer := profileAccount(t, router, "peer@example.com")
 	_, third := profileAccount(t, router, "third@example.com")
 	first := seedPastBooking(t, db, actor, peer)
@@ -371,6 +377,7 @@ func TestBookingHTTPInputsAndDatabaseFailure(t *testing.T) {
 	router, db := authRouter(t, false)
 	buyer, _ := profileAccount(t, router, "inputs@example.com")
 	seller, id := profileAccount(t, router, "seller@example.com")
+	enableTestCalendar(t, router, seller)
 	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	valid := bookingBody(id, slot)
@@ -427,6 +434,7 @@ func TestBookingHTTPConsecutiveOffers(t *testing.T) {
 	router, _ := authRouter(t, false)
 	buyer, _ := profileAccount(t, router, "resubmit-buyer@example.com")
 	seller, sellerID := profileAccount(t, router, "resubmit-seller@example.com")
+	enableTestCalendar(t, router, seller)
 	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)

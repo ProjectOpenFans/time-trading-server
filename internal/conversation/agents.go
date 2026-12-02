@@ -47,7 +47,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 				return state.textReply(actor, id, "请先登录，再编辑本人的公开标签和可交易时间。"), nil
 			}
 			if len(state.cards) == 0 {
-				return state.textReply(actor, id, "请先建立公开资料，再回来编辑标签和可交易时间。"), nil
+				return state.textReply(actor, id, "请先完成首次上架，再回来编辑标签和可交易时间。"), nil
 			}
 			var seller sellerprofile.Editor
 			if err := json.Unmarshal(state.cards[0].Data, &seller); err != nil {

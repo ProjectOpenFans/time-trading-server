@@ -10,6 +10,7 @@ type SearchItem struct {
 	Handle                  string `json:"handle"`
 	Nickname                string `json:"nickname"`
 	Avatar                  string `json:"avatar"`
+	HasListed               bool   `json:"has_listed"`
 	Bio                     string `json:"bio"`
 	ExpectedHourlyRateCents *int64 `json:"expected_hourly_rate_cents,omitempty"`
 }
@@ -22,10 +23,10 @@ func (s *Service) Search(ctx context.Context, query string) ([]SearchItem, error
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT user_id, handle, nickname, avatar, bio, expected_hourly_rate_cents
-		FROM profiles
-		WHERE instr(handle, upper(?1)) = 1 OR instr(nickname, ?1) > 0
-		ORDER BY (handle = upper(?1)) DESC, (nickname = ?1) DESC, created_at DESC, user_id DESC
+		SELECT p.user_id, p.handle, p.nickname, p.avatar, l.user_id IS NOT NULL, coalesce(l.bio, ''), l.expected_hourly_rate_cents
+		FROM profiles p LEFT JOIN seller_listings l ON l.user_id = p.user_id
+		WHERE instr(p.handle, upper(?1)) = 1 OR instr(p.nickname, ?1) > 0
+		ORDER BY (p.handle = upper(?1)) DESC, (p.nickname = ?1) DESC, p.created_at DESC, p.user_id DESC
 		LIMIT 10`, query)
 	if err != nil {
 		return nil, err
@@ -35,7 +36,7 @@ func (s *Service) Search(ctx context.Context, query string) ([]SearchItem, error
 	items := []SearchItem{}
 	for rows.Next() {
 		var item SearchItem
-		if err := rows.Scan(&item.UserID, &item.Handle, &item.Nickname, &item.Avatar, &item.Bio, &item.ExpectedHourlyRateCents); err != nil {
+		if err := rows.Scan(&item.UserID, &item.Handle, &item.Nickname, &item.Avatar, &item.HasListed, &item.Bio, &item.ExpectedHourlyRateCents); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

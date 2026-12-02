@@ -71,6 +71,7 @@ func expectAvailability(t *testing.T, resp *httptest.ResponseRecorder, status in
 func TestCalendarHTTPFlow(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, userID := profileAccount(t, router, "calendar@example.com")
+	enableTestCalendar(t, router, cookie)
 	public := fmt.Sprintf("/api/users/%d/calendar", userID)
 	morning := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 2).Add(10 * time.Hour)
 	at := func(minutes int) time.Time { return morning.Add(time.Duration(minutes) * time.Minute) }
@@ -142,6 +143,8 @@ func TestCalendarHTTPAccessAndPrivacy(t *testing.T) {
 	if id != 1 || empty.Code != 200 || empty.Body.String() != unknown.Body.String() {
 		t.Fatalf("empty calendar changed after registration: %d %s", empty.Code, empty.Body.String())
 	}
+	enableTestCalendar(t, router, owner)
+	enableTestCalendar(t, router, other)
 
 	slot := calendar.Slot{StartAt: from, EndAt: to}
 	body := availabilityBody(slot)
@@ -191,6 +194,7 @@ func TestCalendarHTTPAccessAndPrivacy(t *testing.T) {
 func TestCalendarHTTPInputs(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, _ := profileAccount(t, router, "inputs@example.com")
+	enableTestCalendar(t, router, cookie)
 	const start = "2026-11-25T10:00:00Z"
 	const end = "2026-11-25T10:15:00Z"
 	const valid = `{"start_at":"` + start + `","end_at":"` + end + `"}`
@@ -244,6 +248,7 @@ func TestCalendarHTTPInputs(t *testing.T) {
 func TestCalendarHTTPDatabaseFailures(t *testing.T) {
 	router, db := authRouter(t, false)
 	cookie, _ := profileAccount(t, router, "failure@example.com")
+	enableTestCalendar(t, router, cookie)
 	from := time.Now().UTC().Truncate(time.Hour).Add(48 * time.Hour)
 	slot := calendar.Slot{StartAt: from, EndAt: from.Add(time.Hour)}
 	body := availabilityBody(slot)

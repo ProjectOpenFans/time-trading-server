@@ -111,9 +111,13 @@
         "nickname": "小林",
         "city": "上海",
         "gender": "female",
+        "avatar": "https://placehold.co/128x128/png?text=Lin"
+      },
+      "listing": {
         "bio": "想把周末留给摄影和设计。",
-        "avatar": "https://placehold.co/128x128/png?text=Lin",
-        "tags": ["摄影", "设计"]
+        "tags": ["摄影", "设计"],
+        "expected_hourly_rate_cents": 18000,
+        "availabilities": [{"days_ahead": 6, "start_hour": 15, "end_hour": 17}]
       }
     },
     {
@@ -124,15 +128,19 @@
         "nickname": "周远",
         "city": "杭州",
         "gender": "male",
-        "bio": "可以一起练习街头摄影，也可以聊聊怎么选片。",
-        "avatar": "https://placehold.co/128x128/png?text=Zhou",
-        "tags": ["街头摄影", "选片"],
-        "expected_hourly_rate_cents": 20000
+        "avatar": "https://placehold.co/128x128/png?text=Zhou"
       },
-      "availabilities": [
-        {"days_ahead": 2, "start_hour": 10, "end_hour": 13},
-        {"days_ahead": 4, "start_hour": 14, "end_hour": 17}
-      ]
+      "listing": {
+        "bio": "一起练习街头摄影和选片。",
+        "tags": ["街头摄影", "选片"],
+        "expected_hourly_rate_cents": 20000,
+        "attachment_urls": ["https://placehold.co/600x400/png?text=Portfolio", "https://example.test/work/portfolio.pdf"],
+        "trading_preferences": ["优先接街头摄影练习"],
+        "availabilities": [
+          {"days_ahead": 2, "start_hour": 10, "end_hour": 13},
+          {"days_ahead": 4, "start_hour": 14, "end_hour": 17}
+        ]
+      }
     },
     {
       "key": "designer",
@@ -142,15 +150,17 @@
         "nickname": "乔一",
         "city": "上海",
         "gender": "female",
-        "bio": "陪你梳理作品集里的设计决策。",
-        "avatar": "https://placehold.co/128x128/png?text=Qiao",
-        "tags": ["产品设计", "作品集"],
-        "expected_hourly_rate_cents": 30000
+        "avatar": "https://placehold.co/128x128/png?text=Qiao"
       },
-      "availabilities": [
-        {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 17, "repeat": "weekly"},
-        {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
-      ]
+      "listing": {
+        "bio": "陪你梳理作品集里的设计决策。",
+        "tags": ["产品设计", "作品集"],
+        "expected_hourly_rate_cents": 30000,
+        "availabilities": [
+          {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 17, "repeat": "weekly"},
+          {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
+        ]
+      }
     },
     {
       "key": "newcomer",
@@ -171,12 +181,13 @@
         "nickname": "阿远",
         "city": "杭州",
         "gender": "male",
-        "bio": "周末在西湖边跑步。",
-        "avatar": "https://placehold.co/128x128/png?text=Yuan",
-        "tags": ["跑步"],
-        "expected_hourly_rate_cents": 80000
+        "avatar": "https://placehold.co/128x128/png?text=Yuan"
       },
-      "availabilities": [{"days_ahead": 2, "start_hour": 5, "end_hour": 8}]
+      "listing": {
+        "tags": ["跑步"],
+        "expected_hourly_rate_cents": 80000,
+        "availabilities": [{"days_ahead": 2, "start_hour": 5, "end_hour": 8}]
+      }
     }
   ],
   "buy_requests": [

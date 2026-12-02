@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -12,12 +11,8 @@ func TestExpectedHourlyRate(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, id := profileAccountWithHandle(t, router, "rate@example.com", "MING")
 	publicPath := fmt.Sprintf("/api/users/%d/profile", id)
-	put := func(value string) *httptest.ResponseRecorder {
-		body := firstProfileBody
-		if value != "" {
-			body = strings.TrimSuffix(body, "}") + `,"expected_hourly_rate_cents":` + value + "}"
-		}
-		return profileRequest(router, "PUT", ownProfilePath, body, cookie, "")
+	update := func(value string) *httptest.ResponseRecorder {
+		return profileRequest(router, "PATCH", listingPath, `{"expected_hourly_rate_cents":`+value+"}", cookie, "")
 	}
 	type rateField struct {
 		Rate json.RawMessage `json:"expected_hourly_rate_cents"`
@@ -50,32 +45,32 @@ func TestExpectedHourlyRate(t *testing.T) {
 		}
 	}
 
-	checkDetail(put("20000"), 200, "20000")
+	createTestListing(t, router, cookie, sampleListingRequest())
 	checkReads("20000")
-	checkDetail(put("1"), 200, "1")
-	for _, invalid := range []string{"0", "-1", "1.5", `"20000"`, "9223372036854775808"} {
-		expectAuthError(t, put(invalid), 400, "invalid_request")
+	if updated := expectListing(t, update("1"), 200); *updated.ExpectedHourlyRateCents != 1 {
+		t.Fatal(updated)
+	}
+	for _, invalid := range []string{"0", "-1", "1.5", `"20000"`, "9223372036854775808", "null"} {
+		expectAuthError(t, update(invalid), 400, "invalid_listing_expected_hourly_rate_cents")
 	}
 	checkReads("1")
-	checkDetail(put("null"), 200, "")
-	checkReads("")
-	checkDetail(put("25000"), 200, "25000")
-	checkDetail(put(""), 200, "")
-	checkReads("")
+	if updated := expectListing(t, update("25000"), 200); *updated.ExpectedHourlyRateCents != 25000 {
+		t.Fatal(updated)
+	}
+	checkReads("25000")
+	expectListing(t, profileRequest(router, "PATCH", listingPath, `{"bio":"更新简介"}`, cookie, ""), 200)
+	checkReads("25000")
 }
 
 func TestExpectedHourlyRateUpperBound(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, id := profileAccountWithHandle(t, router, "limit@example.com", "MING")
-	put := func(rate string) *httptest.ResponseRecorder {
-		body := strings.TrimSuffix(firstProfileBody, "}") + `,"expected_hourly_rate_cents":` + rate + "}"
-		return profileRequest(router, "PUT", ownProfilePath, body, cookie, "")
-	}
-	if resp := put("100000000"); resp.Code != 200 {
-		t.Fatalf("at maximum: %d %s", resp.Code, resp.Body.String())
-	}
+	input := sampleListingRequest()
+	input.ExpectedHourlyRateCents = new(int64(100_000_000))
+	createTestListing(t, router, cookie, input)
 	for _, rate := range []string{"100000001", "9223372036854775807"} {
-		expectAuthError(t, put(rate), 400, "invalid_request")
+		expectAuthError(t, profileRequest(router, "PATCH", listingPath, `{"expected_hourly_rate_cents":`+rate+"}", cookie, ""),
+			400, "invalid_listing_expected_hourly_rate_cents")
 	}
 	resp := profileRequest(router, "GET", fmt.Sprintf("/api/users/%d/profile", id), "", nil, "")
 	var body struct {

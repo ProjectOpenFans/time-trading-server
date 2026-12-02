@@ -14,6 +14,8 @@ func TestWeeklyCalendarHTTPManagement(t *testing.T) {
 	router, _ := authRouter(t, false)
 	owner, ownerID := profileAccount(t, router, "weekly@example.com")
 	other, _ := profileAccount(t, router, "other-weekly@example.com")
+	enableTestCalendar(t, router, owner)
+	enableTestCalendar(t, router, other)
 	const week = 7 * 24 * time.Hour
 	start := time.Now().UTC().Truncate(24 * time.Hour).Add(72*time.Hour + 10*time.Hour + 3*time.Minute)
 	first := calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}

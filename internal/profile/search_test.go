@@ -14,7 +14,7 @@ func TestSearchHandlePrefixAndNicknameSubstring(t *testing.T) {
 		{"ANN", "安娜"}, {"ANNA", "小ann同学"}, {"ZHOU35", "ann"},
 		{"XANN", "阿远_100%"}, {"7ANN", "周远山"},
 	} {
-		input := sampleInput()
+		input := sampleIdentity()
 		input.Handle, input.Nickname = p.handle, p.nickname
 		if err := createTestProfile(t.Context(), s, int64(i+1), input); err != nil {
 			t.Fatal(err)
@@ -52,7 +52,7 @@ func TestSearchHandlePrefixAndNicknameSubstring(t *testing.T) {
 func TestSearchRanksExactMatchBeforeLimitingToTen(t *testing.T) {
 	s := newProfileService(t)
 	s.now = func() time.Time { return time.Unix(1, 0) }
-	input := sampleInput()
+	input := sampleIdentity()
 	input.Handle = "USER"
 	if err := createTestProfile(t.Context(), s, 1, input); err != nil {
 		t.Fatal(err)

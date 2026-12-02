@@ -51,10 +51,15 @@
             <optgroup label="资料与用户">
               <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
-              <option data-route="PUT /api/profile" data-fields="handle nickname city gender bio avatar tags expected_hourly_rate_cents">保存我的资料</option>
+              <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar">保存基础资料</option>
               <option data-route="GET /api/users" data-fields="limit cursor">用户列表</option>
               <option data-route="GET /api/users/search" data-fields="query">搜索用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
+            </optgroup>
+            <optgroup label="我的上架">
+              <option data-route="POST /api/listing" data-fields="listing_create">首次上架</option>
+              <option data-route="GET /api/listing">查看上架资料</option>
+              <option data-route="PATCH /api/listing" data-fields="listing_patch">更新上架资料</option>
             </optgroup>
             <optgroup label="日历与开放时段">
               <option data-route="GET /api/calendar" data-fields="from to">查看我的日历</option>
@@ -127,15 +132,14 @@
           <label>委托状态<select name="request_status"><option value="">全部</option><option value="draft">草稿</option><option value="published">已发布</option></select></label>
           <label class="wide">草稿字段（JSON，可留空。发布须有标题，选线下时还须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
+          <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
+          <label class="wide">要更新的上架字段（JSON，时价单位为分。空数组可以清除附件或交易倾向）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":[]}'></textarea></label>
           <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
           <label>城市<select name="city" required>{{range .Cities}}<option value="{{.}}"{{if eq . "上海"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
-          <label>期望时薪（分，留空清除）<input name="expected_hourly_rate_cents" type="number" step="any"></label>
-          <label class="wide">简介<input name="bio"></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
-          <label class="wide">标签（每行一个，留空保留原值）<textarea name="tags" rows="2"></textarea></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
           <label>状态<select name="status"><option value="">全部</option><option value="pending">待处理</option><option value="accepted">已接受</option><option value="rejected">已拒绝</option><option value="cancelled">已取消</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>

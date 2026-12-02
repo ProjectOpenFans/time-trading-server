@@ -238,6 +238,8 @@ func writeConversationError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, profile.ErrNotFound):
 		writeProfileError(c, err)
+	case errors.Is(err, profile.ErrListingRequired):
+		writeListingError(c, err)
 	case errors.Is(err, sellerprofile.ErrNotOwner):
 		writeError(c, http.StatusNotFound, "conversation_not_found", "未找到这段会话")
 	case errors.Is(err, sellerprofile.ErrTags), errors.Is(err, sellerprofile.ErrPreference):

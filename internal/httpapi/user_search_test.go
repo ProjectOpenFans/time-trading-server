@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -28,16 +27,15 @@ func TestPublicUserSearch(t *testing.T) {
 	owner, id := profileAccountWithHandle(t, router, "ming@example.com", "MING")
 	result := []map[string]any{{
 		"user_id": float64(id), "handle": "MING", "nickname": "小明",
-		"bio": "", "avatar": "https://example.com/a.png",
+		"bio": "", "avatar": "https://example.com/a.png", "has_listed": false,
 	}}
 	check("@mi", result)
 	check("上海", []map[string]any{})
-	expectProfile(t, profileRequest(router, http.MethodPut, ownProfilePath, firstProfileBody, owner, ""), 200)
+	input := sampleListingRequest()
+	input.Bio = "周末写 Go"
+	createTestListing(t, router, owner, input)
 	result[0]["bio"] = "周末写 Go"
-	priced := strings.TrimSuffix(firstProfileBody, "}") + `,"expected_hourly_rate_cents":20000}`
-	if resp := profileRequest(router, http.MethodPut, ownProfilePath, priced, owner, ""); resp.Code != 200 {
-		t.Fatalf("set hourly rate: %d %s", resp.Code, resp.Body.String())
-	}
+	result[0]["has_listed"] = true
 	result[0]["expected_hourly_rate_cents"] = float64(20000)
 	check("明", result)
 }

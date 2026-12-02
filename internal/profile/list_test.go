@@ -23,10 +23,12 @@ func addListUsers(t *testing.T, s *Service, ids ...int64) {
 func saveListProfile(t *testing.T, s *Service, id, second int64, tags ...string) {
 	t.Helper()
 	s.now = func() time.Time { return time.Unix(second, 0) }
-	input := sampleInput()
+	input := sampleIdentity()
 	input.Handle = fmt.Sprintf("USER%d", id)
-	input.Tags = tags
 	if err := createTestProfile(t.Context(), s, id, input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateListing(t.Context(), id, sampleListing(s.now(), tags...)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -117,10 +119,8 @@ func TestListAcrossProfileWrites(t *testing.T) {
 	saveListProfile(t, s, 8, 100, "eight")
 	saveListProfile(t, s, 15, 100, "fifteen")
 	s.now = func() time.Time { return time.Unix(200, 0) }
-	edited := sampleInput()
-	edited.Handle = "USER7"
-	edited.Tags = []string{"edited"}
-	if _, err := s.Update(t.Context(), 7, edited); err != nil {
+	edited := []string{"edited"}
+	if _, err := s.UpdateListing(t.Context(), 7, ListingPatch{Tags: &edited}); err != nil {
 		t.Fatal(err)
 	}
 	second := expectListPage(t, s, 2, first.Next, 8, 7)

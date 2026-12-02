@@ -77,6 +77,9 @@ func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	if err != nil {
 		return e, err
 	}
+	if !p.HasListed {
+		return e, profile.ErrListingRequired
+	}
 	records, err := calendar.OpenRecords(ctx, tx, userID)
 	if err != nil {
 		return e, err
@@ -319,7 +322,7 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, *statechan
 	now := time.Now()
 	if len(p.Tags.Add)+len(p.Tags.Remove) > 0 {
 		if err := profile.UpdateTags(ctx, tx, userID, e.Preview.Tags, now); err != nil {
-			if errors.Is(err, profile.ErrInvalidRequest) {
+			if errors.Is(err, profile.ErrListingTags) {
 				return e, nil, ErrTags
 			}
 			return e, nil, err

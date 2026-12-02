@@ -51,10 +51,16 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	router.GET("/api/users/search", profileAPI.search)
 	router.GET("/api/users/:userId/profile", profileAPI.getPublic)
 
+	listingAPI := listingHandlers{service: profiles}
+	router.GET("/api/listing", authenticated, listingAPI.get)
+	listingWrites := router.Group("/api/listing", checkOrigin(), authenticated)
+	listingWrites.POST("", listingAPI.create)
+	listingWrites.PATCH("", listingAPI.update)
+
 	calendarAPI := calendarHandlers{service: calendars}
 	router.GET("/api/calendar", authenticated, calendarAPI.getOwn)
 	router.GET("/api/users/:userId/calendar", calendarAPI.getPublic)
-	availabilityWrites := router.Group("/api/calendar/availabilities", checkOrigin(), authenticated)
+	availabilityWrites := router.Group("/api/calendar/availabilities", checkOrigin(), authenticated, requireListing(profiles))
 	availabilityWrites.POST("", calendarAPI.create)
 	availabilityWrites.PUT("/:availabilityId", calendarAPI.update)
 	availabilityWrites.DELETE("/:availabilityId", calendarAPI.delete)

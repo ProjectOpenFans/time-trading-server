@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
@@ -18,7 +19,7 @@ import (
 
 func TestProfileProjectionFields(t *testing.T) {
 	mapped := map[string]string{"nickname": "nickname", "bio": "bio", "city": "city", "gender": "gender", "tags": "tags", "expected_hourly_rate_cents": "expected_hourly_rate"}
-	ignored := []string{"avatar", "user_id", "handle", "created_at", "updated_at"}
+	ignored := []string{"avatar", "user_id", "handle", "created_at", "updated_at", "has_listed", "attachment_urls"}
 	remaining := make(map[string]bool)
 	view := reflect.TypeFor[selfProfileView]()
 	for field := range view.Fields() {
@@ -64,11 +65,7 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 		}
 	}
 	profiles := profile.NewService(db)
-	rate := int64(20000)
-	input := profile.Input{
-		Identity: profile.Identity{Handle: "LIN", Nickname: `林 "青" <user>`, City: "上海", Gender: "female", Avatar: "https://example.test/pic"},
-		Bio:      "旧简介", Tags: []string{"<photo>"}, ExpectedHourlyRateCents: &rate,
-	}
+	input := profile.Identity{Handle: "LIN", Nickname: `林 "青" <user>`, City: "上海", Gender: "female", Avatar: "https://example.test/pic"}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,13 +77,24 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	other := input
 	other.Handle = "BOB"
 	other.Nickname = "other"
-	other.Tags = []string{"design"}
-	other.ExpectedHourlyRateCents = nil
 	if err := profile.CreateInTx(ctx, tx, 2, other, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
+	}
+	const bio = "旧简介"
+	const preference = "仅自己可见的偏好"
+	start := time.Now().UTC().Truncate(time.Hour).Add(24 * time.Hour)
+	for i, tag := range []string{"<photo>", "design"} {
+		_, err := profiles.CreateListing(ctx, int64(i+1), profile.ListingInput{
+			ListingFields:      profile.ListingFields{Bio: bio, Tags: []string{tag}, ExpectedHourlyRateCents: new(int64(20000 + 10000*i))},
+			TradingPreferences: []string{preference},
+			Availabilities:     []calendar.AvailabilityInput{{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	reg := NewRegistry(profiles, time.Now)
 	calls := 0
@@ -106,6 +114,11 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		messages := model.requests[index].Messages
+		for _, message := range messages {
+			if strings.Contains(string(message), preference) || strings.Contains(string(message), "trading_preferences") {
+				t.Fatal("private preferences reached the profile provider")
+			}
+		}
 		if firstSystem == nil {
 			firstSystem = messages[0]
 		}
@@ -136,14 +149,14 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 			}
 			return result
 		}
-		if p["nickname"] != nickname || p["gender"] != "female" || p["city"] != "上海" || p["bio"] != input.Bio {
+		if p["nickname"] != nickname || p["gender"] != "female" || p["city"] != "上海" || p["bio"] != bio {
 			t.Fatal(p)
 		}
 		if user == 1 {
 			if len(p) != 7 || p["expected_hourly_rate"] != "200.00 元/小时" || !reflect.DeepEqual(p["tags"], []any{"<photo>"}) {
 				t.Fatal(p)
 			}
-		} else if len(p) != 6 || !reflect.DeepEqual(p["tags"], []any{"design"}) {
+		} else if len(p) != 7 || p["expected_hourly_rate"] != "300.00 元/小时" || !reflect.DeepEqual(p["tags"], []any{"design"}) {
 			t.Fatal(p)
 		}
 		return result

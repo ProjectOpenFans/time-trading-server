@@ -3,7 +3,6 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
@@ -48,15 +47,10 @@ func TestRegistrationRequiresCompleteProfile(t *testing.T) {
 	expectAuthError(t, authRequest(router, "POST", "login", signInBody, nil, ""), 401, "invalid_credentials")
 	cookie := expectCookie(t, authRequest(router, "POST", "register", signUpBody, nil, ""), 201, 2592000, false)
 	expectRowCounts(t, db, 1, 1)
-	var tags, availability int
-	err := db.QueryRow(`SELECT (SELECT count(*) FROM profile_tags), (SELECT count(*) FROM calendar_availabilities)`).Scan(&tags, &availability)
-	if err != nil || tags != 0 || availability != 0 {
-		t.Fatalf("registered tags = %d, availability = %d, error = %v", tags, availability, err)
-	}
-	body := strings.Replace(firstProfileBody, `,"tags":["摄影","Go"]`, "", 1)
-	saved := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, body, cookie, ""), 200)
-	if saved.Tags == nil || len(saved.Tags) != 0 || saved.Bio != "周末写 Go" {
-		t.Fatalf("saved profile without tags: %+v", saved)
+	expectListingRows(t, db, [3]int{})
+	saved := expectProfile(t, profileRequest(router, "PUT", ownProfilePath, secondProfileBody, cookie, ""), 200)
+	if saved.HasListed || len(saved.Tags) != 0 || saved.ExpectedHourlyRateCents != nil || saved.Nickname != "小红" {
+		t.Fatalf("saved profile before listing: %+v", saved)
 	}
 }
 

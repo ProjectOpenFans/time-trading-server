@@ -15,7 +15,9 @@ type ListCursor struct {
 
 type ListItem struct {
 	UserID int64 `json:"user_id"`
-	Input
+	Identity
+	ListingFields
+	HasListed bool `json:"has_listed"`
 }
 
 type ListPage struct {
@@ -50,13 +52,13 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor) (ListPage, error) {
-	query := `SELECT user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at FROM profiles`
+	query := "SELECT " + publicProfileColumns + publicProfileFrom
 	var args []any
 	if after != nil {
-		query += ` WHERE (created_at, user_id) < (?, ?)`
+		query += ` WHERE (p.created_at, p.user_id) < (?, ?)`
 		args = append(args, after.CreatedAt, after.UserID)
 	}
-	query += ` ORDER BY created_at DESC, user_id DESC LIMIT ?`
+	query += ` ORDER BY p.created_at DESC, p.user_id DESC LIMIT ?`
 	args = append(args, limit+1)
 
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -72,13 +74,12 @@ func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor)
 			page.Next = &last
 			continue
 		}
-		var item ListItem
-		if err := rows.Scan(&item.UserID, &item.Handle, &item.Nickname, &item.Bio, &item.City, &item.Gender, &item.Avatar, &item.ExpectedHourlyRateCents, &last.CreatedAt); err != nil {
+		p, err := scanPublicProfile(rows)
+		if err != nil {
 			return ListPage{}, err
 		}
-		item.Tags = []string{}
-		page.Items = append(page.Items, item)
-		last.UserID = item.UserID
+		page.Items = append(page.Items, ListItem{UserID: p.UserID, Identity: p.Identity, ListingFields: p.ListingFields, HasListed: p.HasListed})
+		last = ListCursor{CreatedAt: p.CreatedAt.Unix(), UserID: p.UserID}
 	}
 	return page, rows.Err()
 }
@@ -95,7 +96,7 @@ func loadListTags(ctx context.Context, tx *sql.Tx, items []ListItem) error {
 	}
 	placeholders := "?" + strings.Repeat(", ?", len(ids)-1)
 	rows, err := tx.QueryContext(ctx, `
-		SELECT user_id, tag FROM profile_tags
+		SELECT user_id, tag FROM listing_tags
 		WHERE user_id IN (`+placeholders+`) AND position < 3
 		ORDER BY user_id, position`, ids...)
 	if err != nil {

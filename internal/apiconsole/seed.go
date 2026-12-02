@@ -35,6 +35,12 @@ type seedAvailability struct {
 	Repeat string `json:"repeat"`
 }
 
+type seedListing struct {
+	profile.ListingFields
+	TradingPreferences []string           `json:"trading_preferences"`
+	Availabilities     []seedAvailability `json:"availabilities"`
+}
+
 func (s seedSlot) relativeTo(now time.Time) calendar.Slot {
 	year, month, day := now.Date()
 	return calendar.Slot{
@@ -60,10 +66,10 @@ type testSeed struct {
 	Password      string             `json:"password"`
 	LLMExamples   []llmExample       `json:"llm_examples"`
 	Accounts      []struct {
-		Key            string             `json:"key"`
-		Email          string             `json:"email"`
-		Profile        profile.Input      `json:"profile"`
-		Availabilities []seedAvailability `json:"availabilities"`
+		Key     string           `json:"key"`
+		Email   string           `json:"email"`
+		Profile profile.Identity `json:"profile"`
+		Listing *seedListing     `json:"listing"`
 	} `json:"accounts"`
 	Bookings []struct {
 		Buyer      string   `json:"buyer"`
@@ -82,7 +88,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations ...*conversation.Service) (pageData, error) {
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations ...*conversation.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -101,7 +107,7 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		}
 		session, err := accounts.Register(ctx, auth.Registration{
 			Credentials: auth.Credentials{Email: account.Email, Password: seed.Password},
-			Identity:    account.Profile.Identity,
+			Identity:    account.Profile,
 		})
 		if err != nil {
 			return pageData{}, fmt.Errorf("register %s: %w", account.Key, err)
@@ -110,15 +116,15 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			return pageData{}, fmt.Errorf("close registration session for %s: %w", account.Key, err)
 		}
 		id := session.User.ID
-		if account.Profile.Bio != "" || account.Profile.Tags != nil || account.Profile.ExpectedHourlyRateCents != nil {
-			if _, err := profiles.Update(ctx, id, account.Profile); err != nil {
-				return pageData{}, fmt.Errorf("edit profile for %s: %w", account.Key, err)
+		if listing := account.Listing; listing != nil {
+			input := profile.ListingInput{ListingFields: listing.ListingFields, TradingPreferences: listing.TradingPreferences}
+			for _, slot := range listing.Availabilities {
+				input.Availabilities = append(input.Availabilities, calendar.AvailabilityInput{
+					Slot: slot.relativeTo(now), Repeat: slot.Repeat,
+				})
 			}
-		}
-		for _, available := range account.Availabilities {
-			input := calendar.AvailabilityInput{Slot: available.relativeTo(now), Repeat: available.Repeat}
-			if _, err := calendars.Create(ctx, id, input); err != nil {
-				return pageData{}, fmt.Errorf("create availability for %s: %w", account.Key, err)
+			if _, err := profiles.CreateListing(ctx, id, input); err != nil {
+				return pageData{}, fmt.Errorf("create listing for %s: %w", account.Key, err)
 			}
 		}
 		userIDs[account.Key] = id

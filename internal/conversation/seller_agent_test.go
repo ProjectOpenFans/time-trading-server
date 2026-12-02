@@ -25,15 +25,23 @@ func setupSeller(t *testing.T) (*Service, *sql.DB, Actor, int64) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	input := profile.Input{
-		Identity: profile.Identity{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female", Avatar: "https://example.test/q.jpg"},
-		Tags:     []string{"摄影"},
-	}
+	input := profile.Identity{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female", Avatar: "https://example.test/q.jpg"}
 	if err := profile.CreateInTx(t.Context(), tx, actor.UserID, input, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	err = tx.Commit()
 	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Truncate(time.Hour).Add(24 * time.Hour)
+	_, err = profile.NewService(db).CreateListing(t.Context(), actor.UserID, profile.ListingInput{
+		ListingFields:  profile.ListingFields{Tags: []string{"摄影"}, ExpectedHourlyRateCents: new(int64(12300))},
+		Availabilities: []calendar.AvailabilityInput{{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM calendar_availabilities WHERE user_id=?", actor.UserID); err != nil {
 		t.Fatal(err)
 	}
 	id := openChat(t, s, actor, TimeListing).Conversation.ID
@@ -80,7 +88,10 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	if !slices.Equal(after.Current.Tags, []string{"摄影"}) || after.Pending == nil || len(after.Preview.Availabilities) != 2 {
 		t.Fatal(after)
 	}
-	if _, err := db.Exec("UPDATE profiles SET nickname='新昵称',expected_hourly_rate_cents=12345 WHERE user_id=?", a.UserID); err != nil {
+	if _, err := db.Exec("UPDATE profiles SET nickname='新昵称' WHERE user_id=?", a.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := profile.NewService(db).UpdateListing(ctx, a.UserID, profile.ListingPatch{ExpectedHourlyRateCents: new(int64(12345))}); err != nil {
 		t.Fatal(err)
 	}
 	act(t, s, a, id, "fix", "edit_seller_preview", fmt.Sprintf(`{"availability_changes":[{"op":"update","id":%d,"start_at":%q,"end_at":%q}]}`, before.Preview.Availabilities[0].ID, end.Format(time.RFC3339), end.Add(time.Hour).Format(time.RFC3339)))
