@@ -108,6 +108,19 @@ func (h conversationHandlers) get(c *gin.Context) {
 	c.JSON(http.StatusOK, d)
 }
 
+func (h conversationHandlers) delete(c *gin.Context) {
+	id, ok := parsePositiveID(c.Param("id"))
+	if !ok || !emptyQuery(c.Request.URL.RawQuery) {
+		writeConversationError(c, conversation.ErrInvalid)
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), conversationActor(c), id); err != nil {
+		writeConversationError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (h conversationHandlers) send(c *gin.Context) {
 	id, ok := parsePositiveID(c.Param("id"))
 	if !ok || !emptyQuery(c.Request.URL.RawQuery) {

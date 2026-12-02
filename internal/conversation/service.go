@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/buyrequest"
 )
 
 const guestMatch = "guest_hash IN (SELECT value FROM json_each(?))"
@@ -34,6 +35,33 @@ func (s *Service) CreateDiscussion(ctx context.Context, firstID, secondID int64)
 	}
 	detail, _, err := s.create(ctx, Actor{UserID: firstID}, Discussion, secondID)
 	return detail, err
+}
+
+func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := lockConversation(ctx, tx, id); err != nil {
+		return err
+	}
+	_, scene, err := viewer(ctx, tx, actor, id)
+	if err != nil {
+		return err
+	}
+	if scene != BuyRequest && scene != TimeListing {
+		return ErrNotFound
+	}
+	if scene == BuyRequest {
+		if err := buyrequest.DeleteConversationDraft(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM conversations WHERE id = ?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func guestCredential(ctx context.Context, tx *sql.Tx, actor Actor) (hash, issued string, err error) {

@@ -73,3 +73,47 @@ func TestConsoleConversationSamples(t *testing.T) {
 		}
 	})
 }
+
+func TestConsoleConversationDeletionSamples(t *testing.T) {
+	withAPIConsoleSession(t, func(h http.Handler, _ *http.Cookie) {
+		ctx := t.Context()
+		const path = "/api/conversations"
+		page := serverRequest(ctx, h, "GET", "/api-console", "", nil)
+		html := page.Body.String()
+		if !strings.Contains(html, `data-route="DELETE /api/conversations/:conversationId"`) {
+			t.Fatal("missing delete operation")
+		}
+		login := serverRequest(ctx, h, "POST", "/api/auth/login", `{"email":"newcomer@example.test","password":"time-trading-demo"}`, nil)
+		if login.Code != 200 || len(login.Result().Cookies()) != 1 {
+			t.Fatal(login.Body)
+		}
+		owner := login.Result().Cookies()[0]
+		for _, sample := range []struct{ scene, label, preview string }{
+			{conversation.BuyRequest, "新用户的求购会话 · 未发布草稿", "已记下主题。"},
+			{conversation.TimeListing, "新用户的卖出会话 · 尚无消息", ""},
+		} {
+			list := serverRequest(ctx, h, "GET", path+"?scene="+sample.scene, "", owner)
+			var history struct{ Items []conversation.Summary }
+			if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &history) != nil {
+				t.Fatal(list.Body)
+			}
+			var id int64
+			for _, item := range history.Items {
+				shortcut := fmt.Sprintf(`data-example-conversation="%d">%s</button>`, item.ID, sample.label)
+				if strings.Contains(html, shortcut) && item.LastMessagePreview == sample.preview {
+					id = item.ID
+					break
+				}
+			}
+			if id == 0 {
+				t.Fatalf("missing sample %q: %s", sample.label, list.Body)
+			}
+			target := fmt.Sprintf("%s/%d", path, id)
+			resp := serverRequest(ctx, h, "DELETE", target, "", owner)
+			if resp.Code != 204 || resp.Body.Len() != 0 {
+				t.Fatalf("delete sample: HTTP %d %s", resp.Code, resp.Body)
+			}
+			requireLLMError(t, serverRequest(ctx, h, "GET", target, "", owner), 404, "conversation_not_found")
+		}
+	})
+}

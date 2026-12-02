@@ -313,16 +313,33 @@ function sellerPanel(data, form, submit) {
   return panel;
 }
 
-export function showConversation(root, pattern, data, field, navigate) {
+export function showConversation(root, method, pattern, data, field, navigate) {
   const detailRoute = "GET /api/conversations/:conversationId";
+  const brokerScene = scene => scene === "buy_request" || scene === "time_listing";
+  function deleteButton(id) {
+    const remove = button("删除会话", () => {
+      field("conversationId").value = numberText(id);
+      navigate("DELETE /api/conversations/:conversationId", true);
+    });
+    remove.setAttribute("aria-label", "删除会话 #" + numberText(id));
+    return remove;
+  }
+  if (method === "DELETE") {
+    field("conversationId").value = "";
+    root.append(element("p", "会话已删除。"), button("查看会话列表", () => navigate("GET /api/conversations", true)));
+    return;
+  }
   if (pattern === "/api/conversations" && data.items) {
-    const list = element("div");
-    list.className = "example-buttons";
-    for (const item of data.items) list.append(button("#" + numberText(item.id) + " " + item.title + " · " + (item.last_message_preview || "尚无消息"), () => {
-      field("conversationId").value = numberText(item.id);
-      navigate(detailRoute, true);
-    }));
-    root.append(list);
+    for (const item of data.items) {
+      const row = element("article");
+      row.append(button("#" + numberText(item.id) + " " + item.title + " · " + (item.last_message_preview || "尚无消息"), () => {
+        field("conversationId").value = numberText(item.id);
+        navigate(detailRoute, true);
+      }));
+      if (brokerScene(item.scene)) row.append(deleteButton(item.id));
+      root.append(row);
+    }
+    if (!data.items.length) root.append(element("p", "暂无会话。"));
     return;
   }
   if (data.conversation) field("conversationId").value = numberText(data.conversation.id);
@@ -348,6 +365,10 @@ export function showConversation(root, pattern, data, field, navigate) {
     navigate("POST /api/conversations/:conversationId/messages", false);
     field("text").focus();
   }), button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
+  const brokerChat = data.conversation
+    ? brokerScene(data.conversation.scene)
+    : data.pinned_cards?.some(card => ["buy_request", "seller_profile"].includes(card.type));
+  if (data.conversation && brokerChat) root.append(deleteButton(data.conversation.id));
   for (const card of data.pinned_cards || []) {
     const form = editorForm(card.version, submit, restored);
     if (card.type === "buy_request") root.append(buyerPanel(card.data, form));
@@ -355,9 +376,6 @@ export function showConversation(root, pattern, data, field, navigate) {
     else root.append(snapshot(card));
   }
   const messages = data.messages?.items ?? data.items ?? [data.message, data.reply].filter(Boolean);
-  const brokerChat = data.conversation
-    ? ["buy_request", "time_listing"].includes(data.conversation.scene)
-    : data.pinned_cards?.some(card => ["buy_request", "seller_profile"].includes(card.type));
   if (messages.length) root.append(element("h3", "会话历史"));
   for (const message of messages) {
     const item = element("article");

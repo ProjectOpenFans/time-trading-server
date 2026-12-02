@@ -37,6 +37,11 @@ func CreateConversationDraft(ctx context.Context, tx *sql.Tx, conversationID, bu
 	return err
 }
 
+func DeleteConversationDraft(ctx context.Context, tx *sql.Tx, conversationID int64) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM buy_requests WHERE published_at IS NULL AND "+conversationRequest, conversationID)
+	return err
+}
+
 func ConversationDraft(ctx context.Context, tx *sql.Tx, conversationID, viewerID int64, guestHash string) (BuyRequest, error) {
 	row := tx.QueryRowContext(ctx, "SELECT "+columns+" FROM buy_requests WHERE "+conversationRequest+
 		" AND (buyer_id = ? OR guest_hash = ?)", conversationID, viewerID, guestHash)

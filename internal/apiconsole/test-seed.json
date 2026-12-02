@@ -71,6 +71,17 @@
         {"client_action_id": "tags", "action": "edit_seller_preview", "data": {"tag_changes": {"add": ["夜景摄影"]}}},
         {"client_action_id": "save", "action": "save_seller_profile", "data": {"expected_version": "{panel.version}"}}
       ]
+    },
+    {
+      "label": "新用户的求购会话 · 未发布草稿",
+      "scene": "buy_request", "owner": "newcomer",
+      "messages": [
+        {"client_message_id": "design-critique", "text": "想预约一次设计方案点评。", "reply": {"text": "已记下主题。", "draft": {"title": "设计方案点评"}}}
+      ]
+    },
+    {
+      "label": "新用户的卖出会话 · 尚无消息",
+      "scene": "time_listing", "owner": "newcomer"
     }
   ],
   "llm_examples": [

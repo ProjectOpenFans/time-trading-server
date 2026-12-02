@@ -248,11 +248,11 @@ function showAvailabilityEdits(records) {
   }
 }
 
-function applyResponse(pattern, data) {
+function applyResponse(method, pattern, data) {
   if (pattern.startsWith("/api/conversations")) {
     const root = document.getElementById("conversation-result");
     root.replaceChildren();
-    showConversation(root, pattern, data, field, (route, send) => {
+    showConversation(root, method, pattern, data, field, (route, send) => {
       operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
       selectOperation();
       if (send) form.requestSubmit();
@@ -319,7 +319,9 @@ form.addEventListener("submit", async event => {
     field("register_nickname").focus();
     return;
   }
-  const panelAction = pattern.endsWith("/actions") || pattern.endsWith("/retry");
+  const deletingConversation = method === "DELETE" && pattern === "/api/conversations/:conversationId";
+  if (deletingConversation && !window.confirm("删除会话 #" + field("conversationId").value + "？消息和这段会话里尚未发布的求购草稿或待保存的卖出预览将一并删除。")) return;
+  const panelAction = deletingConversation || pattern.endsWith("/actions") || pattern.endsWith("/retry");
   resetPreview(method + " " + pattern, "请求中…", panelAction);
   const panel = document.getElementById("conversation-result");
   panel.inert = panelAction;
@@ -366,7 +368,7 @@ form.addEventListener("submit", async event => {
     }
     if (response.ok) {
       if (pattern === llmPath) llmForm.receive(body, data);
-      else applyResponse(pattern, data);
+      else applyResponse(method, pattern, data);
     }
     if (!response.ok && panelAction && data?.message) {
       const root = document.getElementById("conversation-result");
