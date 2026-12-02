@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -26,16 +27,39 @@ const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
 	WHERE link.conversation_id = c.id AND r.published_at IS NULL))`
 
 const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
+	(SELECT m.text FROM conversation_messages m
+		WHERE c.scene IN ('buy_request', 'time_listing') AND m.conversation_id = c.id AND m.client_message_id IS NOT NULL
+		ORDER BY m.id LIMIT 1),
 	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
 		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), ''), ` + readOnly
+
+func firstMessageTitle(text string) string {
+	const maxChars = 24
+	text = strings.TrimSpace(text)
+	count := 0
+	for offset := range text {
+		if count == maxChars {
+			return text[:offset] + "…"
+		}
+		count++
+	}
+	return text
+}
 
 func scanSummary(row scanner) (Summary, error) {
 	var s Summary
 	var created, activity int64
-	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &s.LastMessagePreview, &s.ReadOnly)
+	var firstMessage sql.NullString
+	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &firstMessage, &s.LastMessagePreview, &s.ReadOnly)
+	if err != nil {
+		return Summary{}, err
+	}
+	if firstMessage.Valid {
+		s.Title = firstMessageTitle(firstMessage.String)
+	}
 	s.CreatedAt = time.UnixMicro(created).UTC()
 	s.LastActivityAt = time.UnixMicro(activity).UTC()
-	return s, err
+	return s, nil
 }
 
 func requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {

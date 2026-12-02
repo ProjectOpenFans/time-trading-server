@@ -336,7 +336,10 @@ export function showConversation(root, method, pattern, data, field, navigate) {
   if (pattern === "/api/conversations" && data.items) {
     for (const item of data.items) {
       const row = element("article");
-      row.append(button("#" + numberText(item.id) + " " + item.title + (item.read_only ? " · 只读" : "") + " · " + (item.last_message_preview || "尚无消息"), () => {
+      const label = ["#" + numberText(item.id) + " " + item.title];
+      if (item.read_only) label.push("只读");
+      if (item.last_message_preview !== item.title) label.push(item.last_message_preview || "尚无消息");
+      row.append(button(label.join(" · "), () => {
         field("conversationId").value = numberText(item.id);
         navigate(detailRoute, true);
       }));
@@ -346,7 +349,10 @@ export function showConversation(root, method, pattern, data, field, navigate) {
     if (!data.items.length) root.append(element("p", "暂无会话。"));
     return;
   }
-  if (data.conversation) field("conversationId").value = numberText(data.conversation.id);
+  if (data.conversation) {
+    field("conversationId").value = numberText(data.conversation.id);
+    root.append(element("h3", data.conversation.title));
+  }
   const id = field("conversationId").value;
   if (!id) return;
   let lastAttempt;

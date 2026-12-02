@@ -33,7 +33,7 @@
       "scene": "buy_request", "owner": "designer",
       "messages": [
         {
-          "client_message_id": "portfolio-200", "text": "想聊作品集，预算 200 元。",
+          "client_message_id": "portfolio-200", "text": "想请设计师帮我看看准备投实习的作品集，聊聊哪些项目值得保留，预算 200 元。",
           "reply": {"text": "已把预算写入草稿。", "draft": {"title": "作品集交流", "expected_total_price_cents": 20000}, "snapshot": true}
         },
         {
