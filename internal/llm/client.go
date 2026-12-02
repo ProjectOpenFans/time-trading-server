@@ -14,7 +14,10 @@ import (
 	"unicode/utf8"
 )
 
-const maxResponseBytes = 16 << 20
+const (
+	tencentInferenceHost = "freeinference.qq.com"
+	maxResponseBytes     = 16 << 20
+)
 
 type UpstreamError struct {
 	StatusCode int
@@ -36,10 +39,7 @@ type Client struct {
 
 func NewClient(baseURL, apiKey, model string) (*Client, error) {
 	if baseURL == "" {
-		baseURL = "https://api.deepseek.com"
-	}
-	if model == "" {
-		model = "deepseek-flash"
+		baseURL = "https://" + tencentInferenceHost + "/v1"
 	}
 	if err := ValidateModel(model); err != nil {
 		return nil, err
@@ -47,6 +47,13 @@ func NewClient(baseURL, apiKey, model string) (*Client, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
 		return nil, errors.New("invalid LLM base URL")
+	}
+	if model == "" {
+		if strings.EqualFold(base.Hostname(), tencentInferenceHost) {
+			model = "deepseek-v4.1-flash"
+		} else {
+			model = "deepseek-flash"
+		}
 	}
 	return &Client{
 		endpoint: base.JoinPath("chat/completions").String(),

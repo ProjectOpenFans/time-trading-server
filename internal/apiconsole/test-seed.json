@@ -89,7 +89,7 @@
     },
     {
       "label": "函数调用与回填",
-      "model": "deepseek-flash",
+      "model": "deepseek-v4.1-flash",
       "prompt": "请调用 get_room_temperature 查询书房的温度，拿到工具结果后告诉我温度。",
       "tools": [{
         "type": "function",
