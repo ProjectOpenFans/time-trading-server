@@ -134,7 +134,7 @@
           <label class="wide">草稿字段（JSON，可留空。发布须有标题，选线下时还须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
           <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
-          <label class="wide">要更新的上架字段（JSON，时价单位为分。空数组可以清除附件或交易倾向）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":[]}'></textarea></label>
+          <label class="wide">要更新的上架字段（JSON，时价单位为分。用 null 清除简介、附件或交易倾向，省略字段会保留原值）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":null}'></textarea></label>
           <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>

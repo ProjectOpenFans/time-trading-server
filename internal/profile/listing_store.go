@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -33,8 +34,8 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 	if err != nil {
 		return Listing{}, err
 	}
-	l.FirstListedAt = time.Unix(firstListed, 0).UTC()
-	l.UpdatedAt = time.Unix(updated, 0).UTC()
+	l.FirstListedAt = time.UnixMicro(firstListed).UTC()
+	l.UpdatedAt = time.UnixMicro(updated).UTC()
 	if err := json.Unmarshal(attachments, &l.AttachmentURLs); err != nil {
 		return Listing{}, err
 	}
@@ -46,26 +47,49 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 }
 
 func applyListingChanges(ctx context.Context, tx *sql.Tx, userID int64, changes listingChanges, now time.Time) error {
-	result, err := tx.ExecContext(ctx, `
-		UPDATE seller_listings SET bio=coalesce(?, bio), attachment_urls=coalesce(?, attachment_urls),
-			trading_preferences=coalesce(?, trading_preferences), expected_hourly_rate_cents=coalesce(?, expected_hourly_rate_cents),
-			updated_at=?
-		WHERE user_id=?
-	`, changes.bio, changes.attachments, changes.preferences, changes.rate, now.Unix(), userID)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count == 0 {
+	var bio, urls string
+	var rate int64
+	err := tx.QueryRowContext(ctx, `
+		UPDATE seller_listings SET trading_preferences=coalesce(?, trading_preferences), updated_at=max(updated_at, ?)
+		WHERE user_id=? RETURNING bio, attachment_urls, expected_hourly_rate_cents
+	`, changes.preferences, now.UnixMicro(), userID).Scan(&bio, &urls, &rate)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrListingRequired
 	}
+	if err != nil {
+		return err
+	}
+	publicChanged := changes.bio != nil && *changes.bio != bio ||
+		changes.attachments != nil && *changes.attachments != urls ||
+		changes.rate != nil && *changes.rate != rate
+	if publicChanged {
+		_, err := tx.ExecContext(ctx, `UPDATE seller_listings SET bio=coalesce(?, bio), attachment_urls=coalesce(?, attachment_urls),
+			expected_hourly_rate_cents=coalesce(?, expected_hourly_rate_cents) WHERE user_id=?`, changes.bio, changes.attachments, changes.rate, userID)
+		if err != nil {
+			return err
+		}
+	}
 	if changes.tags != nil {
-		return replaceTags(ctx, tx, userID, changes.tags)
+		tags, err := readTags(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(tags, changes.tags) {
+			if err := replaceTags(ctx, tx, userID, changes.tags); err != nil {
+				return err
+			}
+			publicChanged = true
+		}
+	}
+	if publicChanged {
+		return touchPublicProfile(ctx, tx, userID, now)
 	}
 	return nil
+}
+
+func touchPublicProfile(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) error {
+	_, err := tx.ExecContext(ctx, "UPDATE profiles SET updated_at=max(updated_at, ?) WHERE user_id=?", now.UnixMicro(), userID)
+	return err
 }
 
 func readTags(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error) {

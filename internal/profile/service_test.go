@@ -178,3 +178,42 @@ func TestListingTagRollbackAndCascade(t *testing.T) {
 		t.Fatalf("after cascade: profiles = %d, listings = %d, tags = %d, slots = %d, error = %v", profiles, listings, tags, slots, err)
 	}
 }
+
+func TestPublicProfileTimestampTracksPublicListingChanges(t *testing.T) {
+	s := newProfileService(t)
+	now := time.Unix(100, 0).UTC()
+	s.now = func() time.Time { return now }
+	ctx := t.Context()
+	if err := createTestProfile(ctx, s, 1, sampleIdentity()); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want time.Time) {
+		t.Helper()
+		got, err := s.GetByUserID(ctx, 1)
+		if err != nil || !got.UpdatedAt.Equal(want) {
+			t.Fatalf("public updated_at = %v, want %v, err = %v", got.UpdatedAt, want, err)
+		}
+	}
+	now = now.Add(time.Millisecond)
+	if _, err := s.CreateListing(ctx, 1, sampleListing(now, "摄影")); err != nil {
+		t.Fatal(err)
+	}
+	check(now)
+	for _, patch := range []ListingPatch{
+		{Tags: &[]string{"设计"}}, {Bio: new("新简介")}, {ExpectedHourlyRateCents: new(int64(23000))},
+		{AttachmentURLs: &[]string{"https://example.test/photo.jpg"}},
+	} {
+		now = now.Add(time.Millisecond)
+		if _, err := s.UpdateListing(ctx, 1, patch); err != nil {
+			t.Fatal(err)
+		}
+		check(now)
+	}
+	lastPublic := now
+	now = now.Add(time.Millisecond)
+	private, err := s.UpdateListing(ctx, 1, ListingPatch{TradingPreferences: &[]string{"私密"}, Bio: new("新简介"), Tags: &[]string{"设计"}})
+	if err != nil || !private.UpdatedAt.Equal(now) {
+		t.Fatal(private, err)
+	}
+	check(lastPublic)
+}

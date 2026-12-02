@@ -43,7 +43,7 @@ func CreateInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, n
 		INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(handle) DO NOTHING
-	`, userID, input.Handle, input.Nickname, input.City, input.Gender, input.Avatar, at, at)
+	`, userID, input.Handle, input.Nickname, input.City, input.Gender, input.Avatar, at, now.UnixMicro())
 	if err != nil {
 		return err
 	}
@@ -69,9 +69,9 @@ func (s *Service) Update(ctx context.Context, userID int64, input Identity) (Pro
 	defer tx.Rollback()
 
 	result, err := tx.ExecContext(ctx, `
-		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar = ?, updated_at = ?
+		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar = ?, updated_at = max(updated_at, ?)
 		WHERE user_id = ? AND handle = ?
-	`, input.Nickname, input.City, input.Gender, input.Avatar, s.now().Unix(), userID, input.Handle)
+	`, input.Nickname, input.City, input.Gender, input.Avatar, s.now().UnixMicro(), userID, input.Handle)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -133,7 +133,7 @@ func scanPublicProfile(row interface{ Scan(...any) error }) (Profile, error) {
 		return Profile{}, err
 	}
 	p.CreatedAt = time.Unix(createdAt, 0).UTC()
-	p.UpdatedAt = time.Unix(updatedAt, 0).UTC()
+	p.UpdatedAt = time.UnixMicro(updatedAt).UTC()
 	p.Tags = []string{}
 	return p, nil
 }

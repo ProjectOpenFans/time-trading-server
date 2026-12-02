@@ -188,6 +188,30 @@ func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
 	}
 }
 
+func TestListingPatchNullClearsOnlyProvidedOptionalFields(t *testing.T) {
+	h, _ := authRouter(t, false)
+	owner, _ := profileAccount(t, h, "clear-listing@example.test")
+	input := sampleListingRequest()
+	input.Bio = "周末练摄影"
+	input.AttachmentURLs = []string{"https://example.test/work.pdf"}
+	input.TradingPreferences = []string{"周末"}
+	createTestListing(t, h, owner, input)
+	patch := func(body string) profile.Listing {
+		return expectListing(t, profileRequest(h, "PATCH", listingPath, body, owner, ""), 200)
+	}
+	got := patch(`{"trading_preferences":null}`)
+	if got.TradingPreferences == nil || len(got.TradingPreferences) != 0 || got.Bio != input.Bio || !reflect.DeepEqual(got.AttachmentURLs, input.AttachmentURLs) {
+		t.Fatal(got)
+	}
+	got = patch(`{"bio":null,"attachment_urls":null}`)
+	if got.Bio != "" || got.AttachmentURLs == nil || len(got.AttachmentURLs) != 0 || !reflect.DeepEqual(got.Tags, input.Tags) || *got.ExpectedHourlyRateCents != *input.ExpectedHourlyRateCents {
+		t.Fatal(got)
+	}
+	for _, field := range []string{"tags", "expected_hourly_rate_cents"} {
+		expectAuthError(t, profileRequest(h, "PATCH", listingPath, fmt.Sprintf(`{%q:null}`, field), owner, ""), 400, "invalid_listing_"+field)
+	}
+}
+
 func TestListingPublicFieldsAndPrivatePreferences(t *testing.T) {
 	router, _ := authRouter(t, false)
 	owner, id := profileAccountWithHandle(t, router, "private-listing@example.com", "MING")

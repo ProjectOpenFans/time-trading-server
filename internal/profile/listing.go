@@ -168,7 +168,7 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO seller_listings (user_id, first_listed_at, updated_at, bio, attachment_urls, trading_preferences, expected_hourly_rate_cents)
 		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING
-	`, userID, now.Unix(), now.Unix(), changes.bio, changes.attachments, changes.preferences, changes.rate)
+	`, userID, now.UnixMicro(), now.UnixMicro(), changes.bio, changes.attachments, changes.preferences, changes.rate)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -194,6 +194,9 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	}
 	if !open {
 		return Listing{}, ErrListingAvailability
+	}
+	if err := touchPublicProfile(ctx, tx, userID, now); err != nil {
+		return Listing{}, err
 	}
 	return commitListing(ctx, tx, userID)
 }

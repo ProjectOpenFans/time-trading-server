@@ -66,30 +66,40 @@ func (h listingHandlers) get(c *gin.Context) {
 	writeListing(c, http.StatusOK, listing, err)
 }
 
+type clearableListingField[T any] struct{ value *T }
+
+func (f *clearableListingField[T]) UnmarshalJSON(raw []byte) error {
+	f.value = new(T)
+	return json.Unmarshal(raw, f.value)
+}
+
 func (h listingHandlers) update(c *gin.Context) {
 	input, ok := decodeRequestObject[struct {
-		profile.ListingPatch
-		Tags json.RawMessage `json:"tags"`
-		Rate json.RawMessage `json:"expected_hourly_rate_cents"`
+		Tags        json.RawMessage                 `json:"tags"`
+		Rate        json.RawMessage                 `json:"expected_hourly_rate_cents"`
+		Bio         clearableListingField[string]   `json:"bio"`
+		Attachments clearableListingField[[]string] `json:"attachment_urls"`
+		Preferences clearableListingField[[]string] `json:"trading_preferences"`
 	}](c.Request.Body, false)
 	if !ok || !emptyQuery(c.Request.URL.RawQuery) {
 		writeListingError(c, profile.ErrInvalidRequest)
 		return
 	}
+	patch := profile.ListingPatch{Bio: input.Bio.value, AttachmentURLs: input.Attachments.value, TradingPreferences: input.Preferences.value}
 	if input.Tags != nil {
-		if err := json.Unmarshal(input.Tags, &input.ListingPatch.Tags); err != nil || input.ListingPatch.Tags == nil {
+		if err := json.Unmarshal(input.Tags, &patch.Tags); err != nil || patch.Tags == nil {
 			writeListingError(c, profile.ErrListingTags)
 			return
 		}
 	}
 	if input.Rate != nil {
-		if err := json.Unmarshal(input.Rate, &input.ExpectedHourlyRateCents); err != nil || input.ExpectedHourlyRateCents == nil {
+		if err := json.Unmarshal(input.Rate, &patch.ExpectedHourlyRateCents); err != nil || patch.ExpectedHourlyRateCents == nil {
 			writeListingError(c, profile.ErrListingRate)
 			return
 		}
 	}
 	user := c.MustGet(authenticatedUser).(auth.User)
-	listing, err := h.service.UpdateListing(c.Request.Context(), user.ID, input.ListingPatch)
+	listing, err := h.service.UpdateListing(c.Request.Context(), user.ID, patch)
 	writeListing(c, http.StatusOK, listing, err)
 }
 
