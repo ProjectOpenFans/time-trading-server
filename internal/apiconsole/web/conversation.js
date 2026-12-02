@@ -63,10 +63,14 @@ function snapshot(card) {
   const headings = {buy_request: data.title || "买单草稿", pricing: "价格", time_selection: "候选时间", seller_tags: "公开标签预览", seller_availability: "可交易时间预览", action_result: actionNames[data.action]};
   view.append(element("strong", headings[card.type] || card.type));
   if (card.type === "buy_request") {
+    if (data.target_user_id != null) view.append(element("p", "定向用户 #" + numberText(data.target_user_id)));
     for (const [key, label] of Object.entries(draftNames)) {
       if (key !== "title" && data[key] != null && data[key] !== "") view.append(element("p", label + " · " + data[key]));
     }
-    if (priceSummary(data)) view.append(element("p", priceSummary(data)));
+    const price = priceSummary({...data, ...data.published_terms});
+    if (price) view.append(element("p", price));
+    if (data.published_terms?.pricing_confirmed) view.append(element("p", "价格已确认"));
+    if (data.published_terms?.time_confirmed) view.append(element("p", "候选时间已确认"));
     for (const w of data.time_windows || []) view.append(element("p", timeRange(w)));
   } else if (card.type === "pricing") {
     view.append(element("p", priceSummary(data)));
@@ -332,7 +336,7 @@ export function showConversation(root, method, pattern, data, field, navigate) {
   if (pattern === "/api/conversations" && data.items) {
     for (const item of data.items) {
       const row = element("article");
-      row.append(button("#" + numberText(item.id) + " " + item.title + " · " + (item.last_message_preview || "尚无消息"), () => {
+      row.append(button("#" + numberText(item.id) + " " + item.title + (item.read_only ? " · 只读" : "") + " · " + (item.last_message_preview || "尚无消息"), () => {
         field("conversationId").value = numberText(item.id);
         navigate(detailRoute, true);
       }));
@@ -359,12 +363,16 @@ export function showConversation(root, method, pattern, data, field, navigate) {
     field("client_action_id").value = lastAttempt.key;
     navigate("POST /api/conversations/:conversationId/actions", true);
   }
-  root.append(button("继续聊天", () => {
+  const buyCard = data.pinned_cards?.find(card => card.type === "buy_request");
+  const readOnly = data.conversation?.read_only ?? (data.pinned_cards?.length ? buyCard?.data.status === "published" : undefined);
+  if (readOnly) root.append(element("p", "已发布买单的会话只能查看历史。"));
+  if (readOnly === false) root.append(button("继续聊天", () => {
     field("conversationId").value = id;
     field("client_message_id").value = field("text").value = "";
     navigate("POST /api/conversations/:conversationId/messages", false);
     field("text").focus();
-  }), button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
+  }));
+  root.append(button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
   const brokerChat = data.conversation
     ? brokerScene(data.conversation.scene)
     : data.pinned_cards?.some(card => ["buy_request", "seller_profile"].includes(card.type));
@@ -383,7 +391,7 @@ export function showConversation(root, method, pattern, data, field, navigate) {
     item.append(element("strong", "#" + numberText(message.id) + " · " + (own ? "我" : message.reply_to_id ? "经纪人" : "参与者 #" + numberText(message.sender_participant_id))));
     if (message.text) item.append(element("p", message.text));
     for (const card of message.cards) item.append(snapshot(card));
-    if (own && message.client_message_id && brokerChat && message === messages.at(-1)) {
+    if (!readOnly && own && message.client_message_id && brokerChat && message === messages.at(-1)) {
       item.append(button("重试这条消息的回复", () => {
         field("conversationId").value = id;
         field("messageId").value = numberText(message.id);

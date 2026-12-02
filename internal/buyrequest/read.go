@@ -3,6 +3,7 @@ package buyrequest
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -24,14 +25,15 @@ const guestFilter = "guest_hash IN (SELECT value FROM json_each(?))"
 const ownerFilter = "(buyer_id = ? OR " + guestFilter + ")"
 const columns = `id, buyer_id, target_user_id, title, details, counterparty_requirements,
 	expected_total_price_cents, duration_minutes, meeting_mode, location, private_notes,
-	created_at, updated_at, published_at`
+	created_at, updated_at, published_at, published_terms`
 
 func scanRequest(row interface{ Scan(...any) error }) (BuyRequest, error) {
 	var r BuyRequest
 	var created, updated int64
 	var published *int64
+	var terms []byte
 	err := row.Scan(&r.ID, &r.BuyerID, &r.TargetUserID, &r.Title, &r.Details, &r.CounterpartyRequirements,
-		&r.ExpectedTotalPriceCents, &r.DurationMinutes, &r.MeetingMode, &r.Location, &r.PrivateNotes, &created, &updated, &published)
+		&r.ExpectedTotalPriceCents, &r.DurationMinutes, &r.MeetingMode, &r.Location, &r.PrivateNotes, &created, &updated, &published, &terms)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuyRequest{}, ErrNotFound
 	}
@@ -44,6 +46,9 @@ func scanRequest(row interface{ Scan(...any) error }) (BuyRequest, error) {
 	if published != nil {
 		r.Status = Published
 		r.PublishedAt = new(time.Unix(*published, 0).UTC())
+		if err := json.Unmarshal(terms, &r.PublishedTerms); err != nil {
+			return BuyRequest{}, err
+		}
 	}
 	r.TimeWindows = []calendar.Slot{}
 	return r, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -210,26 +211,47 @@ func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyReques
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	r, err = s.publishInTx(ctx, tx, owner.UserID, r)
+	if r.Status == Published {
+		return commitRequest(tx, r)
+	}
+	editor := Editor{BuyRequest: r}
+	var conversationID int64
+	err = tx.QueryRowContext(ctx, "SELECT conversation_id FROM buy_request_conversations WHERE buy_request_id=?", r.ID).Scan(&conversationID)
+	switch {
+	case err == nil:
+		editor, err = s.ReadEditor(ctx, tx, conversationID, r, s.now())
+	case errors.Is(err, sql.ErrNoRows):
+		editor.Pricing, err = initialPricing(r, nil)
+	}
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	r, err = s.publishInTx(ctx, tx, owner.UserID, editor)
 	if err != nil {
 		return BuyRequest{}, err
 	}
 	return commitRequest(tx, r)
 }
 
-func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, r BuyRequest) (BuyRequest, error) {
-	if buyerID <= 0 {
-		return BuyRequest{}, ErrUnauthorized
-	}
-	if r.Status == Published {
-		return r, nil
-	}
+func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, editor Editor) (BuyRequest, error) {
+	r := editor.BuyRequest
+	r.DurationMinutes = editor.Pricing.DurationMinutes
+	r.ExpectedTotalPriceCents = editor.Pricing.ExpectedTotalPriceCents
 	now := s.now().UTC()
 	if err := s.validatePublish(ctx, tx, buyerID, r, now); err != nil {
 		return BuyRequest{}, err
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE buy_requests SET buyer_id = ?1, guest_hash = NULL, published_at = ?2, updated_at = ?2 WHERE id = ?3",
-		buyerID, now.Unix(), r.ID)
+	r.PublishedTerms = &PublishedTerms{
+		HourlyRateCents: editor.Pricing.HourlyRateCents, PricingBasis: editor.Pricing.Basis,
+		RateSource: editor.Pricing.RateSource, PricingConfirmed: editor.Pricing.Confirmed, TimeConfirmed: editor.TimeSelection.Confirmed,
+	}
+	terms, err := json.Marshal(r.PublishedTerms)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE buy_requests SET buyer_id=?1, guest_hash=NULL, published_at=?2, updated_at=?2,
+		duration_minutes=?3, expected_total_price_cents=?4, published_terms=?5 WHERE id=?6`,
+		buyerID, now.Unix(), r.DurationMinutes, r.ExpectedTotalPriceCents, string(terms), r.ID)
 	if err != nil {
 		return BuyRequest{}, err
 	}
@@ -241,13 +263,23 @@ func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, r 
 }
 
 func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM buy_requests WHERE id = ? AND "+ownerFilter, id, owner.UserID, owner.guestHashes())
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	count, err := result.RowsAffected()
-	if err == nil && count == 0 {
-		return ErrNotFound
+	defer tx.Rollback()
+	r, err := lockOwned(ctx, tx, owner, id, s.now())
+	if err != nil {
+		return err
 	}
-	return err
+	if r.Status == Draft {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id =
+			(SELECT conversation_id FROM buy_request_conversations WHERE buy_request_id=?)`, id); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM buy_requests WHERE id=?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

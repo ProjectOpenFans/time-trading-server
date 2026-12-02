@@ -153,6 +153,8 @@ CREATE TABLE IF NOT EXISTS buy_requests (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     published_at INTEGER,
+    published_terms TEXT CHECK (json_type(published_terms) = 'object'),
+    CHECK ((published_terms IS NULL) = (published_at IS NULL)),
     CHECK ((buyer_id IS NULL) != (guest_hash IS NULL)),
     CHECK (guest_hash IS NULL OR length(guest_hash) = 64),
     CHECK (meeting_mode = 'offline' OR location = ''),

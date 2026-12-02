@@ -160,6 +160,14 @@ if (location.protocol !== "file:") {
 }
 
 const examples = document.getElementById("examples");
+const conversationExamples = document.getElementById("conversation-examples");
+async function refreshConversationExamples() {
+  const response = await fetch("/api-console");
+  if (!response.ok) return;
+  const page = new DOMParser().parseFromString(await response.text(), "text/html");
+  conversationExamples.replaceChildren(...page.getElementById("conversation-examples").children);
+}
+
 examples.hidden = location.protocol === "file:" || !examples.querySelector("[data-example-email]");
 examples.addEventListener("click", event => {
   const button = event.target.closest("button");
@@ -369,6 +377,10 @@ form.addEventListener("submit", async event => {
     if (response.ok) {
       if (pattern === llmPath) llmForm.receive(body, data);
       else applyResponse(method, pattern, data);
+      if (deletingConversation) conversationExamples.querySelector('[data-example-conversation="' + path.split("/").at(-1) + '"]')?.remove();
+      if (method === "DELETE" && pattern === "/api/buy-requests/:id") {
+        await refreshConversationExamples().catch(error => console.error("刷新示例会话失败", error));
+      }
     }
     if (!response.ok && panelAction && data?.message) {
       const root = document.getElementById("conversation-result");

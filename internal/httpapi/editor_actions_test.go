@@ -40,16 +40,18 @@ func TestConversationActionHTTPMembershipFieldsAndClaim(t *testing.T) {
 		t.Fatal(field)
 	}
 	location := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"location","action":"edit_draft","data":{"location":"杭州"}}`, cookie), 200)
-	published := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", publishAt(location.PinnedCards), cookie), 200)
-	if conversationDraft(t, conversation.Detail{PinnedCards: published.PinnedCards}).ID != conversationDraft(t, d).ID {
-		t.Fatal(published)
-	}
 	text := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, cookie), 200)
 	retryPath := fmt.Sprintf("%s/messages/%d/retry", path, text.Message.ID)
 	got := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", retryPath, "", cookie), 200)
 	if got.Message.ID != text.Message.ID {
 		t.Fatal(got)
 	}
+	published := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", publishAt(location.PinnedCards), cookie), 200)
+	if conversationDraft(t, conversation.Detail{PinnedCards: published.PinnedCards}).ID != conversationDraft(t, d).ID {
+		t.Fatal(published)
+	}
+	expectAuthError(t, chatRequest(h, "POST", path+"/messages", `{"client_message_id":"new","text":"再聊聊"}`, cookie), 409, "conversation_read_only")
+	expectAuthError(t, chatRequest(h, "POST", retryPath, "", cookie), 409, "conversation_read_only")
 	expectAuthError(t, chatRequest(h, "POST", retryPath, "", outsider), 404, "conversation_not_found")
 }
 

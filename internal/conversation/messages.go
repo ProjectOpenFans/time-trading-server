@@ -160,6 +160,9 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE sender_participant_id = ? AND client_message_id = ?", self.ID, input.ClientMessageID))
 	created := errors.Is(err, sql.ErrNoRows)
 	if created {
+		if err := requireWritable(ctx, tx, id); err != nil {
+			return savedMessage{}, err
+		}
 		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID}, ReplyContent{Text: input.Text})
 	}
 	if err != nil {
@@ -182,6 +185,9 @@ func replyForInput(ctx context.Context, tx *sql.Tx, id, messageID int64, mode re
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id = ? AND reply_to_id = ?", id, messageID))
 	if errors.Is(err, sql.ErrNoRows) {
 		if mode == retryReply {
+			if err := requireWritable(ctx, tx, id); err != nil {
+				return nil, err
+			}
 			return nil, checkRetryCurrent(ctx, tx, id, messageID)
 		}
 		return nil, nil
@@ -236,7 +242,7 @@ func (s *Service) prepareAndReply(ctx context.Context, actor Actor, id int64, sc
 		if errors.Is(err, errReplyStateChanged) {
 			continue
 		}
-		if err != nil && !errors.Is(err, ErrRetrySuperseded) {
+		if err != nil && !errors.Is(err, ErrRetrySuperseded) && !errors.Is(err, ErrReadOnly) {
 			log.Printf("conversation %d reply to message %d: %v", id, m.ID, err)
 		}
 		return
@@ -325,6 +331,9 @@ func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyRep
 	}
 	if existing != nil {
 		return commit(tx, *existing)
+	}
+	if err := requireWritable(ctx, tx, id); err != nil {
+		return Message{}, err
 	}
 	if apply == nil {
 		return Message{}, ErrInvalid

@@ -57,10 +57,11 @@
       ]
     },
     {
-      "label": "新用户的求购 · 核对版本后发布",
+      "label": "新用户的已发布求购 · 确认时价和时长，历史只读",
       "scene": "buy_request", "owner": "newcomer",
       "actions": [
-        {"client_action_id": "draft", "action": "edit_draft", "data": {"title": "跑步训练交流", "expected_total_price_cents": 50000}},
+        {"client_action_id": "draft", "action": "edit_draft", "data": {"title": "跑步训练交流"}},
+        {"client_action_id": "price", "action": "confirm_pricing", "data": {"hourly_rate_cents": 20000, "duration_minutes": 60, "expected_total_price_cents": null}},
         {"client_action_id": "publish", "action": "publish_buy_request", "data": {"expected_version": "{panel.version}"}}
       ]
     },

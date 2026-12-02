@@ -51,7 +51,7 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		if err := checkEditorVersion(in.Data, termsOf(editor)); err != nil {
 			return out, err
 		}
-		published, update, err := s.requests.PublishConversation(ctx, tx, id, self.UserID)
+		published, update, err := s.requests.PublishConversation(ctx, tx, self.UserID, editor)
 		out.update = update
 		out.Result = "published"
 		out.After = published

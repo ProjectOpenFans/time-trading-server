@@ -89,6 +89,9 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 	var m Message
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		if err := requireWritable(ctx, tx, id); err != nil {
+			return ActionResult{}, err
+		}
 		result, err := s.applyAction(ctx, tx, id, scene, self, in)
 		if err != nil {
 			return ActionResult{}, err

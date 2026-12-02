@@ -61,7 +61,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		bookings := booking.NewService(db, calendars)
 		requests := buyrequest.NewService(db, calendars)
 		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, false)
-		if err := Enable(ctx, h, accounts, profiles, bookings, requests); err != nil {
+		if err := Enable(ctx, h, accounts, profiles, bookings, requests, nil); err != nil {
 			return err
 		}
 		page := httptest.NewRecorder()

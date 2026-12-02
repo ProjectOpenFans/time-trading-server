@@ -59,6 +59,15 @@ func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*Ta
 
 func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now time.Time) (Editor, error) {
 	e := Editor{BuyRequest: r, TimeSelection: TimeSelection{Windows: r.TimeWindows}}
+	if terms := r.PublishedTerms; terms != nil {
+		e.Pricing = Pricing{
+			DurationMinutes: r.DurationMinutes, ExpectedTotalPriceCents: r.ExpectedTotalPriceCents,
+			HourlyRateCents: terms.HourlyRateCents, Basis: terms.PricingBasis,
+			RateSource: terms.RateSource, Confirmed: terms.PricingConfirmed,
+		}
+		e.TimeSelection.Confirmed = terms.TimeConfirmed
+		return e, nil
+	}
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, "SELECT pricing,time_confirmed FROM buy_request_conversations WHERE conversation_id=? AND buy_request_id=?", id, r.ID).Scan(&raw, &e.TimeSelection.Confirmed); err != nil {
 		return e, err
@@ -79,17 +88,29 @@ func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyReq
 		}
 		return e, nil
 	}
+	var rate *int64
+	if e.TimeSelection.Target != nil {
+		rate = e.TimeSelection.Target.HourlyRateCents
+	}
+	var err error
+	e.Pricing, err = initialPricing(r, rate)
+	return e, err
+}
+
+func initialPricing(r BuyRequest, rate *int64) (Pricing, error) {
 	p := Pricing{Basis: []string{}}
-	if e.TimeSelection.Target != nil && e.TimeSelection.Target.HourlyRateCents != nil {
-		p.set(Rate, e.TimeSelection.Target.HourlyRateCents)
+	if rate != nil {
+		p.set(Rate, rate)
 		p.RateSource = "seller"
 	}
-	in := PricingInput{DurationMinutes: Set(r.DurationMinutes), ExpectedTotalPriceCents: Set(r.ExpectedTotalPriceCents)}
-	in.DurationMinutes.Set = r.DurationMinutes != nil
-	in.ExpectedTotalPriceCents.Set = r.ExpectedTotalPriceCents != nil
-	var err error
-	e.Pricing, err = PreviewPricing(p, in, r.TargetUserID != nil)
-	return e, err
+	var in PricingInput
+	if r.DurationMinutes != nil {
+		in.DurationMinutes = Set(r.DurationMinutes)
+	}
+	if r.ExpectedTotalPriceCents != nil {
+		in.ExpectedTotalPriceCents = Set(r.ExpectedTotalPriceCents)
+	}
+	return PreviewPricing(p, in, r.TargetUserID != nil)
 }
 
 func (s *Service) checkEditor(ctx context.Context, tx *sql.Tx, e *Editor, now time.Time) error {
@@ -214,19 +235,21 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 	return e, err
 }
 
-func (s *Service) PublishConversation(ctx context.Context, tx *sql.Tx, conversationID, userID int64) (BuyRequest, *statechange.Update, error) {
+func (s *Service) PublishConversation(ctx context.Context, tx *sql.Tx, userID int64, editor Editor) (BuyRequest, *statechange.Update, error) {
 	if userID <= 0 {
 		return BuyRequest{}, nil, ErrUnauthorized
 	}
-	draft, err := ConversationDraft(ctx, tx, conversationID, userID, "")
+	if editor.BuyerID == nil || *editor.BuyerID != userID {
+		return BuyRequest{}, nil, ErrNotFound
+	}
+	if editor.Status == Published {
+		return editor.BuyRequest, nil, nil
+	}
+	published, err := s.publishInTx(ctx, tx, userID, editor)
 	if err != nil {
 		return BuyRequest{}, nil, err
 	}
-	published, err := s.publishInTx(ctx, tx, userID, draft)
-	if err != nil || draft.Status == published.Status {
-		return published, nil, err
-	}
-	fields, err := statechange.Diff(draft.draftFields(), published.draftFields())
+	fields, err := statechange.Diff(editor.draftFields(), published.draftFields())
 	if err != nil {
 		return BuyRequest{}, nil, err
 	}

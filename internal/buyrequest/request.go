@@ -88,6 +88,15 @@ type BuyRequest struct {
 	CreatedAt                time.Time       `json:"created_at"`
 	UpdatedAt                time.Time       `json:"updated_at"`
 	PublishedAt              *time.Time      `json:"published_at"`
+	PublishedTerms           *PublishedTerms `json:"published_terms,omitempty"`
+}
+
+type PublishedTerms struct {
+	HourlyRateCents  *int64   `json:"hourly_rate_cents"`
+	PricingBasis     []string `json:"pricing_basis"`
+	RateSource       string   `json:"rate_source,omitempty"`
+	PricingConfirmed bool     `json:"pricing_confirmed"`
+	TimeConfirmed    bool     `json:"time_confirmed"`
 }
 
 func (p Patch) apply(r *BuyRequest) error {

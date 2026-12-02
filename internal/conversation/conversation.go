@@ -16,6 +16,7 @@ import (
 var (
 	ErrInvalid         = errors.New("invalid conversation request")
 	ErrNotFound        = errors.New("conversation not found")
+	ErrReadOnly        = errors.New("conversation is read only")
 	ErrMessageConflict = errors.New("client message ID already used for different text")
 )
 
@@ -75,6 +76,7 @@ type Summary struct {
 	CreatedAt          time.Time `json:"created_at"`
 	LastActivityAt     time.Time `json:"last_activity_at"`
 	LastMessagePreview string    `json:"last_message_preview"`
+	ReadOnly           bool      `json:"read_only"`
 }
 
 type MessagePage struct {

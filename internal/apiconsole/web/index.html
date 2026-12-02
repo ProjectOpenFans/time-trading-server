@@ -34,7 +34,7 @@
               {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "accepted"}}已接受{{else}}待回应{{end}}）</button>{{end}}
             </div>
             <h3>以参与者身份查看会话</h3>
-            <div class="example-buttons" role="group" aria-label="示例会话">
+            <div class="example-buttons" id="conversation-examples" role="group" aria-label="示例会话">
               {{range .Conversations}}<button type="button" data-example-conversation="{{.ID}}">{{.Label}}</button>{{end}}
             </div>
           </div>

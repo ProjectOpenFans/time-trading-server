@@ -88,7 +88,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations ...*conversation.Service) (pageData, error) {
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -182,13 +182,13 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			}
 		}
 	}
-	for _, service := range conversations {
+	if conversations != nil {
 		catalog, err := agent.LoadCatalog(agent.NewRegistry(profiles, time.Now))
 		if err != nil {
 			return pageData{}, err
 		}
 		for _, sample := range seed.Conversations {
-			example, err := sample.create(ctx, service, requests, userIDs, catalog, now)
+			example, err := sample.create(ctx, conversations, requests, userIDs, catalog, now)
 			if err != nil {
 				return pageData{}, fmt.Errorf("seed %s conversation for %s: %w", sample.Scene, sample.Owner, err)
 			}

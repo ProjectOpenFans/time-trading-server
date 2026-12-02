@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"time"
 
@@ -31,28 +32,49 @@ type pageData struct {
 	Conversations []conversationExample
 }
 
-func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations ...*conversation.Service) error {
-	examples, err := seedTestData(ctx, accounts, profiles, bookings, requests, conversations...)
+func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
+	examples, err := seedTestData(ctx, accounts, profiles, bookings, requests, conversations)
 	if err != nil {
 		return fmt.Errorf("seed in-memory database: %w", err)
 	}
-	if err := registerPage(router, examples); err != nil {
+	if err := registerPage(router, examples, conversations); err != nil {
 		return fmt.Errorf("prepare API Console: %w", err)
 	}
 	return nil
 }
 
-func registerPage(router *gin.Engine, examples pageData) error {
+func registerPage(router *gin.Engine, examples pageData, chats *conversation.Service) error {
 	examples.Cities = profile.SupportedCities()
 	page, err := template.ParseFS(webFiles, "web/index.html")
 	if err != nil {
 		return err
 	}
-	var rendered bytes.Buffer
-	if err := page.Execute(&rendered, examples); err != nil {
-		return err
+	ids := make([]int64, 0, len(examples.Conversations))
+	for _, sample := range examples.Conversations {
+		ids = append(ids, sample.ID)
 	}
 	router.Match([]string{http.MethodGet, http.MethodHead}, "/api-console", func(c *gin.Context) {
+		current := examples
+		if len(ids) > 0 {
+			existing, err := chats.ExistingIDs(c.Request.Context(), ids)
+			if err != nil {
+				log.Printf("read console examples: %v", err)
+				c.Status(http.StatusInternalServerError)
+				return
+			}
+			current.Conversations = nil
+			for _, sample := range examples.Conversations {
+				if existing[sample.ID] {
+					current.Conversations = append(current.Conversations, sample)
+				}
+			}
+		}
+		var rendered bytes.Buffer
+		if err := page.Execute(&rendered, current); err != nil {
+			log.Printf("render API Console: %v", err)
+			c.Status(http.StatusInternalServerError)
+			return
+		}
 		c.Header("Cache-Control", "no-store")
 		http.ServeContent(c.Writer, c.Request, "index.html", time.Time{}, bytes.NewReader(rendered.Bytes()))
 	})

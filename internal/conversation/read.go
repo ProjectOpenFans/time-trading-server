@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -20,17 +21,33 @@ type ListPage struct {
 
 type scanner interface{ Scan(...any) error }
 
+const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
+	SELECT 1 FROM buy_request_conversations link JOIN buy_requests r ON r.id = link.buy_request_id
+	WHERE link.conversation_id = c.id AND r.published_at IS NULL))`
+
 const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
 	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
-		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), '')`
+		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), ''), ` + readOnly
 
 func scanSummary(row scanner) (Summary, error) {
 	var s Summary
 	var created, activity int64
-	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &s.LastMessagePreview)
+	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &s.LastMessagePreview, &s.ReadOnly)
 	s.CreatedAt = time.UnixMicro(created).UTC()
 	s.LastActivityAt = time.UnixMicro(activity).UTC()
 	return s, err
+}
+
+func requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {
+	var closed bool
+	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+" FROM conversations c WHERE c.id=?", id).Scan(&closed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if closed {
+		return ErrReadOnly
+	}
+	return err
 }
 
 func (s *Service) List(ctx context.Context, actor Actor, f ListFilter) (ListPage, error) {
@@ -134,4 +151,25 @@ func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error
 		return Detail{}, err
 	}
 	return commit(tx, d)
+}
+
+func (s *Service) ExistingIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM conversations WHERE id IN (SELECT value FROM json_each(?))", string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	existing := make(map[int64]bool, len(ids))
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		existing[id] = true
+	}
+	return existing, rows.Err()
 }

@@ -3,13 +3,17 @@ package httpapi
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
 )
 
@@ -108,19 +112,111 @@ func TestDeleteGuestBuyConversation(t *testing.T) {
 }
 
 func TestDeleteConversationKeepsPublishedBuyRequest(t *testing.T) {
+	for _, via := range []string{"conversation", "buy_request"} {
+		t.Run(via, func(t *testing.T) {
+			h, chats, db := conversationRouter(t)
+			owner, userID := profileAccount(t, h, "published-owner@example.test")
+			d, path := createOwnedConversation(t, h, conversation.BuyRequest, owner)
+			id := conversationDraft(t, d).ID
+			orderPath := fmt.Sprintf("/%d", id)
+			pending := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, owner), 200)
+			readBuyRequest(t, callBuyRequest(h, "PATCH", orderPath, `{"title":"设计方案点评"}`, owner), 200)
+			chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"price","action":"confirm_pricing","data":{"hourly_rate_cents":20000,"duration_minutes":60,"expected_total_price_cents":null}}`, owner), 200)
+			start := time.Now().UTC().Truncate(time.Minute).Add(24 * time.Hour)
+			slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+			timeAction := fmt.Sprintf(`{"client_action_id":"time","action":"confirm_time","data":{"time_windows":[%s]}}`, listingJSON(t, slot))
+			panel := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", timeAction, owner), 200)
+			if via == "conversation" {
+				action := fmt.Sprintf(`{"client_action_id":"publish","action":"publish_buy_request","data":{"expected_version":%q}}`, panel.PinnedCards[0].Version)
+				chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", action, owner), 200)
+			} else {
+				readBuyRequest(t, callBuyRequest(h, "POST", orderPath+"/publish", "", owner), 200)
+			}
+			closed := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
+			history := chatJSON[struct{ Items []conversation.Summary }](t, chatRequest(h, "GET", chatsPath+"?scene=buy_request", "", owner), 200)
+			if !closed.Conversation.ReadOnly || len(history.Items) != 1 || !history.Items[0].ReadOnly {
+				t.Fatal(closed.Conversation, history)
+			}
+			_, err := chats.Reply(t.Context(), d.Conversation.ID, pending.Message.ID, func(context.Context, *sql.Tx) (conversation.ReplyContent, error) {
+				t.Fatal("reply ran after publication")
+				return conversation.ReplyContent{}, nil
+			})
+			if !errors.Is(err, conversation.ErrReadOnly) {
+				t.Fatal(err)
+			}
+			before := conversationDraft(t, closed)
+			want := &buyrequest.PublishedTerms{HourlyRateCents: new(int64(20000)), PricingBasis: []string{buyrequest.Rate, buyrequest.Duration}, RateSource: "buyer", PricingConfirmed: true, TimeConfirmed: true}
+			if before.Status != buyrequest.Published || before.Title != "设计方案点评" || before.ExpectedTotalPriceCents != nil ||
+				before.DurationMinutes == nil || *before.DurationMinutes != 60 || !slices.Equal(before.TimeWindows, []calendar.Slot{slot}) || !reflect.DeepEqual(before.PublishedTerms, want) {
+				t.Fatal(before)
+			}
+			deleteConversation(t, h, path, owner)
+			expectAuthError(t, chatRequest(h, "GET", path, "", owner), 404, "conversation_not_found")
+			after := readBuyRequest(t, callBuyRequest(h, "GET", orderPath, "", owner), 200)
+			list := readBuyRequestList(t, callBuyRequest(h, "GET", "?status=published", "", owner))
+			broker, err := buyrequest.NewService(db, calendar.NewService(db)).PublishedForBroker(t.Context(), userID, id)
+			if err != nil || len(list.Items) != 1 || !reflect.DeepEqual(list.Items[0], before) || !reflect.DeepEqual(after, before) || !reflect.DeepEqual(broker, before) {
+				t.Fatal(after, list, broker, err)
+			}
+		})
+	}
+}
+
+func TestDeleteDraftViaBuyRequestRemovesConversationAtomically(t *testing.T) {
+	h, _, db := conversationRouter(t)
+	d, guest := newGuestConversation(t, h)
+	path := fmt.Sprintf("%s/%d", chatsPath, d.Conversation.ID)
+	order := fmt.Sprintf("/%d", conversationDraft(t, d).ID)
+	chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, guest), 200)
+	expectAuthError(t, callBuyRequest(h, "DELETE", order, ""), 404, "buy_request_not_found")
+	other, _ := profileAccount(t, h, "other-draft-owner@example.test")
+	expectAuthError(t, callBuyRequest(h, "DELETE", order, "", other, guest), 404, "buy_request_not_found")
+	if _, err := db.Exec(`CREATE TRIGGER reject_order_delete BEFORE DELETE ON buy_requests BEGIN SELECT RAISE(ABORT, 'test failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	expectAuthError(t, callBuyRequest(h, "DELETE", order, "", guest), 500, "internal_error")
+	still := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", guest), 200)
+	if len(still.Messages.Items) != 1 || conversationDraft(t, still).ID != conversationDraft(t, d).ID {
+		t.Fatal(still)
+	}
+	if _, err := db.Exec("DROP TRIGGER reject_order_delete"); err != nil {
+		t.Fatal(err)
+	}
+	if got := callBuyRequest(h, "DELETE", order, "", guest); got.Code != 204 {
+		t.Fatal(got.Body)
+	}
+	expectAuthError(t, chatRequest(h, "GET", path, "", guest), 404, "conversation_not_found")
+	expectAuthError(t, callBuyRequest(h, "GET", order, "", guest), 404, "buy_request_not_found")
+	history := chatJSON[struct{ Items []conversation.Summary }](t, chatRequest(h, "GET", chatsPath, "", guest), 200)
+	if len(history.Items) != 0 {
+		t.Fatal(history)
+	}
+}
+
+func TestDirectedBuyRequestCanTargetUnlistedUser(t *testing.T) {
 	h, _, _ := conversationRouter(t)
-	owner, _ := profileAccount(t, h, "published-owner@example.test")
+	owner, _ := profileAccount(t, h, "directed-buyer@example.test")
+	target, seller := profileAccount(t, h, "unlisted-target@example.test")
 	d, path := createOwnedConversation(t, h, conversation.BuyRequest, owner)
-	draft := conversationDraft(t, d)
-	draftPath := fmt.Sprintf("/%d", draft.ID)
-	readBuyRequest(t, callBuyRequest(h, "PATCH", draftPath, `{"title":"设计方案点评"}`, owner), 200)
-	readBuyRequest(t, callBuyRequest(h, "POST", draftPath+"/publish", "", owner), 200)
-	deleteConversation(t, h, path, owner)
-	expectAuthError(t, chatRequest(h, "GET", path, "", owner), 404, "conversation_not_found")
-	published := readBuyRequest(t, callBuyRequest(h, "GET", draftPath, "", owner), 200)
-	if published.ID != draft.ID || published.Status != buyrequest.Published || published.Title != "设计方案点评" {
+	order := fmt.Sprintf("/%d", conversationDraft(t, d).ID)
+	readBuyRequest(t, callBuyRequest(h, "PATCH", order, fmt.Sprintf(`{"target_user_id":%d,"title":"摄影交流"}`, seller), owner), 200)
+	published := readBuyRequest(t, callBuyRequest(h, "POST", order+"/publish", "", owner), 200)
+	if published.TargetUserID == nil || *published.TargetUserID != seller || published.PublishedTerms == nil || published.PublishedTerms.HourlyRateCents != nil {
 		t.Fatal(published)
 	}
+	createTestListing(t, h, target, sampleListingRequest())
+	reopened := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
+	if got := conversationDraft(t, reopened); !reflect.DeepEqual(got, published) {
+		t.Fatal(got)
+	}
+	if got := callBuyRequest(h, "DELETE", order, "", owner); got.Code != 204 {
+		t.Fatal(got.Body)
+	}
+	history := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
+	if !history.Conversation.ReadOnly || len(history.PinnedCards) != 0 {
+		t.Fatal(history)
+	}
+	expectAuthError(t, chatRequest(h, "POST", path+"/messages", testMessage, owner), 409, "conversation_read_only")
 }
 
 func TestDeleteSellConversationDropsPreviewAndKeepsListing(t *testing.T) {

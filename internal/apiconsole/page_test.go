@@ -12,7 +12,7 @@ import (
 
 func TestPageScriptTargetsExist(t *testing.T) {
 	router := gin.New()
-	if err := registerPage(router, pageData{}); err != nil {
+	if err := registerPage(router, pageData{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	page := httptest.NewRecorder()

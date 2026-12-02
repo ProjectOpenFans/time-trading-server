@@ -169,9 +169,8 @@ func TestConcurrentSendAndAtomicBrokerReply(t *testing.T) {
 	if err := requests.Delete(ctx, buyrequest.Owner{UserID: actor.UserID}, draftID); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := service.Get(ctx, actor, id)
-	if err != nil || len(deleted.PinnedCards) != 0 || len(deleted.Messages.Items) != 2 || len(deleted.Messages.Items[1].Cards) != 1 {
-		t.Fatalf("after deletion: %+v %v", deleted, err)
+	if _, err := service.Get(ctx, actor, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("conversation after draft deletion: %v", err)
 	}
 }
 

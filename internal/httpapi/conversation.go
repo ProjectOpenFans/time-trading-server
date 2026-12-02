@@ -273,6 +273,8 @@ func writeConversationError(c *gin.Context, err error) {
 		writeBuyRequestError(c, err)
 	case errors.Is(err, conversation.ErrActionConflict):
 		writeError(c, http.StatusConflict, "action_id_conflict", "该操作 ID 已用于其他操作")
+	case errors.Is(err, conversation.ErrReadOnly):
+		writeError(c, http.StatusConflict, "conversation_read_only", "这段买单会话已结束，只能查看历史")
 	case errors.Is(err, conversation.ErrEditorVersion):
 		writeError(c, http.StatusConflict, "editor_version_conflict", "面板内容已更新，请重新打开会话面板，核对后再提交")
 	case errors.Is(err, conversation.ErrRetrySuperseded):

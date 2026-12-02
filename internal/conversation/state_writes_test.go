@@ -158,8 +158,13 @@ func TestBuyerWindowsCombinedEditAndPublication(t *testing.T) {
 		t.Fatal(res.Reply.Cards)
 	}
 	pub := act(t, s, a, id, "publish", "publish_buy_request", string(versionData(t, res.PinnedCards)))
-	act(t, s, a, id, "already-published", "publish_buy_request", string(versionData(t, pub.PinnedCards)))
-	history := nextHistory(t, s, a, id)
+	if _, err := s.Act(t.Context(), a, id, ActionInput{"already-published", "publish_buy_request", versionData(t, pub.PinnedCards)}); !errors.Is(err, ErrReadOnly) {
+		t.Fatal(err)
+	}
+	_, history, err := s.replyHistory(t.Context(), a, id, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(history) != 6 {
 		t.Fatal(len(history))
 	}

@@ -114,6 +114,10 @@ func TestConsoleConversationDeletionSamples(t *testing.T) {
 				t.Fatalf("delete sample: HTTP %d %s", resp.Code, resp.Body)
 			}
 			requireLLMError(t, serverRequest(ctx, h, "GET", target, "", owner), 404, "conversation_not_found")
+			reloaded := serverRequest(ctx, h, "GET", "/api-console", "", nil)
+			if reloaded.Code != 200 || strings.Contains(reloaded.Body.String(), fmt.Sprintf(`data-example-conversation="%d"`, id)) {
+				t.Fatalf("deleted %s shortcut still present", sample.scene)
+			}
 		}
 	})
 }

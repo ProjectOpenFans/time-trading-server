@@ -26,13 +26,13 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		case BuyRequest:
 			agentID = "buy-request-editor"
 			if len(state.cards) == 0 {
-				return state.textReply(actor, id, "这份买单已删除。"), nil
+				return nil, ErrReadOnly
 			}
 			if err := json.Unmarshal(state.cards[0].Data, &editor); err != nil {
 				return nil, err
 			}
 			if editor.Status == buyrequest.Published {
-				return state.textReply(actor, id, "这份买单已发布，可以在合同面板查看。"), nil
+				return nil, ErrReadOnly
 			}
 			if state.directEditAfter >= m.ID {
 				return state.textReply(actor, id, "这条消息之后你已手动编辑买单，已保留最新草稿。"), nil
