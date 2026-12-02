@@ -73,6 +73,7 @@ type Summary struct {
 	ID                 int64     `json:"id"`
 	Scene              string    `json:"scene"`
 	Title              string    `json:"title"`
+	TargetAvatar       string    `json:"target_avatar,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
 	LastActivityAt     time.Time `json:"last_activity_at"`
 	LastMessagePreview string    `json:"last_message_preview"`

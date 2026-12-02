@@ -27,6 +27,10 @@ const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
 	WHERE link.conversation_id = c.id AND r.published_at IS NULL))`
 
 const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
+	coalesce((SELECT target.avatar FROM buy_request_conversations link
+		JOIN buy_requests r ON r.id = link.buy_request_id
+		JOIN profiles target ON target.user_id = r.target_user_id
+		WHERE c.scene = 'buy_request' AND link.conversation_id = c.id), ''),
 	(SELECT m.text FROM conversation_messages m
 		WHERE c.scene IN ('buy_request', 'time_listing') AND m.conversation_id = c.id AND m.client_message_id IS NOT NULL
 		ORDER BY m.id LIMIT 1),
@@ -50,7 +54,8 @@ func scanSummary(row scanner) (Summary, error) {
 	var s Summary
 	var created, activity int64
 	var firstMessage sql.NullString
-	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity, &firstMessage, &s.LastMessagePreview, &s.ReadOnly)
+	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity,
+		&s.TargetAvatar, &firstMessage, &s.LastMessagePreview, &s.ReadOnly)
 	if err != nil {
 		return Summary{}, err
 	}

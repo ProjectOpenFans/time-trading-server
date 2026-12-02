@@ -81,6 +81,11 @@
       ]
     },
     {
+      "label": "新用户向乔一定向求购 · 作品集点评",
+      "scene": "buy_request", "owner": "newcomer", "target": "designer",
+      "messages": [{"client_message_id": "portfolio-review", "text": "想请乔一帮我看一小时作品集。"}]
+    },
+    {
       "label": "新用户的卖出会话 · 尚无消息",
       "scene": "time_listing", "owner": "newcomer"
     }

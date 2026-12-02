@@ -66,6 +66,7 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
 }
 
 #conversation-result p { white-space: pre-wrap; }
+.conversation-target-avatar { width: 1.5rem; height: 1.5rem; margin-inline-end: .4rem; border-radius: 50%; object-fit: cover; vertical-align: middle; }
 
 #conversation-result summary { cursor: pointer; font-weight: 600; }
 #conversation-result label { margin-block: .55rem; }

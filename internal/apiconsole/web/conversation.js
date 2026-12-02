@@ -17,6 +17,16 @@ function button(label, click) {
   return node;
 }
 
+function prependTargetAvatar(node, url) {
+  if (!url) return;
+  const avatar = element("img");
+  avatar.className = "conversation-target-avatar";
+  avatar.alt = "对手方头像";
+  avatar.referrerPolicy = "no-referrer";
+  avatar.src = url;
+  node.prepend(avatar);
+}
+
 function section(title, open = false) {
   const node = element("details");
   node.className = "conversation-card";
@@ -339,10 +349,12 @@ export function showConversation(root, method, pattern, data, field, navigate) {
       const label = ["#" + numberText(item.id) + " " + item.title];
       if (item.read_only) label.push("只读");
       if (item.last_message_preview !== item.title) label.push(item.last_message_preview || "尚无消息");
-      row.append(button(label.join(" · "), () => {
+      const open = button(label.join(" · "), () => {
         field("conversationId").value = numberText(item.id);
         navigate(detailRoute, true);
-      }));
+      });
+      prependTargetAvatar(open, item.target_avatar);
+      row.append(open);
       if (brokerScene(item.scene)) row.append(deleteButton(item.id));
       root.append(row);
     }
@@ -351,7 +363,9 @@ export function showConversation(root, method, pattern, data, field, navigate) {
   }
   if (data.conversation) {
     field("conversationId").value = numberText(data.conversation.id);
-    root.append(element("h3", data.conversation.title));
+    const title = element("h3", data.conversation.title);
+    prependTargetAvatar(title, data.conversation.target_avatar);
+    root.append(title);
   }
   const id = field("conversationId").value;
   if (!id) return;
