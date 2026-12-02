@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     ),
     nickname TEXT NOT NULL CHECK (nickname != ''),
     bio TEXT NOT NULL DEFAULT '',
-    city TEXT NOT NULL CHECK (city != ''),
+    city TEXT NOT NULL CHECK (city IN ('北京', '上海', '深圳', '杭州', '香港')),
     gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
     avatar TEXT NOT NULL CHECK (avatar != ''),
     expected_hourly_rate_cents INTEGER CONSTRAINT profile_hourly_rate_range CHECK (

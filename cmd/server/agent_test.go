@@ -72,6 +72,9 @@ func TestRetiredAgentPageAndRoutes(t *testing.T) {
 		if login.Code != 200 || len(login.Result().Cookies()) != 1 {
 			t.Fatal(login.Body)
 		}
-		requireLLMError(t, serverRequest(t.Context(), h, "GET", "/api/profile", "", login.Result().Cookies()[0]), 404, "profile_not_found")
+		card := serverRequest(t.Context(), h, "GET", "/api/profile", "", login.Result().Cookies()[0])
+		if card.Code != 200 || !strings.Contains(card.Body.String(), `"handle":"NEWCOMER"`) || !strings.Contains(card.Body.String(), `"tags":[]`) {
+			t.Fatal(card.Body)
+		}
 	})
 }

@@ -5,6 +5,9 @@ const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
 const fields = document.getElementById("fields");
 const operation = document.getElementById("operation");
+const sendRequest = document.getElementById("send-request");
+const registrationBack = document.getElementById("registration-back");
+const registrationCancel = document.getElementById("registration-cancel");
 const next = document.getElementById("next");
 const identity = document.getElementById("identity");
 const lastRequest = document.getElementById("last-request");
@@ -14,6 +17,9 @@ const responseBody = document.getElementById("response-body");
 const editAvailabilities = document.getElementById("edit-availabilities");
 const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
+const registrationPath = "/api/auth/register";
+const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
+let registrationStep = "";
 const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
@@ -71,10 +77,25 @@ function setNextCursor(cursor) {
   next.disabled = !next.value;
 }
 
+function resetRegistration(step) {
+  for (const input of fields.querySelectorAll('[name^="register_"]')) input.value = "";
+  registrationStep = step;
+}
+
 function selectOperation() {
   const { method, path, names } = selectedRequest();
   llmForm?.setActive(path === llmPath);
-  const visible = new Set(names);
+  const registering = path === registrationPath;
+  if (registering && !registrationStep) {
+    resetRegistration("account");
+  } else if (!registering && registrationStep) {
+    resetRegistration("");
+  }
+  const collectingAccount = registrationStep === "account";
+  const activeFields = registering
+    ? names.filter(name => registrationAccountFields.has(name) === collectingAccount)
+    : names;
+  const visible = new Set(activeFields);
   for (const match of path.matchAll(/:(\w+)/g)) visible.add(match[1]);
   fields.hidden = visible.size === 0;
   for (const input of fields.querySelectorAll("input, select, textarea")) {
@@ -82,12 +103,31 @@ function selectOperation() {
     input.closest("label").hidden = input.disabled;
   }
   document.getElementById("route").textContent = method + " " + path;
+  sendRequest.textContent = registering ? (collectingAccount ? "下一步" : "完成注册") : "发送请求";
+  registrationBack.hidden = !registering || collectingAccount;
+  registrationCancel.hidden = !registering;
   field("cursor").value = "";
   next.hidden = !visible.has("cursor");
   setNextCursor("");
 }
 
 operation.addEventListener("change", selectOperation);
+registrationBack.addEventListener("click", () => {
+  registrationStep = "account";
+  selectOperation();
+  field("register_email").focus();
+});
+registrationCancel.addEventListener("click", () => {
+  operation.selectedIndex = 0;
+  selectOperation();
+  operation.focus();
+});
+window.addEventListener("pagehide", () => {
+  if (registrationStep) {
+    resetRegistration("account");
+    selectOperation();
+  }
+});
 form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
   if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
@@ -128,7 +168,10 @@ examples.addEventListener("click", event => {
 
 function readValue(name) {
   const input = field(name);
-  if (name === "tags") return input.value.split("\n").filter(tag => tag.trim() !== "");
+  if (name === "tags") {
+    const tags = input.value.split("\n").filter(tag => tag.trim() !== "");
+    return tags.length ? tags : undefined;
+  }
   if (name === "repeat" && input.value === "") return undefined;
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
   if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
@@ -159,7 +202,7 @@ function buildRequest(method, pattern, names) {
       if (value !== "") query.set(queryName, value);
     } else {
       const value = readValue(name);
-      if (value !== undefined) body[name] = value;
+      if (value !== undefined) body[pattern === registrationPath ? name.slice("register_".length) : name] = value;
     }
   }
   if (query.size) path += "?" + query.toString();
@@ -220,8 +263,12 @@ function applyResponse(pattern, data) {
     }
   }
   if (data?.user) {
-    identity.textContent = "当前账号 " + data.user.email + " · ID " + data.user.id;
+    identity.textContent = "当前账号 " + data.user.email + " · 用户编号 " + data.user.id;
     field("password").value = "";
+  }
+  if (pattern === registrationPath) {
+    resetRegistration("account");
+    selectOperation();
   }
   if (pattern === "/api/auth/logout") {
     identity.textContent = "当前未登录";
@@ -254,6 +301,12 @@ form.addEventListener("submit", async event => {
   if (controls.disabled) return;
   if (event.submitter === next) field("cursor").value = next.value;
   const { method, path: pattern, names } = selectedRequest();
+  if (pattern === registrationPath && registrationStep === "account") {
+    registrationStep = "profile";
+    selectOperation();
+    field("register_nickname").focus();
+    return;
+  }
   const panelAction = pattern.endsWith("/actions") || pattern.endsWith("/retry");
   resetPreview(method + " " + pattern, "请求中…", panelAction);
   const panel = document.getElementById("conversation-result");

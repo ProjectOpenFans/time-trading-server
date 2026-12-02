@@ -152,7 +152,17 @@
         {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
       ]
     },
-    {"key": "newcomer", "email": "newcomer@example.test"},
+    {
+      "key": "newcomer",
+      "email": "newcomer@example.test",
+      "profile": {
+        "handle": "NEWCOMER",
+        "nickname": "小新",
+        "city": "北京",
+        "gender": "male",
+        "avatar": "https://placehold.co/128x128/png?text=Xin"
+      }
+    },
     {
       "key": "runner",
       "email": "runner@example.test",

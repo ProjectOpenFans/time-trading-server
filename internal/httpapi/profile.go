@@ -58,7 +58,8 @@ func (h profileHandlers) get(c *gin.Context, userID int64) {
 func decodeProfile(body io.Reader) (profile.Input, error) {
 	var request struct {
 		profile.Input
-		Bio json.RawMessage `json:"bio"`
+		Bio  json.RawMessage `json:"bio"`
+		Tags json.RawMessage `json:"tags"`
 	}
 	if !decodeJSONBody(body, &request) {
 		return profile.Input{}, profile.ErrInvalidRequest
@@ -71,26 +72,27 @@ func decodeProfile(body io.Reader) (profile.Input, error) {
 			return profile.Input{}, profile.ErrInvalidRequest
 		}
 	}
+	if request.Tags != nil {
+		if err := json.Unmarshal(request.Tags, &request.Input.Tags); err != nil || request.Input.Tags == nil {
+			return profile.Input{}, profile.ErrInvalidRequest
+		}
+	}
 	return request.Input, nil
 }
 
-func (h profileHandlers) upsert(c *gin.Context) {
+func (h profileHandlers) update(c *gin.Context) {
 	input, err := decodeProfile(c.Request.Body)
 	if err != nil {
 		writeProfileError(c, err)
 		return
 	}
 	userID := c.MustGet(authenticatedUser).(auth.User).ID
-	p, created, err := h.service.Upsert(c.Request.Context(), userID, input)
+	p, err := h.service.Update(c.Request.Context(), userID, input)
 	if err != nil {
 		writeProfileError(c, err)
 		return
 	}
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-	c.JSON(status, gin.H{"profile": p})
+	c.JSON(http.StatusOK, gin.H{"profile": p})
 }
 
 func writeProfileError(c *gin.Context, err error) {

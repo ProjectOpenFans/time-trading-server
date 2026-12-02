@@ -31,8 +31,7 @@ func TestConcurrentHandleClaim(t *testing.T) {
 			input := sampleInput()
 			input.Handle = handle
 			<-start
-			_, _, err := s.Upsert(ctx, int64(i+1), input)
-			results <- err
+			results <- createTestProfile(ctx, s, int64(i+1), input)
 		}()
 	}
 	close(start)

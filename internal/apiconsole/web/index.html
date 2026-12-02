@@ -43,7 +43,7 @@
           <select id="operation">
             <optgroup label="服务与账号">
               <option data-route="GET /healthz">健康检查</option>
-              <option data-route="POST /api/auth/register" data-fields="email password">注册</option>
+              <option data-route="POST /api/auth/register" data-fields="register_email register_handle register_password register_nickname register_avatar register_gender register_city">注册</option>
               <option data-route="POST /api/auth/login" data-fields="email password">登录</option>
               <option data-route="GET /api/auth/me">查询当前用户</option>
               <option data-route="POST /api/auth/logout">退出登录</option>
@@ -98,6 +98,13 @@
         <div id="fields">
           <label>邮箱<input name="email" type="text" inputmode="email" autocomplete="username" placeholder="seller@example.test"></label>
           <label>密码<input name="password" type="password" autocomplete="current-password"></label>
+          <label>邮箱<input name="register_email" type="email" autocomplete="off" required></label>
+          <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="register_handle" pattern="(?=.*[A-Za-z])[A-Za-z0-9]{3,10}" autocomplete="off" required></label>
+          <label>密码<input name="register_password" type="password" autocomplete="new-password" minlength="8" required></label>
+          <label>昵称<input name="register_nickname" autocomplete="off" required></label>
+          <label>头像 URL<input name="register_avatar" type="url" autocomplete="off" required></label>
+          <label>性别<select name="register_gender" autocomplete="off" required><option value="">请选择</option><option value="male">男</option><option value="female">女</option></select></label>
+          <label>城市<select name="register_city" autocomplete="off" required><option value="">请选择</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
           <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
           <label>公开 ID 前缀或昵称片段<input name="query" value="@zho" placeholder="例如 @zho 或 远" required></label>
           <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
@@ -123,12 +130,12 @@
           <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
-          <label>城市<input name="city" value="上海"></label>
+          <label>城市<select name="city" required>{{range .Cities}}<option value="{{.}}"{{if eq . "上海"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
           <label>期望时薪（分，留空清除）<input name="expected_hourly_rate_cents" type="number" step="any"></label>
           <label class="wide">简介<input name="bio"></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
-          <label class="wide">标签（每行一个）<textarea name="tags" rows="2">咨询</textarea></label>
+          <label class="wide">标签（每行一个，留空保留原值）<textarea name="tags" rows="2"></textarea></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
           <label>状态<select name="status"><option value="">全部</option><option value="pending">待处理</option><option value="accepted">已接受</option><option value="rejected">已拒绝</option><option value="cancelled">已取消</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
@@ -179,7 +186,9 @@
           </div>
         </fieldset>
         <div class="actions">
-          <button type="submit" class="primary">发送请求</button>
+          <button id="send-request" type="submit" class="primary">发送请求</button>
+          <button id="registration-back" type="button" hidden>上一步</button>
+          <button id="registration-cancel" type="button" hidden>取消注册</button>
           <button id="llm-continue" type="submit" hidden disabled>发送工具结果</button>
           <button id="next" type="submit" hidden disabled>下一页</button>
         </div>

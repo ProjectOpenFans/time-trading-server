@@ -62,7 +62,7 @@ type testSeed struct {
 	Accounts      []struct {
 		Key            string             `json:"key"`
 		Email          string             `json:"email"`
-		Profile        *profile.Input     `json:"profile"`
+		Profile        profile.Input      `json:"profile"`
 		Availabilities []seedAvailability `json:"availabilities"`
 	} `json:"accounts"`
 	Bookings []struct {
@@ -99,7 +99,10 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		if account.Key == "" || userIDs[account.Key] != 0 {
 			return pageData{}, fmt.Errorf("missing or duplicate test account key %q", account.Key)
 		}
-		session, err := accounts.Register(ctx, auth.Credentials{Email: account.Email, Password: seed.Password})
+		session, err := accounts.Register(ctx, auth.Registration{
+			Credentials: auth.Credentials{Email: account.Email, Password: seed.Password},
+			Identity:    account.Profile.Identity,
+		})
 		if err != nil {
 			return pageData{}, fmt.Errorf("register %s: %w", account.Key, err)
 		}
@@ -107,9 +110,9 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			return pageData{}, fmt.Errorf("close registration session for %s: %w", account.Key, err)
 		}
 		id := session.User.ID
-		if account.Profile != nil {
-			if _, _, err := profiles.Upsert(ctx, id, *account.Profile); err != nil {
-				return pageData{}, fmt.Errorf("create profile for %s: %w", account.Key, err)
+		if account.Profile.Bio != "" || account.Profile.Tags != nil || account.Profile.ExpectedHourlyRateCents != nil {
+			if _, err := profiles.Update(ctx, id, account.Profile); err != nil {
+				return pageData{}, fmt.Errorf("edit profile for %s: %w", account.Key, err)
 			}
 		}
 		for _, available := range account.Availabilities {

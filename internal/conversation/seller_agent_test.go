@@ -20,7 +20,19 @@ import (
 func setupSeller(t *testing.T) (*Service, *sql.DB, Actor, int64) {
 	t.Helper()
 	s, db, actor := conversationDB(t)
-	_, _, err := profile.NewService(db).Upsert(t.Context(), actor.UserID, profile.Input{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female", Avatar: "https://example.test/q.jpg", Tags: []string{"摄影"}})
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	input := profile.Input{
+		Identity: profile.Identity{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female", Avatar: "https://example.test/q.jpg"},
+		Tags:     []string{"摄影"},
+	}
+	if err := profile.CreateInTx(t.Context(), tx, actor.UserID, input, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	err = tx.Commit()
 	if err != nil {
 		t.Fatal(err)
 	}

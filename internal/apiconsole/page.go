@@ -26,6 +26,7 @@ var webFiles embed.FS
 type pageData struct {
 	Password      string
 	Accounts      []auth.User
+	Cities        []string
 	Bookings      []booking.Summary
 	LLMExamples   []llmExample
 	Conversations []conversationExample
@@ -43,6 +44,7 @@ func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, pro
 }
 
 func registerPage(router *gin.Engine, examples pageData) error {
+	examples.Cities = profile.SupportedCities()
 	page, err := template.ParseFS(webFiles, "web/index.html")
 	if err != nil {
 		return err

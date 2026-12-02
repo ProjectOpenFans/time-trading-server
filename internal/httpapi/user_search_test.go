@@ -13,7 +13,6 @@ const userSearchPath = "/api/users/search"
 
 func TestPublicUserSearch(t *testing.T) {
 	router, _ := authRouter(t, false)
-	owner, id := profileAccount(t, router, "ming@example.com")
 	check := func(query string, items []map[string]any) {
 		t.Helper()
 		resp := profileRequest(router, http.MethodGet, userSearchPath+"?query="+url.QueryEscape(query), "", nil, "")
@@ -26,13 +25,15 @@ func TestPublicUserSearch(t *testing.T) {
 		}
 	}
 	check("ming", []map[string]any{})
-	expectProfile(t, profileRequest(router, http.MethodPut, ownProfilePath, firstProfileBody, owner, ""), 201)
+	owner, id := profileAccountWithHandle(t, router, "ming@example.com", "MING")
 	result := []map[string]any{{
 		"user_id": float64(id), "handle": "MING", "nickname": "小明",
-		"bio": "周末写 Go", "avatar": "https://example.com/a.png",
+		"bio": "", "avatar": "https://example.com/a.png",
 	}}
 	check("@mi", result)
 	check("上海", []map[string]any{})
+	expectProfile(t, profileRequest(router, http.MethodPut, ownProfilePath, firstProfileBody, owner, ""), 200)
+	result[0]["bio"] = "周末写 Go"
 	priced := strings.TrimSuffix(firstProfileBody, "}") + `,"expected_hourly_rate_cents":20000}`
 	if resp := profileRequest(router, http.MethodPut, ownProfilePath, priced, owner, ""); resp.Code != 200 {
 		t.Fatalf("set hourly rate: %d %s", resp.Code, resp.Body.String())

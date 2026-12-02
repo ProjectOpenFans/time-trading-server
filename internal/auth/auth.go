@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"time-trading-server/internal/profile"
 )
 
 const SessionLifetime = 30 * 24 * time.Hour
@@ -29,6 +31,11 @@ type User struct {
 type Credentials struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+}
+
+type Registration struct {
+	Credentials
+	profile.Identity
 }
 
 type Session struct {

@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"time-trading-server/internal/profile"
 )
 
 const dummyPasswordHash = "$2y$10$bo5fB9QPZ9egYtwpYHHQdO4nb1GlO4j3e3oGfR/u.1MqvdZ9r1fia"
@@ -24,21 +26,21 @@ func NewService(db *sql.DB) *Service {
 	return &Service{db: db, now: time.Now}
 }
 
-func (s *Service) Register(ctx context.Context, credentials Credentials) (Session, error) {
-	return s.RegisterWithClaim(ctx, credentials, nil)
+func (s *Service) Register(ctx context.Context, input Registration) (Session, error) {
+	return s.RegisterWithClaim(ctx, input, nil)
 }
 
 type GuestClaim func(context.Context, *sql.Tx, int64) error
 
-func (s *Service) RegisterWithClaim(ctx context.Context, credentials Credentials, claim GuestClaim) (Session, error) {
-	email, err := credentials.validate()
+func (s *Service) RegisterWithClaim(ctx context.Context, input Registration, claim GuestClaim) (Session, error) {
+	email, err := input.Credentials.validate()
 	if err != nil {
 		return Session{}, err
 	}
-	if utf8.RuneCountInString(credentials.Password) < 8 || strings.TrimSpace(credentials.Password) == "" {
+	if utf8.RuneCountInString(input.Password) < 8 || strings.TrimSpace(input.Password) == "" {
 		return Session{}, ErrInvalidRequest
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(credentials.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return Session{}, err
 	}
@@ -48,19 +50,22 @@ func (s *Service) RegisterWithClaim(ctx context.Context, credentials Credentials
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	now := s.now().Unix()
-	user := User{Email: email, CreatedAt: time.Unix(now, 0).UTC()}
+	now := s.now().UTC().Truncate(time.Second)
+	user := User{Email: email, CreatedAt: now}
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO users (email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(email) DO NOTHING RETURNING id
-	`, email, string(hash), now, now).Scan(&user.ID)
+	`, email, string(hash), now.Unix(), now.Unix()).Scan(&user.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrEmailTaken
 	}
 	if err != nil {
 		return Session{}, err
 	}
-	return commitSession(ctx, tx, user, string(hash), now, claim)
+	if err := profile.CreateInTx(ctx, tx, user.ID, profile.Input{Identity: input.Identity}, now); err != nil {
+		return Session{}, err
+	}
+	return commitSession(ctx, tx, user, string(hash), now.Unix(), claim)
 }
 
 func (s *Service) Login(ctx context.Context, credentials Credentials) (Session, error) {

@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"time"
@@ -14,6 +12,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/profile"
 )
 
 const sessionCookie = "session_id"
@@ -35,16 +34,10 @@ func checkOrigin() gin.HandlerFunc {
 	}
 }
 
-func (h authHandlers) startSession(status int, issue func(context.Context, auth.Credentials, auth.GuestClaim) (auth.Session, error)) gin.HandlerFunc {
+func startSession[T any](h authHandlers, status int, issue func(context.Context, T, auth.GuestClaim) (auth.Session, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var input auth.Credentials
-		decoder := json.NewDecoder(c.Request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil {
-			writeAuthError(c, auth.ErrInvalidRequest)
-			return
-		}
-		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		var input *T
+		if !decodeJSONBody(c.Request.Body, &input) || input == nil {
 			writeAuthError(c, auth.ErrInvalidRequest)
 			return
 		}
@@ -56,7 +49,7 @@ func (h authHandlers) startSession(status int, issue func(context.Context, auth.
 				return conversation.ClaimGuests(ctx, tx, userID, tokens)
 			}
 		}
-		session, err := issue(c.Request.Context(), input, claim)
+		session, err := issue(c.Request.Context(), *input, claim)
 		if err != nil {
 			writeAuthError(c, err)
 			return
@@ -115,6 +108,8 @@ func writeAuthError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, "invalid_request", "邮箱、密码或请求格式不正确")
 	case errors.Is(err, auth.ErrEmailTaken):
 		writeError(c, http.StatusConflict, "email_taken", "该邮箱已注册")
+	case errors.Is(err, profile.ErrInvalidRequest), errors.Is(err, profile.ErrHandleTaken):
+		writeProfileError(c, err)
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		writeError(c, http.StatusUnauthorized, "invalid_credentials", "邮箱或密码错误")
 	case errors.Is(err, auth.ErrUnauthorized):

@@ -26,7 +26,7 @@ func TestConversationActionHTTPMembershipFieldsAndClaim(t *testing.T) {
 		t.Fatal(again)
 	}
 	expectAuthError(t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"draft","action":"edit_draft","data":{"title":"冲突"}}`, guest), 409, "action_id_conflict")
-	acct := chatRequest(h, "POST", "/api/auth/register", `{"email":"editor-http@example.test","password":"password123"}`, guest)
+	acct := chatRequest(h, "POST", "/api/auth/register", registrationBody("editor-http@example.test", "EDITOR"), guest)
 	if acct.Code != 201 {
 		t.Fatal(acct.Body)
 	}
@@ -63,13 +63,8 @@ func TestSellerActionHTTPUsesLoggedInOwner(t *testing.T) {
 	guestPath, guestResponse := create()
 	input := `{"client_action_id":"preview","action":"edit_seller_preview","data":{"tag_changes":{"add":["网球"]}}}`
 	expectAuthError(t, chatRequest(h, "POST", guestPath, input, guestResponse.Result().Cookies()[0]), 401, "unauthorized")
-	owner, _ := profileAccount(t, h, "seller-owned@example.test")
+	owner, _ := profileAccountWithHandle(t, h, "seller-owned@example.test", "OWNER")
 	path, _ := create(owner)
-	expectAuthError(t, chatRequest(h, "POST", path, input, owner), 404, "profile_not_found")
-	profileBody := `{"handle":"OWNER","nickname":"小周","city":"杭州","gender":"female","avatar":"https://example.test/s.jpg","tags":["摄影"]}`
-	if r := chatRequest(h, "PUT", "/api/profile", profileBody, owner); r.Code != 201 {
-		t.Fatal(r.Body)
-	}
 	outsider, _ := profileAccount(t, h, "seller-outsider@example.test")
 	expectAuthError(t, chatRequest(h, "POST", path, input, outsider), 404, "conversation_not_found")
 	av := chatJSON[struct{ Availability calendar.Availability }](t, chatRequest(h, "POST", "/api/calendar/availabilities", `{"start_at":"2028-01-05T05:00:00+08:00","end_at":"2028-01-05T07:00:00+08:00"}`, outsider), 201)

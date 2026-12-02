@@ -10,7 +10,7 @@ import (
 
 func TestExpectedHourlyRate(t *testing.T) {
 	router, _ := authRouter(t, false)
-	cookie, id := profileAccount(t, router, "rate@example.com")
+	cookie, id := profileAccountWithHandle(t, router, "rate@example.com", "MING")
 	publicPath := fmt.Sprintf("/api/users/%d/profile", id)
 	put := func(value string) *httptest.ResponseRecorder {
 		body := firstProfileBody
@@ -50,7 +50,7 @@ func TestExpectedHourlyRate(t *testing.T) {
 		}
 	}
 
-	checkDetail(put("20000"), 201, "20000")
+	checkDetail(put("20000"), 200, "20000")
 	checkReads("20000")
 	checkDetail(put("1"), 200, "1")
 	for _, invalid := range []string{"0", "-1", "1.5", `"20000"`, "9223372036854775808"} {
@@ -66,12 +66,12 @@ func TestExpectedHourlyRate(t *testing.T) {
 
 func TestExpectedHourlyRateUpperBound(t *testing.T) {
 	router, _ := authRouter(t, false)
-	cookie, id := profileAccount(t, router, "limit@example.com")
+	cookie, id := profileAccountWithHandle(t, router, "limit@example.com", "MING")
 	put := func(rate string) *httptest.ResponseRecorder {
 		body := strings.TrimSuffix(firstProfileBody, "}") + `,"expected_hourly_rate_cents":` + rate + "}"
 		return profileRequest(router, "PUT", ownProfilePath, body, cookie, "")
 	}
-	if resp := put("100000000"); resp.Code != 201 {
+	if resp := put("100000000"); resp.Code != 200 {
 		t.Fatalf("at maximum: %d %s", resp.Code, resp.Body.String())
 	}
 	for _, rate := range []string{"100000001", "9223372036854775807"} {

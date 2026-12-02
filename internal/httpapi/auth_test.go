@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,14 @@ import (
 	"time-trading-server/internal/sqlite"
 )
 
-const signInBody = `{"email":" User@Example.com ","password":"a test passphrase"}`
+const signInFields = `"email":" User@Example.com ","password":"a test passphrase"`
+const signInBody = `{` + signInFields + `}`
+const signUpBody = `{` + signInFields + `,"handle":"MING","nickname":"小明","city":"上海","gender":"male","avatar":"https://example.com/a.png"}`
+
+func registrationBody(email, handle string) string {
+	body := strings.Replace(signUpBody, `" User@Example.com "`, strconv.Quote(email), 1)
+	return strings.Replace(body, `"MING"`, strconv.Quote(handle), 1)
+}
 
 func authRouter(t *testing.T, secure bool) (http.Handler, *sql.DB) {
 	t.Helper()
@@ -88,7 +96,7 @@ func expectAuthError(t *testing.T, resp *httptest.ResponseRecorder, status int, 
 
 func TestAuthFlow(t *testing.T) {
 	router, _ := authRouter(t, false)
-	registered := authRequest(router, "POST", "register", signInBody, nil, "")
+	registered := authRequest(router, "POST", "register", signUpBody, nil, "")
 	first := expectCookie(t, registered, 201, 2592000, false)
 	var body struct {
 		User auth.User `json:"user"`
@@ -123,20 +131,22 @@ func TestAuthFlow(t *testing.T) {
 
 func TestAuthInputErrors(t *testing.T) {
 	router, _ := authRouter(t, false)
-	expectCookie(t, authRequest(router, "POST", "register", signInBody, nil, ""), 201, 2592000, false)
+	expectCookie(t, authRequest(router, "POST", "register", signUpBody, nil, ""), 201, 2592000, false)
 	for _, body := range []string{
 		"", "{", signInBody + "{}", `{"email":"a@example.com"}`,
 		`{"email":true,"password":"a test passphrase"}`,
 		`{"email":"a@example.com","password":""}`,
 		`{"email":"bad","password":"a test passphrase"}`,
-		strings.Replace(signInBody, "a test passphrase", strings.Repeat("a", 73), 1),
 	} {
 		for _, endpoint := range []string{"login", "register"} {
 			expectAuthError(t, authRequest(router, "POST", endpoint, body, nil, ""), 400, "invalid_request")
 		}
 	}
+	longPassword := strings.Repeat("a", 73)
+	expectAuthError(t, authRequest(router, "POST", "register", strings.Replace(signUpBody, "a test passphrase", longPassword, 1), nil, ""), 400, "invalid_request")
+	expectAuthError(t, authRequest(router, "POST", "login", strings.Replace(signInBody, "a test passphrase", longPassword, 1), nil, ""), 400, "invalid_request")
 	short := strings.Replace(signInBody, "a test passphrase", "short", 1)
-	expectAuthError(t, authRequest(router, "POST", "register", short, nil, ""), 400, "invalid_request")
+	expectAuthError(t, authRequest(router, "POST", "register", strings.Replace(signUpBody, "a test passphrase", "short", 1), nil, ""), 400, "invalid_request")
 	wrong := authRequest(router, "POST", "login", short, nil, "")
 	unknown := authRequest(router, "POST", "login", strings.Replace(signInBody, "User@", "other@", 1), nil, "")
 	expectAuthError(t, wrong, 401, "invalid_credentials")
@@ -148,10 +158,10 @@ func TestAuthInputErrors(t *testing.T) {
 
 func expectRowCounts(t *testing.T, db *sql.DB, wantUsers, wantSessions int) {
 	t.Helper()
-	var users, sessions int
-	err := db.QueryRow("SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM sessions)").Scan(&users, &sessions)
-	if err != nil || users != wantUsers || sessions != wantSessions {
-		t.Fatalf("users = %d, sessions = %d, error = %v", users, sessions, err)
+	var users, profiles, sessions int
+	err := db.QueryRow("SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM profiles), (SELECT count(*) FROM sessions)").Scan(&users, &profiles, &sessions)
+	if err != nil || users != wantUsers || profiles != wantUsers || sessions != wantSessions {
+		t.Fatalf("users = %d, profiles = %d, sessions = %d, error = %v", users, profiles, sessions, err)
 	}
 }
 
@@ -159,7 +169,7 @@ func TestConcurrentRegistration(t *testing.T) {
 	router, db := authRouter(t, false)
 	start := make(chan struct{})
 	responses := make(chan *httptest.ResponseRecorder, 2)
-	for _, body := range []string{signInBody, strings.Replace(signInBody, " User@Example.com ", "user@example.com", 1)} {
+	for _, body := range []string{signUpBody, registrationBody("user@example.com", "OTHER")} {
 		go func() {
 			<-start
 			responses <- authRequest(router, "POST", "register", body, nil, "")
@@ -180,14 +190,14 @@ func TestRegistrationRollback(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER fail_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'session failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	resp := authRequest(router, "POST", "register", signInBody, nil, "")
+	resp := authRequest(router, "POST", "register", signUpBody, nil, "")
 	expectAuthError(t, resp, 500, "internal_error")
 	expectRowCounts(t, db, 0, 0)
 }
 
 func TestLogoutFailureAndExpiry(t *testing.T) {
 	router, db := authRouter(t, true)
-	cookie := expectCookie(t, authRequest(router, "POST", "register", signInBody, nil, ""), 201, 2592000, true)
+	cookie := expectCookie(t, authRequest(router, "POST", "register", signUpBody, nil, ""), 201, 2592000, true)
 	if _, err := db.Exec(`CREATE TRIGGER fail_logout BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete failure'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -206,9 +216,9 @@ func TestLogoutFailureAndExpiry(t *testing.T) {
 
 func TestCrossOriginAuthWrites(t *testing.T) {
 	router, db := authRouter(t, false)
-	cookie := expectCookie(t, authRequest(router, "POST", "register", signInBody, nil, ""), 201, 2592000, false)
-	for _, endpoint := range []string{"register", "login", "logout"} {
-		resp := authRequest(router, "POST", endpoint, signInBody, cookie, "https://other.example")
+	cookie := expectCookie(t, authRequest(router, "POST", "register", signUpBody, nil, ""), 201, 2592000, false)
+	for _, req := range []struct{ endpoint, body string }{{"register", signUpBody}, {"login", signInBody}, {"logout", ""}} {
+		resp := authRequest(router, "POST", req.endpoint, req.body, cookie, "https://other.example")
 		expectAuthError(t, resp, 403, "cross_origin_denied")
 	}
 	expectRowCounts(t, db, 1, 1)

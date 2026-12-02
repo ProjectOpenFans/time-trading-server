@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -13,8 +14,11 @@ import (
 
 func sampleInput() Input {
 	return Input{
-		Handle: "MING", Nickname: "小明", Bio: "周末写 Go", City: "上海", Gender: "male",
-		Avatar: "https://bucket.cos.ap-shanghai.myqcloud.com/avatar.png", Tags: []string{"Go", "摄影"},
+		Identity: Identity{
+			Handle: "MING", Nickname: "小明", City: "上海", Gender: "male",
+			Avatar: "https://bucket.cos.ap-shanghai.myqcloud.com/avatar.png",
+		},
+		Bio: "周末写 Go", Tags: []string{"Go", "摄影"},
 	}
 }
 
@@ -31,13 +35,25 @@ func newProfileService(t *testing.T) *Service {
 	return NewService(db)
 }
 
+func createTestProfile(ctx context.Context, s *Service, userID int64, input Input) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := CreateInTx(ctx, tx, userID, input, s.now()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func TestProfileTextBoundaries(t *testing.T) {
 	in := Input{
-		Handle:   "MING",
-		Nickname: strings.Repeat("名", 30), Bio: strings.Repeat("文", 40),
-		City: strings.Repeat("市", 50), Gender: "female",
-		Avatar: "http://example.com/" + strings.Repeat("a", 2048-len("http://example.com/")),
-		Tags:   []string{strings.Repeat("字", 20), "Go", "go"},
+		Identity: Identity{
+			Handle: "MING", Nickname: strings.Repeat("名", 30), City: "香港", Gender: "female",
+			Avatar: "http://example.com/" + strings.Repeat("a", 2048-len("http://example.com/")),
+		},
+		Bio: strings.Repeat("文", 40), Tags: []string{strings.Repeat("字", 20), "Go", "go"},
 	}
 	got, err := in.normalize()
 	if err != nil || !reflect.DeepEqual(got, in) {
@@ -54,11 +70,12 @@ func TestProfileTextBoundaries(t *testing.T) {
 		{"long bio", func(p *Input) { p.Bio += "文" }},
 		{"line separator", func(p *Input) { p.Bio = "文\u2028" }},
 		{"empty city", func(p *Input) { p.City = " " }},
-		{"long city", func(p *Input) { p.City += "市" }},
+		{"unsupported city", func(p *Input) { p.City = "广州" }},
+		{"city suffix", func(p *Input) { p.City += "市" }},
 		{"control in city", func(p *Input) { p.City = "上\t海" }},
 		{"missing gender", func(p *Input) { p.Gender = "" }},
 		{"gender case", func(p *Input) { p.Gender = "Female" }},
-		{"missing tags", func(p *Input) { p.Tags = nil }},
+		{"empty tags", func(p *Input) { p.Tags = []string{} }},
 		{"empty tag", func(p *Input) { p.Tags = []string{" "} }},
 		{"long tag", func(p *Input) { p.Tags = []string{strings.Repeat("字", 21)} }},
 		{"control in tag", func(p *Input) { p.Tags = []string{"Go\r"} }},
@@ -103,9 +120,12 @@ func TestProfileTimestampsAndNormalization(t *testing.T) {
 	in := sampleInput()
 	in.Nickname = " 小明　"
 	in.Tags = []string{" Go ", "摄影"}
-	p, created, err := s.Upsert(ctx, 1, in)
-	if err != nil || !created || !reflect.DeepEqual(p.Input, sampleInput()) {
-		t.Fatalf("create = %+v, created = %v, error = %v", p, created, err)
+	if err := createTestProfile(ctx, s, 1, in); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.GetByUserID(ctx, 1)
+	if err != nil || !reflect.DeepEqual(p.Input, sampleInput()) {
+		t.Fatalf("created profile = %+v, error = %v", p, err)
 	}
 	start := now.Truncate(time.Second)
 	if p.CreatedAt != start || p.UpdatedAt != start || in.Tags[0] != " Go " {
@@ -114,9 +134,9 @@ func TestProfileTimestampsAndNormalization(t *testing.T) {
 	for _, offset := range []time.Duration{0, time.Second} {
 		now = start.Add(offset)
 		in.Bio = "　 "
-		p, created, err = s.Upsert(ctx, 1, in)
-		if err != nil || created || p.CreatedAt != start || p.UpdatedAt != now || p.Bio != "" {
-			t.Fatalf("update = %+v, created = %v, error = %v", p, created, err)
+		p, err = s.Update(ctx, 1, in)
+		if err != nil || p.CreatedAt != start || p.UpdatedAt != now || p.Bio != "" {
+			t.Fatalf("updated profile = %+v, error = %v", p, err)
 		}
 		stored, err := s.GetByUserID(ctx, 1)
 		if err != nil || !reflect.DeepEqual(stored, p) {
@@ -135,17 +155,20 @@ func TestProfileRollbackAndCascade(t *testing.T) {
 	rejected := sampleInput()
 	rejected.Nickname = "新名字"
 	rejected.Tags = []string{"first", "blocked"}
-	if _, _, err := s.Upsert(ctx, 1, rejected); err == nil {
+	if err := createTestProfile(ctx, s, 1, rejected); err == nil {
 		t.Fatal("creation succeeded with rejected tag")
 	}
 	if _, err := s.GetByUserID(ctx, 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after rejected creation: %v", err)
 	}
-	original, _, err := s.Upsert(ctx, 1, sampleInput())
+	if err := createTestProfile(ctx, s, 1, sampleInput()); err != nil {
+		t.Fatal(err)
+	}
+	original, err := s.GetByUserID(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Upsert(ctx, 1, rejected); err == nil {
+	if _, err := s.Update(ctx, 1, rejected); err == nil {
 		t.Fatal("update succeeded with rejected tag")
 	}
 	stored, err := s.GetByUserID(ctx, 1)

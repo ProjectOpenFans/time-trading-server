@@ -10,8 +10,6 @@ import (
 
 func TestProfileHandleFlow(t *testing.T) {
 	router, _ := authRouter(t, false)
-	owner, _ := profileAccount(t, router, "owner@example.com")
-	other, _ := profileAccount(t, router, "other@example.com")
 	const availability = "/api/handles/availability"
 	checkAvailable := func(handle string, want bool) {
 		t.Helper()
@@ -25,15 +23,17 @@ func TestProfileHandleFlow(t *testing.T) {
 		}
 	}
 	checkAvailable("toM7", true)
-	createBody := strings.Replace(firstProfileBody, `"MING"`, `"Tom7"`, 1)
-	created := expectProfile(t, profileRequest(router, http.MethodPut, ownProfilePath, createBody, owner, ""), 201)
+	owner, _ := profileAccountWithHandle(t, router, "owner@example.com", "Tom7")
+	created := expectProfile(t, profileRequest(router, http.MethodGet, ownProfilePath, "", owner, ""), 200)
 	if created.Handle != "TOM7" {
 		t.Fatalf("created handle = %q", created.Handle)
 	}
 	checkAvailable("tom7", false)
 	checkAvailable("Tom", true)
+	expectAuthError(t, authRequest(router, "POST", "register", registrationBody("other@example.com", "tOM7"), nil, ""), 409, "handle_taken")
+	other, _ := profileAccountWithHandle(t, router, "other@example.com", "OTHER")
 	updateBody := strings.Replace(secondProfileBody, `"MING"`, `"tOM7"`, 1)
-	expectAuthError(t, profileRequest(router, http.MethodPut, ownProfilePath, updateBody, other, ""), 409, "handle_taken")
+	expectAuthError(t, profileRequest(router, http.MethodPut, ownProfilePath, updateBody, other, ""), 409, "handle_immutable")
 	updated := expectProfile(t, profileRequest(router, http.MethodPut, ownProfilePath, updateBody, owner, ""), 200)
 	if updated.Handle != created.Handle || updated.Nickname == created.Nickname {
 		t.Fatalf("profile update = %+v", updated)

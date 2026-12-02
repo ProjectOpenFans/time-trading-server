@@ -12,8 +12,18 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
 )
+
+func testRegistration(credentials Credentials, handle string) Registration {
+	return Registration{
+		Credentials: credentials,
+		Identity: profile.Identity{
+			Handle: handle, Nickname: "小明", Avatar: "https://example.com/avatar.png", Gender: "male", City: "上海",
+		},
+	}
+}
 
 func newTestService(t *testing.T) *Service {
 	t.Helper()
@@ -49,7 +59,7 @@ func TestPasswordLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := Credentials{Email: fmt.Sprintf("u%d@example.com", i), Password: tc.password}
-			_, err := s.Register(t.Context(), input)
+			_, err := s.Register(t.Context(), testRegistration(input, fmt.Sprintf("USER%d", i)))
 			if tc.valid {
 				if err != nil {
 					t.Fatal(err)
@@ -64,7 +74,7 @@ func TestPasswordLimits(t *testing.T) {
 func TestStoredCredentials(t *testing.T) {
 	s := newTestService(t)
 	input := Credentials{Email: "  UsEr@Example.COM ", Password: "  test passphrase  "}
-	session, err := s.Register(t.Context(), input)
+	session, err := s.Register(t.Context(), testRegistration(input, "MING"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +116,7 @@ func TestSessionLifetime(t *testing.T) {
 	now := start
 	s.now = func() time.Time { return now }
 	input := Credentials{Email: "user@example.com", Password: "a test passphrase"}
-	first, err := s.Register(ctx, input)
+	first, err := s.Register(ctx, testRegistration(input, "MING"))
 	if err != nil {
 		t.Fatal(err)
 	}

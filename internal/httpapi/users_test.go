@@ -32,17 +32,23 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 		}
 	}
 	checkList(nil, []any{})
-	cookie, id := profileAccount(t, router, "listed@example.com")
-	expired, otherID := profileAccount(t, router, "unlisted@example.com")
-	checkList(nil, []any{})
-	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 201)
+	cookie, id := profileAccountWithHandle(t, router, "listed@example.com", "MING")
+	expired, otherID := profileAccountWithHandle(t, router, "other@example.com", "OTHER")
+	registered := func(id int64, handle string) map[string]any {
+		return map[string]any{
+			"user_id": float64(id), "handle": handle, "nickname": "小明", "bio": "", "city": "上海",
+			"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{},
+		}
+	}
+	other, owner := registered(otherID, "OTHER"), registered(id, "MING")
+	items := []any{other, owner}
+	checkList(nil, items)
+	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 200)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
 		t.Fatal(err)
 	}
-	items := []any{map[string]any{
-		"user_id": float64(id), "handle": "MING", "nickname": "小明", "bio": "周末写 Go", "city": "上海",
-		"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{"摄影", "Go"},
-	}}
+	owner["bio"] = "周末写 Go"
+	owner["tags"] = []any{"摄影", "Go"}
 	for _, session := range []*http.Cookie{nil, cookie, expired} {
 		checkList(session, items)
 	}
@@ -61,7 +67,7 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 	}
 	_, err := db.ExecContext(t.Context(), `
 		INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
-		SELECT id, 'USER' || id, 'name', 'city', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
+		SELECT id, 'USER' || id, 'name', '上海', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +157,8 @@ func TestUserListMethodNotAllowed(t *testing.T) {
 
 func TestUserListTagReadFailure(t *testing.T) {
 	router, db := authRouter(t, false)
-	cookie, _ := profileAccount(t, router, "test@example.com")
-	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 201)
+	cookie, _ := profileAccountWithHandle(t, router, "test@example.com", "MING")
+	expectProfile(t, profileRequest(router, "PUT", ownProfilePath, firstProfileBody, cookie, ""), 200)
 	if _, err := db.ExecContext(t.Context(), "DROP TABLE profile_tags"); err != nil {
 		t.Fatal(err)
 	}

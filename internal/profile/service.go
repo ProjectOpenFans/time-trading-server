@@ -32,51 +32,78 @@ func (s *Service) HandleAvailable(ctx context.Context, handle string) (bool, err
 	return available, err
 }
 
-func (s *Service) Upsert(ctx context.Context, userID int64, input Input) (Profile, bool, error) {
+func CreateInTx(ctx context.Context, tx *sql.Tx, userID int64, input Input, now time.Time) error {
 	input, err := input.normalize()
 	if err != nil {
-		return Profile{}, false, err
+		return err
+	}
+	at := now.Unix()
+	result, err := tx.ExecContext(ctx, `
+		INSERT INTO profiles (user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(handle) DO NOTHING
+	`, userID, input.Handle, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, at, at)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrHandleTaken
+	}
+	if input.Tags != nil {
+		return replaceTags(ctx, tx, userID, input.Tags)
+	}
+	return nil
+}
+
+func (s *Service) Update(ctx context.Context, userID int64, input Input) (Profile, error) {
+	input, err := input.normalize()
+	if err != nil {
+		return Profile{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Profile{}, false, err
+		return Profile{}, err
 	}
 	defer tx.Rollback()
 
-	now := s.now().Unix()
-	var createdAt, updatedAt int64
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO profiles (user_id, handle, nickname, bio, city, gender, avatar, expected_hourly_rate_cents, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT DO NOTHING RETURNING created_at, updated_at
-	`, userID, input.Handle, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, now, now).Scan(&createdAt, &updatedAt)
-	created := err == nil
-	if errors.Is(err, sql.ErrNoRows) {
-		err = tx.QueryRowContext(ctx, `
-			UPDATE profiles SET nickname = ?, bio = ?, city = ?, gender = ?, avatar = ?, expected_hourly_rate_cents = ?, updated_at = ?
-			WHERE user_id = ? AND handle = ? RETURNING created_at, updated_at
-		`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID, input.Handle).Scan(&createdAt, &updatedAt)
+	result, err := tx.ExecContext(ctx, `
+		UPDATE profiles SET nickname = ?, bio = ?, city = ?, gender = ?, avatar = ?, expected_hourly_rate_cents = ?, updated_at = ?
+		WHERE user_id = ? AND handle = ?
+	`, input.Nickname, input.Bio, input.City, input.Gender, input.Avatar, input.ExpectedHourlyRateCents, s.now().Unix(), userID, input.Handle)
+	if err != nil {
+		return Profile{}, err
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	count, err := result.RowsAffected()
+	if err != nil {
+		return Profile{}, err
+	}
+	if count == 0 {
 		hasProfile, err := Exists(ctx, tx, userID)
 		if err != nil {
-			return Profile{}, false, err
+			return Profile{}, err
 		}
 		if hasProfile {
-			return Profile{}, false, ErrHandleImmutable
+			return Profile{}, ErrHandleImmutable
 		}
-		return Profile{}, false, ErrHandleTaken
+		return Profile{}, ErrNotFound
 	}
+	if input.Tags != nil {
+		if err := replaceTags(ctx, tx, userID, input.Tags); err != nil {
+			return Profile{}, err
+		}
+	}
+	p, err := GetInTx(ctx, tx, userID)
 	if err != nil {
-		return Profile{}, false, err
-	}
-	if err := replaceTags(ctx, tx, userID, input.Tags); err != nil {
-		return Profile{}, false, err
+		return Profile{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return Profile{}, false, err
+		return Profile{}, err
 	}
-	return Profile{UserID: userID, Input: input, CreatedAt: time.Unix(createdAt, 0).UTC(), UpdatedAt: time.Unix(updatedAt, 0).UTC()}, created, nil
+	return p, nil
 }
 
 func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error) {
@@ -111,6 +138,7 @@ func GetInTx(ctx context.Context, tx *sql.Tx, userID int64) (Profile, error) {
 	}
 	p.CreatedAt = time.Unix(createdAt, 0).UTC()
 	p.UpdatedAt = time.Unix(updatedAt, 0).UTC()
+	p.Tags = []string{}
 
 	rows, err := tx.QueryContext(ctx, "SELECT tag FROM profile_tags WHERE user_id = ? ORDER BY position", userID)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
 )
 
@@ -76,7 +77,11 @@ func TestCleanStartupPreservesOnlyUserData(t *testing.T) {
 			t.Fatalf("clean startup: users=%d API Console status=%d", users, page.Code)
 		}
 		if wantUsers == 0 {
-			if _, err := auth.NewService(db).Register(ctx, auth.Credentials{Email: "local@example.test", Password: "local-session"}); err != nil {
+			input := auth.Registration{
+				Credentials: auth.Credentials{Email: "local@example.test", Password: "local-session"},
+				Identity:    profile.Identity{Handle: "LOCAL", Nickname: "小明", Avatar: "https://example.test/avatar.png", Gender: "male", City: "北京"},
+			}
+			if _, err := auth.NewService(db).Register(ctx, input); err != nil {
 				t.Fatal(err)
 			}
 		}

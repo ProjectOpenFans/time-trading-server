@@ -88,7 +88,7 @@ func TestGuestConversationClaimAndDeviceIsolation(t *testing.T) {
 	expectAuthError(t, chatRequest(h, "GET", path, "", otherGuest), 404, "conversation_not_found")
 	expectAuthError(t, callBuyRequest(h, "GET", draftPath, "", otherGuest), 404, "buy_request_not_found")
 
-	registered := chatRequest(h, "POST", "/api/auth/register", signInBody, guest, legacyGuest)
+	registered := chatRequest(h, "POST", "/api/auth/register", signUpBody, guest, legacyGuest)
 	account := chatJSON[struct{ User auth.User }](t, registered, 201)
 	cookies := registered.Result().Cookies()
 	if len(cookies) != 2 || cookies[0].Name != sessionCookie || cookies[1].Name != guest.Name || cookies[1].MaxAge >= 0 {
@@ -126,9 +126,11 @@ func TestGuestClaimFailureRollsBackAuthenticationAndDraft(t *testing.T) {
 		t.Run(endpoint, func(t *testing.T) {
 			h, _, db := conversationRouter(t)
 			users, sessions := 0, 0
+			body := signUpBody
 			if endpoint == "login" {
-				expectCookie(t, chatRequest(h, "POST", "/api/auth/register", signInBody), 201, 2592000, false)
+				expectCookie(t, chatRequest(h, "POST", "/api/auth/register", signUpBody), 201, 2592000, false)
 				users, sessions = 1, 1
+				body = signInBody
 			}
 			d, guest := newGuestConversation(t, h)
 			_, err := db.Exec(`CREATE TRIGGER fail_claim BEFORE UPDATE OF kind ON conversation_participants
@@ -136,7 +138,7 @@ func TestGuestClaimFailureRollsBackAuthenticationAndDraft(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			expectAuthError(t, chatRequest(h, "POST", "/api/auth/"+endpoint, signInBody, guest), 500, "internal_error")
+			expectAuthError(t, chatRequest(h, "POST", "/api/auth/"+endpoint, body, guest), 500, "internal_error")
 			expectRowCounts(t, db, users, sessions)
 			path := fmt.Sprintf("%s/%d", chatsPath, d.Conversation.ID)
 			after := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", guest), 200)
@@ -146,7 +148,7 @@ func TestGuestClaimFailureRollsBackAuthenticationAndDraft(t *testing.T) {
 			if _, err := db.Exec("DROP TRIGGER fail_claim"); err != nil {
 				t.Fatal(err)
 			}
-			retry := chatRequest(h, "POST", "/api/auth/"+endpoint, signInBody, guest)
+			retry := chatRequest(h, "POST", "/api/auth/"+endpoint, body, guest)
 			if retry.Code != 200 && retry.Code != 201 {
 				t.Fatal(retry.Body)
 			}
@@ -223,7 +225,7 @@ func TestGuestTabsListAndClaimBothCredentials(t *testing.T) {
 	if len(older.Items) != 1 || older.Items[0].ID != first.Conversation.ID || older.Next != nil {
 		t.Fatal(older)
 	}
-	r := chatRequest(h, "POST", "/api/auth/register", signInBody, tabA, tabB)
+	r := chatRequest(h, "POST", "/api/auth/register", signUpBody, tabA, tabB)
 	cookies := r.Result().Cookies()
 	if r.Code != 201 || len(cookies) != 3 {
 		t.Fatal(r.Body, cookies)

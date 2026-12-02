@@ -38,15 +38,15 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	authenticated := requireAuth(service, writeAuthError)
 	routes := router.Group("/api/auth")
 	writes := routes.Group("", checkOrigin())
-	writes.POST("/register", handlers.startSession(http.StatusCreated, service.RegisterWithClaim))
-	writes.POST("/login", handlers.startSession(http.StatusOK, service.LoginWithClaim))
+	writes.POST("/register", startSession(handlers, http.StatusCreated, service.RegisterWithClaim))
+	writes.POST("/login", startSession(handlers, http.StatusOK, service.LoginWithClaim))
 	writes.POST("/logout", handlers.logout)
 	routes.GET("/me", authenticated, currentUser)
 
 	profileAPI := profileHandlers{service: profiles}
 	router.GET("/api/handles/availability", profileAPI.handleAvailability)
 	router.GET("/api/profile", authenticated, profileAPI.getOwn)
-	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.upsert)
+	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.update)
 	router.GET("/api/users", profileAPI.list)
 	router.GET("/api/users/search", profileAPI.search)
 	router.GET("/api/users/:userId/profile", profileAPI.getPublic)

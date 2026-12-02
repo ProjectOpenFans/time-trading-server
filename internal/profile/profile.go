@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,13 +22,21 @@ var (
 
 var handlePattern = regexp.MustCompile(`^[A-Za-z0-9]{3,10}$`)
 
+type Identity struct {
+	Handle   string `json:"handle"`
+	Nickname string `json:"nickname"`
+	Avatar   string `json:"avatar"`
+	Gender   string `json:"gender"`
+	City     string `json:"city"`
+}
+
+func SupportedCities() []string {
+	return []string{"北京", "上海", "深圳", "杭州", "香港"}
+}
+
 type Input struct {
-	Handle                  string   `json:"handle"`
-	Nickname                string   `json:"nickname"`
+	Identity
 	Bio                     string   `json:"bio"`
-	City                    string   `json:"city"`
-	Gender                  string   `json:"gender"`
-	Avatar                  string   `json:"avatar"`
 	Tags                    []string `json:"tags"`
 	ExpectedHourlyRateCents *int64   `json:"expected_hourly_rate_cents,omitempty"`
 }
@@ -52,33 +61,49 @@ func normalizeHandle(value string) (string, error) {
 	return strings.ToUpper(value), nil
 }
 
-func (in Input) normalize() (Input, error) {
+func (in Identity) normalize() (Identity, error) {
 	handle, err := normalizeHandle(in.Handle)
 	if err != nil {
-		return Input{}, err
+		return Identity{}, err
 	}
 	in.Handle = handle
-	for _, field := range []*string{&in.Nickname, &in.Bio, &in.City, &in.Gender, &in.Avatar} {
+	for _, field := range []*string{&in.Nickname, &in.Avatar, &in.Gender, &in.City} {
 		if hasForbiddenText(*field) {
-			return Input{}, ErrInvalidRequest
+			return Identity{}, ErrInvalidRequest
 		}
 		*field = strings.TrimSpace(*field)
 	}
-	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 ||
-		in.City == "" || utf8.RuneCountInString(in.City) > 50 || utf8.RuneCountInString(in.Bio) > 40 {
-		return Input{}, ErrInvalidRequest
+	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || !validAvatar(in.Avatar) {
+		return Identity{}, ErrInvalidRequest
 	}
 	if in.Gender != "male" && in.Gender != "female" {
+		return Identity{}, ErrInvalidRequest
+	}
+	if !slices.Contains(SupportedCities(), in.City) {
+		return Identity{}, ErrInvalidRequest
+	}
+	return in, nil
+}
+
+func (in Input) normalize() (Input, error) {
+	identity, err := in.Identity.normalize()
+	if err != nil {
+		return Input{}, err
+	}
+	in.Identity = identity
+	if hasForbiddenText(in.Bio) {
+		return Input{}, ErrInvalidRequest
+	}
+	in.Bio = strings.TrimSpace(in.Bio)
+	if utf8.RuneCountInString(in.Bio) > 40 {
 		return Input{}, ErrInvalidRequest
 	}
 	if rate := in.ExpectedHourlyRateCents; rate != nil && (*rate < 1 || *rate > 100_000_000) {
 		return Input{}, ErrInvalidRequest
 	}
-	if !validAvatar(in.Avatar) {
-		return Input{}, ErrInvalidRequest
+	if in.Tags != nil {
+		in.Tags, err = NormalizeTags(in.Tags)
 	}
-
-	in.Tags, err = NormalizeTags(in.Tags)
 	return in, err
 }
 

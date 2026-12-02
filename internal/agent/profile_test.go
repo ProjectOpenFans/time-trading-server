@@ -65,8 +65,16 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	}
 	profiles := profile.NewService(db)
 	rate := int64(20000)
-	input := profile.Input{Handle: "LIN", Nickname: `林 "青" <user>`, Bio: "旧简介", City: "上海", Gender: "female", Avatar: "https://example.test/pic", Tags: []string{"<photo>"}, ExpectedHourlyRateCents: &rate}
-	if _, _, err := profiles.Upsert(ctx, 1, input); err != nil {
+	input := profile.Input{
+		Identity: profile.Identity{Handle: "LIN", Nickname: `林 "青" <user>`, City: "上海", Gender: "female", Avatar: "https://example.test/pic"},
+		Bio:      "旧简介", Tags: []string{"<photo>"}, ExpectedHourlyRateCents: &rate,
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := profile.CreateInTx(ctx, tx, 1, input, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	other := input
@@ -74,7 +82,10 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	other.Nickname = "other"
 	other.Tags = []string{"design"}
 	other.ExpectedHourlyRateCents = nil
-	if _, _, err := profiles.Upsert(ctx, 2, other); err != nil {
+	if err := profile.CreateInTx(ctx, tx, 2, other, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	reg := NewRegistry(profiles, time.Now)
@@ -141,7 +152,7 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 	ask(2, nil, "set", other.Nickname)
 	updated := input
 	updated.Nickname = "新昵称"
-	if _, _, err := profiles.Upsert(ctx, 1, updated); err != nil {
+	if _, err := profiles.Update(ctx, 1, updated); err != nil {
 		t.Fatal(err)
 	}
 	two := ask(1, one.NewMessages, "set", input.Nickname)
