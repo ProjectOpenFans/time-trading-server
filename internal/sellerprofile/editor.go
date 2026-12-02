@@ -43,7 +43,7 @@ type Changes struct {
 }
 
 type Pending struct {
-	Tags           TagChanges      `json:"tag_changes"`
+	Tags           []string        `json:"tags,omitempty"`
 	Availabilities []calendar.Edit `json:"availability_changes"`
 }
 
@@ -56,7 +56,6 @@ type Editor struct {
 	Current       Values   `json:"current"`
 	Preview       Values   `json:"preview"`
 	Pending       *Pending `json:"pending,omitempty"`
-	Conflict      string   `json:"conflict,omitempty"`
 	nextPreviewID int64
 }
 
@@ -73,18 +72,10 @@ func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	if !owns {
 		return e, ErrNotOwner
 	}
-	p, err := profile.GetInTx(ctx, tx, userID)
+	e.Current, err = currentValues(ctx, tx, userID)
 	if err != nil {
 		return e, err
 	}
-	if !p.HasListed {
-		return e, profile.ErrListingRequired
-	}
-	records, err := calendar.OpenRecords(ctx, tx, userID)
-	if err != nil {
-		return e, err
-	}
-	e.Current = Values{Tags: p.Tags, Availabilities: records}
 	e.Preview = e.Current
 	var raw []byte
 	err = tx.QueryRowContext(ctx, "SELECT next_preview_id, changes FROM seller_profile_previews WHERE conversation_id=? AND user_id=?", id, userID).Scan(&e.nextPreviewID, &raw)
@@ -99,6 +90,18 @@ func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 	}
 	e.project()
 	return e, nil
+}
+
+func currentValues(ctx context.Context, tx *sql.Tx, userID int64) (Values, error) {
+	p, err := profile.GetInTx(ctx, tx, userID)
+	if err != nil {
+		return Values{}, err
+	}
+	if !p.HasListed {
+		return Values{}, profile.ErrListingRequired
+	}
+	records, err := calendar.OpenRecords(ctx, tx, userID)
+	return Values{Tags: p.Tags, Availabilities: records}, err
 }
 
 func (tags TagChanges) apply(current []string) []string {
@@ -157,24 +160,17 @@ func recordIndex(records []calendar.Availability, id int64) int {
 }
 
 func (e *Editor) project() {
-	e.Conflict = ""
 	e.Preview = e.Current
 	p := e.Pending
 	if p == nil {
 		return
 	}
-	e.Preview.Tags = p.Tags.apply(e.Current.Tags)
-	if len(p.Tags.Add)+len(p.Tags.Remove) > 0 {
-		if _, err := profile.NormalizeTags(e.Preview.Tags); err != nil {
-			e.Conflict = "tags"
-		}
+	if p.Tags != nil {
+		e.Preview.Tags = p.Tags
 	}
 	records := slices.Clone(e.Current.Availabilities)
 	for _, edit := range p.Availabilities {
 		i := recordIndex(records, edit.ID)
-		if edit.Before != nil && (i < 0 || !calendar.SameInput(records[i].AvailabilityInput, *edit.Before)) {
-			e.Conflict = "availability_changes"
-		}
 		if edit.After == nil {
 			if i >= 0 {
 				records = slices.Delete(records, i, i+1)
@@ -214,7 +210,10 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		if err != nil {
 			return e, nil, err
 		}
-		e.Pending.Tags = tagDelta(e.Current.Tags, tags)
+		e.Pending.Tags = tags
+		if slices.Equal(tags, e.Current.Tags) {
+			e.Pending.Tags = nil
+		}
 	}
 	for _, change := range changes.AvailabilityChanges {
 		if err := e.editRecord(change); err != nil {
@@ -224,7 +223,7 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 	}
 	p := e.Pending
 	var rawChanges *string
-	if len(p.Tags.Add)+len(p.Tags.Remove)+len(p.Availabilities) == 0 {
+	if p.Tags == nil && len(p.Availabilities) == 0 {
 		e.Pending = nil
 	} else {
 		raw, marshalErr := json.Marshal(p)
@@ -267,8 +266,6 @@ func (e *Editor) editRecord(ch AvailabilityChange) error {
 		input = e.Preview.Availabilities[i].AvailabilityInput
 		if index := recordIndex(e.Current.Availabilities, id); index >= 0 {
 			before = new(e.Current.Availabilities[index].AvailabilityInput)
-		} else if id > 0 {
-			return calendar.ErrAvailabilityNotFound
 		}
 		if (input.Repeat == calendar.Weekly || before != nil && before.Repeat == calendar.Weekly) && ch.Scope != "series" {
 			return ErrWeeklyScope
@@ -303,41 +300,30 @@ func (e *Editor) editRecord(ch AvailabilityChange) error {
 		after = &input
 	}
 	p.Availabilities = slices.DeleteFunc(p.Availabilities, func(a calendar.Edit) bool { return a.ID == id })
-	if before == nil && after == nil || before != nil && after != nil && calendar.SameInput(*before, *after) {
+	if id < 0 && after == nil || before != nil && after != nil && calendar.SameInput(*before, *after) {
 		return nil
 	}
-	p.Availabilities = append(p.Availabilities, calendar.Edit{ID: id, Before: before, After: after})
+	p.Availabilities = append(p.Availabilities, calendar.Edit{ID: id, After: after})
 	return nil
 }
 
-func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, *statechange.Update, error) {
+func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Values, error) {
 	e, err := Read(ctx, tx, id, userID)
 	if err != nil || e.Pending == nil {
-		return e, nil, err
+		return e.Current, err
 	}
 	p := e.Pending
-	if e.Conflict == "availability_changes" {
-		return e, nil, calendar.ErrAvailabilityConflict
-	}
 	now := time.Now()
-	if len(p.Tags.Add)+len(p.Tags.Remove) > 0 {
-		if err := profile.UpdateTags(ctx, tx, userID, e.Preview.Tags, now); err != nil {
+	if p.Tags != nil {
+		if err := profile.UpdateTags(ctx, tx, userID, p.Tags, now); err != nil {
 			if errors.Is(err, profile.ErrListingTags) {
-				return e, nil, ErrTags
+				return Values{}, ErrTags
 			}
-			return e, nil, err
+			return Values{}, err
 		}
 	}
 	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, now); err != nil {
-		return e, nil, err
+		return Values{}, err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE seller_profile_previews SET changes=NULL WHERE conversation_id=? AND user_id=?", id, userID); err != nil {
-		return e, nil, err
-	}
-	after, err := Read(ctx, tx, id, userID)
-	if err != nil {
-		return after, nil, err
-	}
-	update, err := valuesUpdate(e.Current, after.Current, "current", "save_seller_profile")
-	return after, update, err
+	return currentValues(ctx, tx, userID)
 }

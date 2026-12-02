@@ -81,6 +81,9 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 		return ActionResult{}, err
 	}
 	self, scene, err := viewer(ctx, tx, actor, id)
+	if errors.Is(err, ErrNotFound) && in.Action == "save_seller_profile" && actor.UserID > 0 {
+		return replaySellerSave(ctx, tx, actor.UserID, id, in)
+	}
 	if err != nil {
 		return ActionResult{}, err
 	}
@@ -113,6 +116,12 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 		if err != nil {
 			return ActionResult{}, err
 		}
+	}
+	if scene == TimeListing && in.Action == "save_seller_profile" {
+		if err := finishSellerSession(ctx, tx, id, self.UserID, m); err != nil {
+			return ActionResult{}, err
+		}
+		return commit(tx, ActionResult{m, []Card{}})
 	}
 	cards, err := s.pinnedCards(ctx, tx, scene, id, self, time.Now())
 	if err != nil {

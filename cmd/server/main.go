@@ -108,6 +108,9 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 }
 
 func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsole bool) error {
+	if err := conversation.PruneSellerSessions(ctx, db, time.Now()); err != nil {
+		return fmt.Errorf("prune seller sessions: %w", err)
+	}
 	handler, err := newHandler(ctx, db, secureCookie, apiConsole)
 	if err != nil {
 		return err
@@ -128,16 +131,24 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 		serveErr <- server.Serve(listener)
 	}()
 
-	select {
-	case err := <-serveErr:
-		return fmt.Errorf("serve HTTP: %w", err)
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			server.Close()
-			return fmt.Errorf("shut down HTTP: %w", err)
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case now := <-ticker.C:
+			if err := conversation.PruneSellerSessions(ctx, db, now); err != nil && ctx.Err() == nil {
+				log.Printf("prune seller sessions: %v", err)
+			}
+		case err := <-serveErr:
+			return fmt.Errorf("serve HTTP: %w", err)
+		case <-ctx.Done():
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := server.Shutdown(shutdownCtx); err != nil {
+				server.Close()
+				return fmt.Errorf("shut down HTTP: %w", err)
+			}
+			return nil
 		}
-		return nil
 	}
 }

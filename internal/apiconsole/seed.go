@@ -192,7 +192,9 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			if err != nil {
 				return pageData{}, fmt.Errorf("seed %s conversation for %s: %w", sample.Scene, sample.Owner, err)
 			}
-			examples.Conversations = append(examples.Conversations, example)
+			if sample.Scene != conversation.TimeListing {
+				examples.Conversations = append(examples.Conversations, example)
+			}
 		}
 	}
 	return examples, nil

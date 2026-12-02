@@ -35,6 +35,7 @@
             </div>
             <h3>以参与者身份查看会话</h3>
             <div class="example-buttons" id="conversation-examples" role="group" aria-label="示例会话">
+              <button type="button" data-new-seller>开始本次挂牌编辑</button>
               {{range .Conversations}}<button type="button" data-example-conversation="{{.ID}}">{{.Label}}</button>{{end}}
             </div>
           </div>
@@ -89,7 +90,7 @@
               <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
               <option data-route="GET /api/conversations" data-fields="scene_filter limit cursor">我的会话列表</option>
               <option data-route="GET /api/conversations/:conversationId">会话详情与常驻卡片</option>
-              <option data-route="DELETE /api/conversations/:conversationId">删除买卖会话</option>
+              <option data-route="DELETE /api/conversations/:conversationId">删除买单会话或退出本次挂牌编辑</option>
               <option data-route="GET /api/conversations/:conversationId/messages" data-fields="before_id after_id limit">翻阅历史或拉取新消息</option>
               <option data-route="POST /api/conversations/:conversationId/messages" data-fields="text client_message_id">发送消息</option>
               <option data-route="POST /api/conversations/:conversationId/messages/:messageId/retry">重试原消息的经纪人回复</option>
@@ -117,7 +118,7 @@
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
           <label>委托 ID<input name="id" type="number" min="1" step="1" required></label>
-          <label>会话 ID<input name="conversationId" type="number" min="1" step="1" required></label>
+          <label>会话 ID<input name="conversationId" type="number" min="1" step="1" autocomplete="off" required></label>
           <label>原消息 ID<input name="messageId" type="number" min="1" step="1" required></label>
           <label>页面操作<select name="action_type">
             <option value="edit_draft">编辑合同</option><option value="edit_pricing">暂存价格输入</option><option value="confirm_pricing">确认价格</option><option value="confirm_time">确认日期</option><option value="publish_buy_request">确认发出买单</option><option value="edit_seller_preview">编辑我的资料预览</option><option value="save_seller_profile">保存我的资料</option>
@@ -125,7 +126,7 @@
           <label class="wide">操作字段（JSON）<textarea name="action_data" rows="4" spellcheck="false">{}</textarea></label>
           <label class="wide">客户端操作 ID<input name="client_action_id" placeholder="自动生成，重试沿用同一 ID"></label>
           <label>新建场景<select name="scene"><option value="buy_request">发布求购</option><option value="time_listing">上架我的时间</option></select></label>
-          <label>筛选场景<select name="scene_filter"><option value="">全部</option><option value="buy_request">发布求购</option><option value="time_listing">上架我的时间</option><option value="discussion">双方讨论</option></select></label>
+          <label>筛选场景<select name="scene_filter"><option value="">全部</option><option value="buy_request">发布求购</option><option value="discussion">双方讨论</option></select></label>
           <label>读取此消息之前的历史<input name="before_id" type="number" min="1" step="1" placeholder="与 after_id 二选一"></label>
           <label>读取此消息之后的新消息<input name="after_id" type="number" min="1" step="1" placeholder="与 before_id 二选一"></label>
           <label class="wide">消息正文<textarea name="text" rows="2" required></textarea></label>

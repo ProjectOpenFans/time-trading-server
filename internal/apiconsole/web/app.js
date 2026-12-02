@@ -22,6 +22,9 @@ const listingPath = "/api/listing";
 const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch"]);
 const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
 let registrationStep = "";
+let sellerSessionID = "";
+let savingSeller = false;
+let leftSellerPage = false;
 const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
@@ -40,6 +43,22 @@ function resetPreview(requestLabel, status, keepPanel) {
 
 function field(name) {
   return form.elements.namedItem(name);
+}
+
+function clearSellerForm() {
+  for (const name of ["conversationId", "messageId", "text", "client_message_id", "client_action_id"]) field(name).value = "";
+  field("action_data").value = "{}";
+}
+
+function leaveSellerSession() {
+  if (!sellerSessionID) return;
+  const id = sellerSessionID;
+  sellerSessionID = "";
+  if (field("conversationId").value === id) clearSellerForm();
+  if (!savingSeller) {
+    return fetch("/api/conversations/" + id, {method: "DELETE", credentials: "same-origin", keepalive: true})
+      .catch(error => console.error("退出挂牌编辑失败", error));
+  }
 }
 
 function beijingDateTime(date) {
@@ -139,10 +158,18 @@ registrationCancel.addEventListener("click", () => {
   operation.focus();
 });
 window.addEventListener("pagehide", () => {
+  if (sellerSessionID) {
+    leftSellerPage = true;
+    leaveSellerSession();
+    resetPreview("", "", false);
+  }
   if (registrationStep) {
     resetRegistration("account");
     selectOperation();
   }
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted && leftSellerPage) location.reload();
 });
 form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
@@ -177,6 +204,9 @@ examples.addEventListener("click", event => {
     route = "POST /api/auth/login";
     field("email").value = button.dataset.exampleEmail;
     field("password").value = document.getElementById("example-password").textContent;
+  } else if (button.hasAttribute("data-new-seller")) {
+    route = "POST /api/conversations";
+    field("scene").value = "time_listing";
   } else if (button.dataset.exampleConversation) {
     route = "GET /api/conversations/:conversationId";
     field("conversationId").value = button.dataset.exampleConversation;
@@ -258,13 +288,18 @@ function showAvailabilityEdits(records) {
 
 function applyResponse(method, pattern, data) {
   if (pattern.startsWith("/api/conversations")) {
+    if (data?.conversation?.scene === "time_listing") sellerSessionID = JSON.stringify(data.conversation.id);
     const root = document.getElementById("conversation-result");
     root.replaceChildren();
     showConversation(root, method, pattern, data, field, (route, send) => {
       operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
       selectOperation();
       if (send) form.requestSubmit();
-    });
+    }, Boolean(sellerSessionID));
+    if (sellerSessionID && (method === "DELETE" || savingSeller)) {
+      sellerSessionID = "";
+      clearSellerForm();
+    }
   }
   if (data?.buy_request) field("id").value = JSON.stringify(data.buy_request.id);
   if (pattern === "/api/buy-requests" && data?.items) {
@@ -328,7 +363,7 @@ form.addEventListener("submit", async event => {
     return;
   }
   const deletingConversation = method === "DELETE" && pattern === "/api/conversations/:conversationId";
-  if (deletingConversation && !window.confirm("删除会话 #" + field("conversationId").value + "？消息和这段会话里尚未发布的求购草稿或待保存的卖出预览将一并删除。")) return;
+  if (deletingConversation && field("conversationId").value !== sellerSessionID && !window.confirm("删除会话 #" + field("conversationId").value + "？消息和这段会话里尚未发布的求购草稿将一并删除。")) return;
   const panelAction = deletingConversation || pattern.endsWith("/actions") || pattern.endsWith("/retry");
   resetPreview(method + " " + pattern, "请求中…", panelAction);
   const panel = document.getElementById("conversation-result");
@@ -343,8 +378,13 @@ form.addEventListener("submit", async event => {
       request = buildRequest(method, pattern, names);
     }
     const { path, body } = request;
+    if (sellerSessionID && (!pattern.startsWith("/api/conversations/:conversationId") || field("conversationId").value !== sellerSessionID)) {
+      await leaveSellerSession();
+    }
+    savingSeller = pattern.endsWith("/actions") && body?.action === "save_seller_profile";
     lastRequest.textContent = method + " " + path;
     const options = { method, credentials: "same-origin" };
+    if (savingSeller) options.keepalive = true;
     if (body !== undefined) {
       options.headers = { "Content-Type": "application/json" };
       options.body = JSON.stringify(body);
@@ -401,6 +441,7 @@ form.addEventListener("submit", async event => {
     responseBody.textContent = error.message;
     responseBody.hidden = false;
   } finally {
+    savingSeller = false;
     panel.inert = false;
     controls.disabled = false;
   }

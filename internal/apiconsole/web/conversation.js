@@ -141,7 +141,7 @@ export function editorForm(version, submit, restored) {
 
   function confirm(action) {
     if (unstaged().size) return false;
-    submit(action, {expected_version: version});
+    submit(action, action === "publish_buy_request" ? {expected_version: version} : {});
     return true;
   }
 
@@ -277,7 +277,6 @@ function buyerPanel(draft, form) {
 
 function sellerPanel(data, form, submit) {
   const panel = section("我的资料 · " + (data.pending ? "待保存" : "已保存"), true);
-  if (data.conflict) panel.append(element("p", "公开资料已变化，请核对当前值并修正预览。"));
   const current = section("当前公开资料");
   current.append(element("p", data.current.tags.join("、")));
   for (const w of data.current.availabilities) current.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
@@ -303,7 +302,8 @@ function sellerPanel(data, form, submit) {
     group.append(label);
     const key = w ? "slot-" + numberText(w.id) : "new-slot";
     form.track(key, group);
-    const series = w?.repeat === "weekly";
+    const current = w && data.current.availabilities.find(record => numberText(record.id) === numberText(w.id));
+    const series = w?.repeat === "weekly" || current?.repeat === "weekly";
     function stage(op) {
       const ch = {op};
       if (w) {ch.id = w.id; ch.scope = series ? "series" : "once";}
@@ -327,16 +327,27 @@ function sellerPanel(data, form, submit) {
   return panel;
 }
 
-export function showConversation(root, method, pattern, data, field, navigate) {
+export function showConversation(root, method, pattern, data, field, navigate, sellerSession = false) {
   const detailRoute = "GET /api/conversations/:conversationId";
   const brokerScene = scene => scene === "buy_request" || scene === "time_listing";
   function deleteButton(id) {
-    const remove = button("删除会话", () => {
-      field("conversationId").value = numberText(id);
+    const label = sellerSession ? "退出本次编辑" : "删除会话";
+    const remove = button(label, () => {
+      field("conversationId").value = id;
       navigate("DELETE /api/conversations/:conversationId", true);
     });
-    remove.setAttribute("aria-label", "删除会话 #" + numberText(id));
+    remove.setAttribute("aria-label", label + " #" + id);
     return remove;
+  }
+  const saved = data?.message?.cards.some(card => card.type === "action_result" && card.data.action === "save_seller_profile" && card.data.result === "saved");
+  if (saved || method === "DELETE" && sellerSession) {
+    field("conversationId").value = "";
+    pendingForms.delete(root);
+    root.append(element("p", saved ? "挂牌资料已保存，本次编辑已结束。" : "已退出，本次草稿已丢弃。"), button("开始新的挂牌编辑", () => {
+      field("scene").value = "time_listing";
+      navigate("POST /api/conversations", true);
+    }));
+    return;
   }
   if (method === "DELETE") {
     field("conversationId").value = "";
@@ -355,7 +366,7 @@ export function showConversation(root, method, pattern, data, field, navigate) {
       });
       prependTargetAvatar(open, item.target_avatar);
       row.append(open);
-      if (brokerScene(item.scene)) row.append(deleteButton(item.id));
+      if (brokerScene(item.scene)) row.append(deleteButton(numberText(item.id)));
       root.append(row);
     }
     if (!data.items.length) root.append(element("p", "暂无会话。"));
@@ -392,11 +403,11 @@ export function showConversation(root, method, pattern, data, field, navigate) {
     navigate("POST /api/conversations/:conversationId/messages", false);
     field("text").focus();
   }));
-  root.append(button("重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
+  root.append(button(sellerSession ? "查看本轮草稿" : "重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
   const brokerChat = data.conversation
     ? brokerScene(data.conversation.scene)
     : data.pinned_cards?.some(card => ["buy_request", "seller_profile"].includes(card.type));
-  if (data.conversation && brokerChat) root.append(deleteButton(data.conversation.id));
+  if (sellerSession || data.conversation && brokerChat) root.append(deleteButton(id));
   for (const card of data.pinned_cards || []) {
     const form = editorForm(card.version, submit, restored);
     if (card.type === "buy_request") root.append(buyerPanel(card.data, form));
@@ -404,7 +415,7 @@ export function showConversation(root, method, pattern, data, field, navigate) {
     else root.append(snapshot(card));
   }
   const messages = data.messages?.items ?? data.items ?? [data.message, data.reply].filter(Boolean);
-  if (messages.length) root.append(element("h3", "会话历史"));
+  if (messages.length) root.append(element("h3", sellerSession ? "本轮消息" : "会话历史"));
   for (const message of messages) {
     const item = element("article");
     const own = numberText(message.sender_participant_id) === numberText(data.self_participant_id) || message === data.message;

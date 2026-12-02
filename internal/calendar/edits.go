@@ -24,9 +24,8 @@ func OpenRecords(ctx context.Context, exec Executor, userID int64) ([]Availabili
 }
 
 type Edit struct {
-	ID     int64              `json:"id"`
-	Before *AvailabilityInput `json:"before,omitempty"`
-	After  *AvailabilityInput `json:"after,omitempty"`
+	ID    int64              `json:"id"`
+	After *AvailabilityInput `json:"after,omitempty"`
 }
 
 func SameInput(a, b AvailabilityInput) bool {
@@ -36,30 +35,23 @@ func SameInput(a, b AvailabilityInput) bool {
 func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, now time.Time) error {
 	var written []Availability
 	for _, edit := range edits {
-		var id *int64
-		if edit.ID > 0 {
-			a, err := scanAvailability(tx.QueryRowContext(ctx, "SELECT "+availabilityColumns+" FROM calendar_availabilities WHERE user_id=? AND id=?", userID, edit.ID))
-			if err == sql.ErrNoRows {
-				return ErrAvailabilityConflict
-			}
-			if err != nil {
-				return err
-			}
-			if edit.Before == nil || !SameInput(a.AvailabilityInput, *edit.Before) {
-				return ErrAvailabilityConflict
-			}
-			id = &edit.ID
-		}
 		if edit.After == nil {
-			if id == nil {
+			if edit.ID <= 0 {
 				return ErrInvalidRequest
 			}
-			if err := deleteRecord(ctx, tx, userID, *id); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM calendar_availabilities WHERE id=? AND user_id=?", edit.ID, userID); err != nil {
 				return err
 			}
 			continue
 		}
-		a, err := writeAvailability(ctx, tx, userID, id, *edit.After, now)
+		if !edit.After.Valid() {
+			return ErrInvalidRequest
+		}
+		var id *int64
+		if edit.ID > 0 {
+			id = &edit.ID
+		}
+		a, err := upsertAvailability(ctx, tx, userID, id, edit.After.Slot, edit.After.kind(), now)
 		if err != nil {
 			return err
 		}

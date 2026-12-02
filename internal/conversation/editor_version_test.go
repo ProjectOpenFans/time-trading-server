@@ -60,22 +60,23 @@ func TestPublishRequiresDisplayedBudget(t *testing.T) {
 	}
 }
 
-func TestSaveRequiresDisplayedSellerPreview(t *testing.T) {
+func TestSellerSavePublishesLatestStagedTags(t *testing.T) {
 	s, _, a, id := setupSeller(t)
 	first := act(t, s, a, id, "first", "edit_seller_preview", `{"tag_changes":{"add":["网球"]}}`)
-	save := ActionInput{"save", "save_seller_profile", versionData(t, first.PinnedCards)}
-	second := act(t, s, a, id, "second", "edit_seller_preview", `{"tag_changes":{"add":["音乐"],"remove":["网球"]}}`)
-	if _, err := s.Act(t.Context(), a, id, save); !errors.Is(err, ErrEditorVersion) {
-		t.Fatal(err)
+	if len(first.PinnedCards) != 1 || first.PinnedCards[0].Version != "" {
+		t.Fatal("unexpected seller card", first.PinnedCards)
 	}
-	if p := sellerPanel(t, s, a, id); !slices.Equal(p.Current.Tags, []string{"摄影"}) || p.Pending == nil {
+	act(t, s, a, id, "second", "edit_seller_preview", `{"tag_changes":{"add":["音乐"],"remove":["网球"]}}`)
+	want := []string{"摄影", "音乐"}
+	if p := sellerPanel(t, s, a, id); !slices.Equal(p.Current.Tags, []string{"摄影"}) || p.Pending == nil || !slices.Equal(p.Pending.Tags, want) {
 		t.Fatal(p)
 	}
-	save.Data = versionData(t, second.PinnedCards)
-	if _, err := s.Act(t.Context(), a, id, save); err != nil {
-		t.Fatal(err)
+	act(t, s, a, id, "save", "save_seller_profile", `{}`)
+	if _, err := s.Get(t.Context(), a, id); !errors.Is(err, ErrNotFound) {
+		t.Fatal("saved session", err)
 	}
-	if p := sellerPanel(t, s, a, id); !slices.Equal(p.Current.Tags, []string{"摄影", "音乐"}) || p.Pending != nil {
+	fresh := openChat(t, s, a, TimeListing)
+	if p := sellerPanel(t, s, a, fresh.Conversation.ID); !slices.Equal(p.Current.Tags, want) || p.Pending != nil {
 		t.Fatal(p)
 	}
 }

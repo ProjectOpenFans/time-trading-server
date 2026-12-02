@@ -31,41 +31,48 @@ func deleteConversation(t *testing.T, h http.Handler, path string, owner *http.C
 	}
 }
 
-func TestBuyAndSellConversationHistoryResume(t *testing.T) {
+func TestBuyHistoryResumesWhileSellerSessionsStayOffTheList(t *testing.T) {
 	h, _, _ := conversationRouter(t)
 	owner, _ := profileAccount(t, h, "history-owner@example.test")
 	type historyPage struct {
 		Items []conversation.Summary
 		Next  *string `json:"next_cursor"`
 	}
-	for _, scene := range []string{conversation.BuyRequest, conversation.TimeListing} {
-		t.Run(scene, func(t *testing.T) {
-			first, path := createOwnedConversation(t, h, scene, owner)
-			sent := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, owner), 200)
-			second, _ := createOwnedConversation(t, h, scene, owner)
-			query := chatsPath + "?scene=" + scene + "&limit=1"
-			latest := chatJSON[historyPage](t, chatRequest(h, "GET", query, "", owner), 200)
-			if len(latest.Items) != 1 || latest.Items[0].ID != second.Conversation.ID || latest.Items[0].LastMessagePreview != "" || latest.Next == nil {
-				t.Fatalf("latest: %+v", latest)
-			}
-			older := chatJSON[historyPage](t, chatRequest(h, "GET", query+"&cursor="+url.QueryEscape(*latest.Next), "", owner), 200)
-			if len(older.Items) != 1 || older.Items[0].ID != first.Conversation.ID || older.Items[0].LastMessagePreview != sent.Message.Text || older.Next != nil {
-				t.Fatalf("older: %+v", older)
-			}
-			reopened := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
-			if reopened.SelfParticipantID != first.SelfParticipantID || len(reopened.Messages.Items) != 1 || reopened.Messages.Items[0].ID != sent.Message.ID {
-				t.Fatalf("reopened: %+v", reopened)
-			}
-			continued := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", `{"client_message_id":"local-2","text":"那就周六。"}`, owner), 200)
-			messages := chatJSON[conversation.MessagePage](t, chatRequest(h, "GET", path+"/messages", "", owner), 200)
-			if len(messages.Items) != 2 || messages.Items[0].ID != sent.Message.ID || messages.Items[1].ID != continued.Message.ID {
-				t.Fatalf("continued: %+v", messages)
-			}
-			latest = chatJSON[historyPage](t, chatRequest(h, "GET", query, "", owner), 200)
-			if len(latest.Items) != 1 || latest.Items[0].ID != first.Conversation.ID || latest.Items[0].LastMessagePreview != continued.Message.Text {
-				t.Fatalf("history after resuming: %+v", latest)
-			}
-		})
+	first, path := createOwnedConversation(t, h, conversation.BuyRequest, owner)
+	sent := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, owner), 200)
+	second, _ := createOwnedConversation(t, h, conversation.BuyRequest, owner)
+	_, sellerPath := createOwnedConversation(t, h, conversation.TimeListing, owner)
+	sellerMessage := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", sellerPath+"/messages", testMessage, owner), 200)
+	for _, query := range []string{chatsPath + "?limit=1", chatsPath + "?scene=buy_request&limit=1"} {
+		latest := chatJSON[historyPage](t, chatRequest(h, "GET", query, "", owner), 200)
+		if len(latest.Items) != 1 || latest.Items[0].ID != second.Conversation.ID || latest.Items[0].LastMessagePreview != "" || latest.Next == nil {
+			t.Fatalf("latest: %+v", latest)
+		}
+		older := chatJSON[historyPage](t, chatRequest(h, "GET", query+"&cursor="+url.QueryEscape(*latest.Next), "", owner), 200)
+		if len(older.Items) != 1 || older.Items[0].ID != first.Conversation.ID || older.Items[0].LastMessagePreview != sent.Message.Text || older.Next != nil {
+			t.Fatalf("older: %+v", older)
+		}
+	}
+	sellerHistory := chatJSON[historyPage](t, chatRequest(h, "GET", chatsPath+"?scene=time_listing&limit=1", "", owner), 200)
+	if sellerHistory.Items == nil || len(sellerHistory.Items) != 0 || sellerHistory.Next != nil {
+		t.Fatalf("seller history: %+v", sellerHistory)
+	}
+	active := chatJSON[conversation.Detail](t, chatRequest(h, "GET", sellerPath, "", owner), 200)
+	if len(active.Messages.Items) != 1 || active.Messages.Items[0].ID != sellerMessage.Message.ID {
+		t.Fatalf("active seller session: %+v", active)
+	}
+	reopened := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
+	if reopened.SelfParticipantID != first.SelfParticipantID || len(reopened.Messages.Items) != 1 || reopened.Messages.Items[0].ID != sent.Message.ID {
+		t.Fatalf("reopened: %+v", reopened)
+	}
+	continued := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", `{"client_message_id":"local-2","text":"那就周六。"}`, owner), 200)
+	messages := chatJSON[conversation.MessagePage](t, chatRequest(h, "GET", path+"/messages", "", owner), 200)
+	if len(messages.Items) != 2 || messages.Items[0].ID != sent.Message.ID || messages.Items[1].ID != continued.Message.ID {
+		t.Fatalf("continued: %+v", messages)
+	}
+	latest := chatJSON[historyPage](t, chatRequest(h, "GET", chatsPath+"?scene=buy_request&limit=1", "", owner), 200)
+	if len(latest.Items) != 1 || latest.Items[0].ID != first.Conversation.ID || latest.Items[0].LastMessagePreview != continued.Message.Text {
+		t.Fatalf("history after resuming: %+v", latest)
 	}
 }
 
@@ -224,20 +231,21 @@ func TestDeleteSellConversationDropsPreviewAndKeepsListing(t *testing.T) {
 	owner, _ := profileAccount(t, h, "listing-owner@example.test")
 	other, _ := profileAccount(t, h, "other-listing-owner@example.test")
 	before := createTestListing(t, h, owner, sampleListingRequest())
-	d, path := createOwnedConversation(t, h, conversation.TimeListing, owner)
-	actions := path + "/actions"
-	preview := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", actions, `{"client_action_id":"saved","action":"edit_seller_preview","data":{"tag_changes":{"add":["网球"]}}}`, owner), 200)
-	if len(preview.PinnedCards) != 1 || preview.PinnedCards[0].Version == "" {
+	saved, savedPath := createOwnedConversation(t, h, conversation.TimeListing, owner)
+	preview := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", savedPath+"/actions", `{"client_action_id":"saved","action":"edit_seller_preview","data":{"tag_changes":{"add":["网球"]}}}`, owner), 200)
+	if len(preview.PinnedCards) != 1 || preview.PinnedCards[0].Version != "" {
 		t.Fatal(preview)
 	}
-	input := fmt.Sprintf(`{"client_action_id":"save","action":"save_seller_profile","data":{"expected_version":%q}}`, preview.PinnedCards[0].Version)
-	chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", actions, input, owner), 200)
-	chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", actions, `{"client_action_id":"pending","action":"edit_seller_preview","data":{"tag_changes":{"add":["跑步"]}}}`, owner), 200)
+	chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", savedPath+"/actions", `{"client_action_id":"save","action":"save_seller_profile","data":{}}`, owner), 200)
+	expectAuthError(t, chatRequest(h, "GET", savedPath, "", owner), 404, "conversation_not_found")
 
+	d, path := createOwnedConversation(t, h, conversation.TimeListing, owner)
+	chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"pending","action":"edit_seller_preview","data":{"tag_changes":{"add":["跑步"]}}}`, owner), 200)
 	expectAuthError(t, chatRequest(h, "DELETE", path, "", other), 404, "conversation_not_found")
 	deleteConversation(t, h, path, owner)
+	expectAuthError(t, chatRequest(h, "GET", path+"/messages", "", owner), 404, "conversation_not_found")
 	var rows int
-	if err := db.QueryRow("SELECT count(*) FROM seller_profile_previews WHERE conversation_id = ?", d.Conversation.ID).Scan(&rows); err != nil || rows != 0 {
+	if err := db.QueryRow("SELECT count(*) FROM seller_profile_previews WHERE conversation_id IN (?, ?)", saved.Conversation.ID, d.Conversation.ID).Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("seller preview rows after deletion: %d, %v", rows, err)
 	}
 	after := expectListing(t, chatRequest(h, "GET", listingPath, "", owner), 200)

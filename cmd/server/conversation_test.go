@@ -88,26 +88,32 @@ func TestConsoleConversationDeletionSamples(t *testing.T) {
 			t.Fatal(login.Body)
 		}
 		owner := login.Result().Cookies()[0]
-		for _, sample := range []struct{ scene, label, preview string }{
-			{conversation.BuyRequest, "新用户的求购会话 · 未发布草稿", "已记下主题。"},
-			{conversation.TimeListing, "新用户的卖出会话 · 尚无消息", ""},
-		} {
-			list := serverRequest(ctx, h, "GET", path+"?scene="+sample.scene, "", owner)
-			var history struct{ Items []conversation.Summary }
-			if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &history) != nil {
-				t.Fatal(list.Body)
+		list := serverRequest(ctx, h, "GET", path+"?scene=buy_request", "", owner)
+		var history struct{ Items []conversation.Summary }
+		if list.Code != 200 || json.Unmarshal(list.Body.Bytes(), &history) != nil {
+			t.Fatal(list.Body)
+		}
+		var buyID int64
+		for _, item := range history.Items {
+			shortcut := fmt.Sprintf(`data-example-conversation="%d">新用户的求购会话 · 未发布草稿</button>`, item.ID)
+			if strings.Contains(html, shortcut) && item.LastMessagePreview == "已记下主题。" {
+				buyID = item.ID
+				break
 			}
-			var id int64
-			for _, item := range history.Items {
-				shortcut := fmt.Sprintf(`data-example-conversation="%d">%s</button>`, item.ID, sample.label)
-				if strings.Contains(html, shortcut) && item.LastMessagePreview == sample.preview {
-					id = item.ID
-					break
-				}
-			}
-			if id == 0 {
-				t.Fatalf("missing sample %q: %s", sample.label, list.Body)
-			}
+		}
+		if buyID == 0 || !strings.Contains(html, "data-new-seller") {
+			t.Fatal("missing buyer history or new seller editor shortcut")
+		}
+		created := serverRequest(ctx, h, "POST", path, `{"scene":"time_listing"}`, owner)
+		var seller conversation.Detail
+		if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &seller) != nil || seller.Conversation.ID == 0 || len(seller.Messages.Items) != 0 {
+			t.Fatal(created.Body)
+		}
+		activePage := serverRequest(ctx, h, "GET", "/api-console", "", nil)
+		if activePage.Code != 200 || strings.Contains(activePage.Body.String(), fmt.Sprintf(`data-example-conversation="%d"`, seller.Conversation.ID)) {
+			t.Fatal("active seller session has a history shortcut")
+		}
+		for _, id := range []int64{buyID, seller.Conversation.ID} {
 			target := fmt.Sprintf("%s/%d", path, id)
 			resp := serverRequest(ctx, h, "DELETE", target, "", owner)
 			if resp.Code != 204 || resp.Body.Len() != 0 {
@@ -115,8 +121,8 @@ func TestConsoleConversationDeletionSamples(t *testing.T) {
 			}
 			requireLLMError(t, serverRequest(ctx, h, "GET", target, "", owner), 404, "conversation_not_found")
 			reloaded := serverRequest(ctx, h, "GET", "/api-console", "", nil)
-			if reloaded.Code != 200 || strings.Contains(reloaded.Body.String(), fmt.Sprintf(`data-example-conversation="%d"`, id)) {
-				t.Fatalf("deleted %s shortcut still present", sample.scene)
+			if reloaded.Code != 200 || strings.Contains(reloaded.Body.String(), fmt.Sprintf(`data-example-conversation="%d"`, id)) || !strings.Contains(reloaded.Body.String(), "data-new-seller") {
+				t.Fatalf("incorrect shortcuts after deleting conversation %d", id)
 			}
 		}
 	})

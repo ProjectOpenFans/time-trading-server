@@ -26,6 +26,8 @@ const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
 	SELECT 1 FROM buy_request_conversations link JOIN buy_requests r ON r.id = link.buy_request_id
 	WHERE link.conversation_id = c.id AND r.published_at IS NULL))`
 
+const activeSession = "(c.scene <> 'time_listing' OR c.last_activity_at > ?)"
+
 const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at,
 	coalesce((SELECT target.avatar FROM buy_request_conversations link
 		JOIN buy_requests r ON r.id = link.buy_request_id
@@ -69,7 +71,7 @@ func scanSummary(row scanner) (Summary, error) {
 
 func requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {
 	var closed bool
-	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+" FROM conversations c WHERE c.id=?", id).Scan(&closed)
+	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+" FROM conversations c WHERE c.id=? AND "+activeSession, id, sellerSessionCutoff(time.Now())).Scan(&closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -83,7 +85,7 @@ func (s *Service) List(ctx context.Context, actor Actor, f ListFilter) (ListPage
 	if f.Limit < 1 || f.Limit > MaxLimit || f.After != nil && f.After.ID <= 0 {
 		return ListPage{}, ErrInvalid
 	}
-	query := "SELECT " + summaryColumns + ` FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id WHERE ` + memberMatch
+	query := "SELECT " + summaryColumns + ` FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id WHERE c.scene <> 'time_listing' AND ` + memberMatch
 	args := []any{actor.UserID, actor.guestHashes()}
 	if f.Scene != "" {
 		if _, ok := scenes[f.Scene]; !ok {
@@ -123,7 +125,7 @@ func viewer(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Participant
 	var sceneID string
 	err := tx.QueryRowContext(ctx, `SELECT p.id, p.kind, coalesce(p.user_id, 0), coalesce(p.guest_hash, ''), c.scene
 		FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id
-		WHERE c.id = ? AND `+memberMatch, id, actor.UserID, actor.guestHashes()).Scan(&p.ID, &p.Kind, &p.UserID, &p.guestHash, &sceneID)
+		WHERE c.id = ? AND `+activeSession+" AND "+memberMatch, id, sellerSessionCutoff(time.Now()), actor.UserID, actor.guestHashes()).Scan(&p.ID, &p.Kind, &p.UserID, &p.guestHash, &sceneID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Participant{}, "", ErrNotFound
 	}

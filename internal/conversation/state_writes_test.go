@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/llm"
+	"time-trading-server/internal/sellerprofile"
 )
 
 func TestBudgetUpdateAcrossWritePaths(t *testing.T) {
@@ -203,8 +205,8 @@ func TestSellerPreviewDiscardAndSaveUpdateIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failed := ActionInput{"save", "save_seller_profile", currentVersionData(t, s, a, id)}
-	if _, err := s.Act(t.Context(), a, id, failed); !errors.Is(err, calendar.ErrAvailabilityConflict) {
+	save := ActionInput{"save", "save_seller_profile", json.RawMessage(`{}`)}
+	if _, err := s.Act(t.Context(), a, id, save); !errors.Is(err, calendar.ErrAvailabilityConflict) {
 		t.Fatal(err)
 	}
 	if panel := sellerPanel(t, s, a, id); len(panel.Current.Tags) != 1 || panel.Current.Tags[0] != "摄影" || panel.Pending == nil {
@@ -213,29 +215,45 @@ func TestSellerPreviewDiscardAndSaveUpdateIDs(t *testing.T) {
 	if err := cal.Delete(t.Context(), a.UserID, blocked.ID); err != nil {
 		t.Fatal(err)
 	}
-	save := act(t, s, a, id, "save", "save_seller_profile", string(versionData(t, restaged.PinnedCards)))
-	again := act(t, s, a, id, "save", "save_seller_profile", string(versionData(t, restaged.PinnedCards)))
-	permanent := sellerPanel(t, s, a, id).Current.Availabilities[0].ID
-	if temp >= 0 || second >= temp || permanent <= 0 || save.Message.ID != again.Message.ID {
-		t.Fatal(temp, second, permanent, save.Message.ID, again.Message.ID)
-	}
 	history := nextHistory(t, s, a, id)
-	if len(history) != 7 {
-		t.Fatal(len(history))
+	if len(history) != 6 || temp >= 0 || second >= temp {
+		t.Fatal("active preview history", len(history), temp, second)
 	}
 	for _, tc := range []struct {
-		index                         int
-		id, recordID                  int64
-		actor, action, area, op, side string
+		index           int
+		id, recordID    int64
+		actor, op, side string
 	}{
-		{0, first.Message.ID, temp, "user", "edit_seller_preview", "preview", "add", "to"},
-		{1, undo.Message.ID, temp, "user", "edit_seller_preview", "preview", "remove", "from"},
-		{4, restaged.Reply.ID, second, "agent", "edit_seller_preview", "preview", "add", "to"},
-		{5, save.Message.ID, permanent, "user", "save_seller_profile", "current", "add", "to"},
+		{0, first.Message.ID, temp, "user", "add", "to"},
+		{1, undo.Message.ID, temp, "user", "remove", "from"},
+		{4, restaged.Reply.ID, second, "agent", "add", "to"},
 	} {
-		delta := requireUpdate(t, history[tc.index], tc.id, "seller_profile", tc.actor, tc.action)
-		want := fmt.Sprintf(`{%q:{"tags":{%q:["网球"]},"availabilities":[{"id":%d,"op":%q,"changes":{"start_at":{%q:%q},"end_at":{%q:%q}}}]}}`,
-			tc.area, tc.op, tc.recordID, tc.op, tc.side, at, tc.side, end)
+		delta := requireUpdate(t, history[tc.index], tc.id, "seller_profile", tc.actor, "edit_seller_preview")
+		want := fmt.Sprintf(`{"preview":{"tags":{%q:["网球"]},"availabilities":[{"id":%d,"op":%q,"changes":{"start_at":{%q:%q},"end_at":{%q:%q}}}]}}`,
+			tc.op, tc.recordID, tc.op, tc.side, at, tc.side, end)
 		requireJSON(t, delta, want)
+	}
+	saved, err := s.Act(t.Context(), a, id, save)
+	if err != nil || len(saved.PinnedCards) != 0 || len(saved.Message.Cards) != 1 || saved.Message.Cards[0].Type != "action_result" {
+		t.Fatal(saved, err)
+	}
+	var result struct {
+		Action, Result string
+		After          sellerprofile.Values
+	}
+	if err := json.Unmarshal(saved.Message.Cards[0].Data, &result); err != nil || result.Action != save.Action || result.Result != "saved" ||
+		!slices.Equal(result.After.Tags, []string{"摄影", "网球"}) || len(result.After.Availabilities) != 1 {
+		t.Fatal(result, err)
+	}
+	permanent := result.After.Availabilities[0]
+	if permanent.ID <= 0 || !permanent.StartAt.Equal(start) || !permanent.EndAt.Equal(start.Add(time.Hour)) {
+		t.Fatal("saved slot", permanent)
+	}
+	again, err := s.Act(t.Context(), a, id, save)
+	if err != nil || again.Message.ID != saved.Message.ID {
+		t.Fatal("replayed save", again, err)
+	}
+	if _, _, err := s.replyHistory(t.Context(), a, id, restaged.Message.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("seller history after save", err)
 	}
 }

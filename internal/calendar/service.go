@@ -207,12 +207,18 @@ func (s *Service) Update(ctx context.Context, userID, id int64, input Availabili
 	return s.save(ctx, userID, &id, input)
 }
 
-func insertAvailability(ctx context.Context, tx Executor, userID int64, slot Slot, kind string, now time.Time) (Availability, error) {
+func upsertAvailability(ctx context.Context, tx Executor, userID int64, id *int64, slot Slot, kind string, now time.Time) (Availability, error) {
 	row := tx.QueryRowContext(ctx, `
-		INSERT INTO calendar_availabilities (user_id, start_at, end_at, kind, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING `+availabilityColumns,
-		userID, slot.StartAt.Unix(), slot.EndAt.Unix(), kind, now.Unix(), now.Unix())
-	return scanAvailability(row)
+		INSERT INTO calendar_availabilities (id, user_id, start_at, end_at, kind, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET start_at=excluded.start_at, end_at=excluded.end_at, kind=excluded.kind, updated_at=excluded.updated_at
+		WHERE calendar_availabilities.user_id=excluded.user_id RETURNING `+availabilityColumns,
+		id, userID, slot.StartAt.Unix(), slot.EndAt.Unix(), kind, now.Unix(), now.Unix())
+	record, err := scanAvailability(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Availability{}, ErrAvailabilityNotFound
+	}
+	return record, err
 }
 
 func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID int64, slot Slot, now time.Time) error {
@@ -224,7 +230,7 @@ func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID in
 		return err
 	}
 	for _, gap := range subtractSlots([]Slot{slot}, MergeOrderedSlots(open)) {
-		if _, err := insertAvailability(ctx, tx, userID, gap, "offer_gap", now); err != nil {
+		if _, err := upsertAvailability(ctx, tx, userID, nil, gap, "offer_gap", now); err != nil {
 			return err
 		}
 	}
@@ -254,19 +260,23 @@ func (input AvailabilityInput) Valid() bool {
 	return input.Slot.Valid(maxAvailabilitySpan) && (input.Repeat == "" || input.Repeat == Weekly)
 }
 
+func (input AvailabilityInput) kind() string {
+	if input.Repeat == Weekly {
+		return Weekly
+	}
+	return "once"
+}
+
 func writeAvailability(ctx context.Context, tx *sql.Tx, userID int64, id *int64, input AvailabilityInput, now time.Time) (Availability, error) {
 	if !input.Valid() {
 		return Availability{}, ErrInvalidRequest
 	}
-	kind := "once"
-	if input.Repeat == Weekly {
-		kind = Weekly
-	}
+	kind := input.kind()
 	start, end := input.StartAt.Unix(), input.EndAt.Unix()
 	var err error
 	var record Availability
 	if id == nil {
-		record, err = insertAvailability(ctx, tx, userID, input.Slot, kind, now)
+		record, err = upsertAvailability(ctx, tx, userID, nil, input.Slot, kind, now)
 	} else {
 		row := tx.QueryRowContext(ctx, `
 			UPDATE calendar_availabilities SET start_at = ?, end_at = ?, kind = ?, updated_at = ?

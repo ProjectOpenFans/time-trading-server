@@ -27,6 +27,12 @@ func TestConversationTitlesFromFirstUserMessage(t *testing.T) {
 					t.Fatalf("detail title = %q, want %q", got.Conversation.Title, want)
 				}
 				page := chatJSON[struct{ Items []conversation.Summary }](t, chatRequest(h, "GET", chatsPath+"?scene="+tc.scene, "", owner), 200)
+				if tc.scene == conversation.TimeListing {
+					if len(page.Items) != 0 {
+						t.Fatalf("seller title in history: %+v", page.Items)
+					}
+					return
+				}
 				if len(page.Items) != 1 || page.Items[0].ID != detail.Conversation.ID || page.Items[0].Title != want {
 					t.Fatalf("history = %+v, want title %q", page.Items, want)
 				}

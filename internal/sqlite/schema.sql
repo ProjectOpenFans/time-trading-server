@@ -241,3 +241,11 @@ CREATE TABLE IF NOT EXISTS seller_profile_previews (
     changes TEXT CHECK (changes IS NULL OR json_type(changes) = 'object'),
     FOREIGN KEY (conversation_id, user_id) REFERENCES conversation_participants(conversation_id, user_id)
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS seller_save_receipts (
+    conversation_id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    client_action_id TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    message TEXT NOT NULL CHECK (json_type(message) = 'object')
+) STRICT;

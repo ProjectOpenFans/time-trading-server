@@ -20,15 +20,6 @@
       ]
     },
     {
-      "label": "设计师的资料 · 网球与待保存时段",
-      "scene": "time_listing", "owner": "designer",
-      "messages": [
-        {"client_message_id": "two-edits", "text": "加个网球标签，后天早上六点到八点有空。", "reply": {"slot": {"days_ahead": 2, "start_hour": 6, "end_hour": 8}, "editor": {"reply": "网球标签和后天 06:00–08:00 的开放时段已暂存。", "tag_changes": {"add": ["网球"]}, "availability_changes": [{"op": "add", "start_at": "{slot.start_at}", "end_at": "{slot.end_at}"}]}}},
-        {"client_message_id": "tag-only", "text": "再加个跑步标签。", "reply": {"editor": {"reply": "跑步已加入待保存的标签。", "tag_changes": {"add": ["跑步"]}}}},
-        {"client_message_id": "extend-preview", "text": "把刚才的开放时段延长到早上九点。", "reply": {"slot": {"days_ahead": 2, "start_hour": 6, "end_hour": 9}, "editor": {"reply": "待保存时段已延长至 09:00。", "availability_changes": [{"op": "update", "id": -1, "end_at": "{slot.end_at}"}]}}}
-      ]
-    },
-    {
       "label": "设计师的求购 · 预算从 200 元改为 300 元",
       "scene": "buy_request", "owner": "designer",
       "messages": [
@@ -42,11 +33,6 @@
         },
         {"client_message_id": "portfolio-time", "text": "还可以约周末吗？"}
       ]
-    },
-    {
-      "label": "买家的上架会话 · 暂无回复",
-      "scene": "time_listing", "owner": "buyer",
-      "messages": [{"client_message_id": "listing-weekend", "text": "我想开放周末的时间。"}]
     },
     {
       "label": "买家和摄影师的双人讨论",
@@ -68,9 +54,12 @@
     {
       "label": "摄影师的资料 · 核对预览后保存",
       "scene": "time_listing", "owner": "photographer",
+      "messages": [
+        {"client_message_id": "night-slot", "text": "三天后晚上七点到八点可以约夜景摄影。", "reply": {"slot": {"days_ahead": 3, "start_hour": 19, "end_hour": 20}, "editor": {"reply": "19:00–20:00 的开放时段已暂存。", "availability_changes": [{"op": "add", "start_at": "{slot.start_at}", "end_at": "{slot.end_at}"}]}}}
+      ],
       "actions": [
         {"client_action_id": "tags", "action": "edit_seller_preview", "data": {"tag_changes": {"add": ["夜景摄影"]}}},
-        {"client_action_id": "save", "action": "save_seller_profile", "data": {"expected_version": "{panel.version}"}}
+        {"client_action_id": "save", "action": "save_seller_profile", "data": {}}
       ]
     },
     {
@@ -84,10 +73,6 @@
       "label": "新用户向乔一定向求购 · 作品集点评",
       "scene": "buy_request", "owner": "newcomer", "target": "designer",
       "messages": [{"client_message_id": "portfolio-review", "text": "想请乔一帮我看一小时作品集。"}]
-    },
-    {
-      "label": "新用户的卖出会话 · 尚无消息",
-      "scene": "time_listing", "owner": "newcomer"
     }
   ],
   "llm_examples": [

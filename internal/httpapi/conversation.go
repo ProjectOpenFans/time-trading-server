@@ -260,7 +260,7 @@ func writeConversationError(c *gin.Context, err error) {
 	case errors.Is(err, sellerprofile.ErrWeeklyScope):
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"code": "weekly_scope_required", "message": "按周重复的时段只支持修改整组，原规则已保留", "field": "availability_changes"})
 	case errors.Is(err, calendar.ErrAvailabilityConflict):
-		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"code": "availability_conflict", "message": "开放时段已变化或与其他记录重叠，请修正预览后保存", "field": "availability_changes"})
+		c.AbortWithStatusJSON(http.StatusConflict, gin.H{"code": "availability_conflict", "message": "开放时段重叠，请调整后再保存", "field": "availability_changes"})
 	case errors.Is(err, calendar.ErrInvalidRequest):
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"code": "invalid_request", "message": "请核对时段、重复方式和修改范围", "field": "availability_changes"})
 	case errors.Is(err, calendar.ErrAvailabilityNotFound):

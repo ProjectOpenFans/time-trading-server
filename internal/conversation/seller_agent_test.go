@@ -80,7 +80,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	save := ActionInput{"save", "save_seller_profile", currentVersionData(t, s, a, id)}
+	save := ActionInput{"save", "save_seller_profile", json.RawMessage(`{}`)}
 	if _, err := s.Act(ctx, a, id, save); !errors.Is(err, calendar.ErrAvailabilityConflict) {
 		t.Fatal(err)
 	}
@@ -95,7 +95,12 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	act(t, s, a, id, "fix", "edit_seller_preview", fmt.Sprintf(`{"availability_changes":[{"op":"update","id":%d,"start_at":%q,"end_at":%q}]}`, before.Preview.Availabilities[0].ID, end.Format(time.RFC3339), end.Add(time.Hour).Format(time.RFC3339)))
-	save.Data = currentVersionData(t, s, a, id)
+	d, err := s.Get(ctx, a, id)
+	var snapshot struct{ Current, Preview []string }
+	if err != nil || len(d.Messages.Items) != 3 || len(d.Messages.Items[1].Cards) != 2 || json.Unmarshal(d.Messages.Items[1].Cards[0].Data, &snapshot) != nil ||
+		!slices.Equal(snapshot.Current, []string{"摄影"}) || !slices.Equal(snapshot.Preview, []string{"摄影", "网球"}) {
+		t.Fatal("agent proposal during this session", d, err)
+	}
 	var savedID int64
 	for range 2 {
 		result, err := s.Act(ctx, a, id, save)
@@ -108,14 +113,12 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	if err != nil || p.Nickname != "新昵称" || *p.ExpectedHourlyRateCents != 12345 || !slices.Contains(p.Tags, "网球") {
 		t.Fatal(p, err)
 	}
-	e := sellerPanel(t, s, a, id)
-	if e.Pending != nil || len(e.Current.Availabilities) != 2 || e.Current.Availabilities[0].ID != blocked.ID {
-		t.Fatal(e)
+	records, err := calendar.OpenRecords(ctx, db, a.UserID)
+	if err != nil || len(records) != 2 || records[0].ID != blocked.ID || !records[1].StartAt.Equal(end) || !records[1].EndAt.Equal(end.Add(time.Hour)) {
+		t.Fatal("saved slots after repair", records, err)
 	}
-	d, err := s.Get(ctx, a, id)
-	var snapshot struct{ Current, Preview []string }
-	if err != nil || len(d.Messages.Items) != 4 || json.Unmarshal(d.Messages.Items[1].Cards[0].Data, &snapshot) != nil || len(snapshot.Current) != 1 || len(snapshot.Preview) != 2 {
-		t.Fatal(d, err)
+	if _, err := s.Get(ctx, a, id); !errors.Is(err, ErrNotFound) {
+		t.Fatal("saved session", err)
 	}
 }
 
@@ -148,26 +151,21 @@ func TestSellerWeeklyScopeOwnershipAndPublicTags(t *testing.T) {
 	if _, err := c.Update(ctx, a.UserID, weekly.ID, calendar.AvailabilityInput{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(2 * time.Hour)}, Repeat: calendar.Weekly}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Act(ctx, a, id, ActionInput{"save", "save_seller_profile", currentVersionData(t, s, a, id)}); !errors.Is(err, calendar.ErrAvailabilityConflict) {
-		t.Fatal(err)
+	save := ActionInput{"save", "save_seller_profile", json.RawMessage(`{}`)}
+	if _, err := s.Act(ctx, Actor{UserID: a.UserID + 1}, id, save); !errors.Is(err, ErrNotFound) {
+		t.Fatal("other user saved the seller draft", err)
 	}
-	if e := sellerPanel(t, s, a, id); e.Conflict != "availability_changes" || e.Pending == nil {
-		t.Fatal(e)
+	if _, err := s.Act(ctx, a, id, save); err != nil {
+		t.Fatal("remove edited series", err)
 	}
-	act(t, s, a, id, "restage", "edit_seller_preview", fmt.Sprintf(`{"replace":true,"availability_changes":[{"op":"remove","id":%d,"scope":"series"}]}`, weekly.ID))
-	act(t, s, a, id, "save", "save_seller_profile", string(currentVersionData(t, s, a, id)))
-	if e := sellerPanel(t, s, a, id); len(e.Current.Availabilities) != 0 {
-		t.Fatal(e)
+	if records, err := calendar.OpenRecords(ctx, db, a.UserID); err != nil || len(records) != 0 {
+		t.Fatal(records, err)
 	}
 	guest, token, err := s.Create(ctx, Actor{}, TimeListing)
 	if err != nil || len(guest.PinnedCards) != 0 {
 		t.Fatal(guest, err)
 	}
-	save := ActionInput{"x", "save_seller_profile", json.RawMessage(`{}`)}
 	if _, err := s.Act(ctx, Actor{GuestTokens: []string{token}}, guest.Conversation.ID, save); !errors.Is(err, auth.ErrUnauthorized) {
-		t.Fatal(err)
-	}
-	if _, err := s.Act(ctx, Actor{UserID: a.UserID + 1}, id, save); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 }

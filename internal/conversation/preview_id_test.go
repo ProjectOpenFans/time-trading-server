@@ -10,7 +10,7 @@ import (
 	"time-trading-server/internal/calendar"
 )
 
-func TestSellerPreviewIDsSurviveDiscardReplaceAndSave(t *testing.T) {
+func TestSellerPreviewIDsAreScopedToOneSession(t *testing.T) {
 	s, _, a, id := setupSeller(t)
 	start := time.Now().UTC().Truncate(time.Hour).Add(48 * time.Hour)
 	add := func(n int, replace bool) int64 {
@@ -30,16 +30,26 @@ func TestSellerPreviewIDsSurviveDiscardReplaceAndSave(t *testing.T) {
 	second := add(2, true)
 	act(t, s, a, id, "discard", "edit_seller_preview", `{"replace":true}`)
 	third := add(3, false)
-	act(t, s, a, id, "save", "save_seller_profile", string(currentVersionData(t, s, a, id)))
-	fourth := add(4, false)
-	for _, old := range []int64{first, second, third} {
+	if !(first < 0 && first > second && second > third) {
+		t.Fatal("reused temporary ID", first, second, third)
+	}
+	for _, old := range []int64{first, second} {
 		input := ActionInput{"stale", "edit_seller_preview", json.RawMessage(fmt.Sprintf(`{"availability_changes":[{"op":"remove","id":%d}]}`, old))}
 		if _, err := s.Act(t.Context(), a, id, input); !errors.Is(err, calendar.ErrAvailabilityNotFound) {
 			t.Fatalf("old ID %d: %v", old, err)
 		}
 	}
-	e := sellerPanel(t, s, a, id)
-	if !(first > second && second > third && third > fourth) || len(e.Current.Availabilities) != 1 || len(e.Preview.Availabilities) != 2 {
-		t.Fatal(first, second, third, fourth, e)
+	act(t, s, a, id, "save", "save_seller_profile", `{}`)
+	removeSaved := ActionInput{"remove", "edit_seller_preview", json.RawMessage(fmt.Sprintf(`{"availability_changes":[{"op":"remove","id":%d}]}`, third))}
+	if _, err := s.Act(t.Context(), a, id, removeSaved); !errors.Is(err, ErrNotFound) {
+		t.Fatal("ended session", err)
+	}
+	fresh := openChat(t, s, a, TimeListing)
+	e := sellerPanel(t, s, a, fresh.Conversation.ID)
+	if e.Pending != nil || len(e.Current.Availabilities) != 1 || e.Current.Availabilities[0].ID <= 0 || !e.Current.Availabilities[0].StartAt.Equal(start.Add(6*time.Hour)) {
+		t.Fatal("saved slot", e)
+	}
+	if _, err := s.Act(t.Context(), a, fresh.Conversation.ID, removeSaved); !errors.Is(err, calendar.ErrAvailabilityNotFound) {
+		t.Fatal("temporary ID from previous session", err)
 	}
 }
