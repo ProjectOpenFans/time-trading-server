@@ -13,6 +13,7 @@ const (
 )
 
 var (
+	lastCalendarMinute      = time.Date(9999, 12, 31, 23, 59, 0, 0, time.UTC)
 	ErrInvalidRequest       = errors.New("invalid calendar request")
 	ErrAvailabilityNotFound = errors.New("availability not found")
 	ErrAvailabilityConflict = errors.New("availability overlaps another availability")
@@ -72,7 +73,7 @@ func (a Availability) appendOccurrences(records []Availability, window Window) [
 		return append(records, a)
 	}
 	const weekSeconds = 7 * 24 * 60 * 60
-	lastRFC3339Minute := time.Date(9999, 12, 31, 23, 59, 0, 0, time.UTC).Unix()
+	lastRFC3339Minute := lastCalendarMinute.Unix()
 	until := min(ceilUnix(window.To), lastRFC3339Minute)
 	from := window.From.Unix()
 	if from >= until {

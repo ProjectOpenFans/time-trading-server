@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 )
@@ -149,6 +150,42 @@ func TestWeeklyListingStaysCompletedAfterClearingCalendar(t *testing.T) {
 		t.Fatal(current.FirstListedAt)
 	}
 	expectAuthError(t, profileRequest(router, "POST", listingPath, listingJSON(t, input), owner, ""), 409, "already_listed")
+}
+
+func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		gap      int
+		accepted bool
+	}{{"four minutes", 4, false}, {"exactly five minutes", 5, true}, {"six minutes", 6, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := authRouter(t, false)
+			buyer, buyerID := profileAccount(t, h, "listing-buyer@example.test")
+			seller, sellerID := profileAccount(t, h, "listing-seller@example.test")
+			input := sampleListingRequest()
+			start := input.Availabilities[0].StartAt
+			slot := func(from, to int) calendar.Slot {
+				return calendar.Slot{StartAt: start.Add(time.Duration(from) * time.Minute), EndAt: start.Add(time.Duration(to) * time.Minute)}
+			}
+			input.Availabilities = []calendar.AvailabilityInput{{Slot: slot(-10, 20)}}
+			createTestListing(t, h, seller, input)
+			for _, busy := range []calendar.Slot{slot(-8, 2), slot(2+tc.gap, 18)} {
+				order := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(sellerID, busy), buyer, ""), 201, booking.Pending)
+				accept := fmt.Sprintf("%s/%d/accept", bookingsPath, order.ID)
+				expectHTTPBooking(t, profileRequest(h, "POST", accept, versionBody(order.Version), seller, ""), 200, booking.Accepted)
+			}
+			input.Availabilities = []calendar.AvailabilityInput{{Slot: slot(5, 10)}, {Slot: slot(0, 5)}}
+			res := profileRequest(h, "POST", listingPath, listingJSON(t, input), buyer, "")
+			if !tc.accepted {
+				expectAuthError(t, res, 400, "invalid_listing_availabilities")
+				expectAuthError(t, profileRequest(h, "GET", listingPath, "", buyer, ""), 404, "listing_not_found")
+				expectPublicSlots(t, h, buyerID, slot(0, 10))
+				return
+			}
+			expectListing(t, res, 201)
+			expectPublicSlots(t, h, buyerID, slot(0, 10), slot(2, 2+tc.gap))
+		})
+	}
 }
 
 func TestListingPublicFieldsAndPrivatePreferences(t *testing.T) {

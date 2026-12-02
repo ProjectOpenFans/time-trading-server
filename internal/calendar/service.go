@@ -139,6 +139,14 @@ func readCalendarSlots(ctx context.Context, exec Executor, userID int64, window 
 }
 
 func (s *Service) HasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
+	return hasAvailableMinutes(ctx, exec, userID, window, minutes)
+}
+
+func HasFutureAvailability(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) (bool, error) {
+	return hasAvailableMinutes(ctx, tx, userID, Window{From: CeilToMinute(now), To: lastCalendarMinute}, int64(minSlotDuration/time.Minute))
+}
+
+func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
 	var continuousStart, lastEnd time.Time
 	for from := window.From; from.Before(window.To); {
 		to := from.Add(maxWindowSpan)

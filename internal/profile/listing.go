@@ -188,7 +188,7 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 		}
 		return Listing{}, err
 	}
-	open, err := calendar.HasFutureAvailability(ctx, tx, userID, input.Availabilities, now)
+	open, err := calendar.HasFutureAvailability(ctx, tx, userID, now)
 	if err != nil {
 		return Listing{}, err
 	}

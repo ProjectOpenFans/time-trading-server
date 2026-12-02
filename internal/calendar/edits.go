@@ -72,27 +72,3 @@ func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, now
 	}
 	return nil
 }
-
-func HasFutureAvailability(ctx context.Context, tx *sql.Tx, userID int64, records []AvailabilityInput, now time.Time) (bool, error) {
-	cutoff := CeilToMinute(now)
-	for _, record := range records {
-		if record.Repeat == Weekly {
-			return true, nil
-		}
-		from := record.StartAt
-		if from.Before(cutoff) {
-			from = cutoff
-		}
-		if record.EndAt.Sub(from) < minSlotDuration {
-			continue
-		}
-		free, err := PublicSlots(ctx, tx, userID, Window{From: from, To: record.EndAt})
-		if err != nil {
-			return false, err
-		}
-		if len(free) > 0 {
-			return true, nil
-		}
-	}
-	return false, nil
-}
