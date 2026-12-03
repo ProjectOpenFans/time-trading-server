@@ -3,11 +3,11 @@ package booking
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"fmt"
 	"time"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/sqlite"
 )
 
 type Service struct {
@@ -20,41 +20,16 @@ func NewService(db *sql.DB, calendars *calendar.Service) *Service {
 	return &Service{db: db, calendars: calendars, now: time.Now}
 }
 
-func discardConn(conn *sql.Conn) {
-	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-}
-
 func (s *Service) write(ctx context.Context, apply func(*sql.Conn, time.Time) (Booking, error)) (Booking, error) {
-	conn, err := s.db.Conn(ctx)
+	var b Booking
+	err := sqlite.WithWrite(ctx, s.db, func(conn *sql.Conn) error {
+		var err error
+		b, err = apply(conn, s.now())
+		return err
+	})
 	if err != nil {
 		return Booking{}, err
 	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		discardConn(conn)
-		return Booking{}, err
-	}
-	cleanup := context.WithoutCancel(ctx)
-	committed := false
-	defer func() {
-		if !committed {
-			if _, err := conn.ExecContext(cleanup, "ROLLBACK"); err != nil {
-				discardConn(conn)
-			}
-		}
-	}()
-
-	b, err := apply(conn, s.now())
-	if err != nil {
-		return Booking{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return Booking{}, err
-	}
-	if _, err := conn.ExecContext(cleanup, "COMMIT"); err != nil {
-		return Booking{}, err
-	}
-	committed = true
 	return b, nil
 }
 
