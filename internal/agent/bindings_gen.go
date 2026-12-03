@@ -3,6 +3,67 @@
 package agent
 
 import "context"
+import "encoding/json"
+
+type A2aNegotiationInput struct {
+	Brief *struct {
+		Angle         *string                    `json:"angle,omitempty"`
+		Buyer         map[string]json.RawMessage `json:"buyer"`
+		ClientPrivate map[string]json.RawMessage `json:"client_private"`
+		Now           string                     `json:"now"`
+		Request       map[string]json.RawMessage `json:"request"`
+		Seller        map[string]json.RawMessage `json:"seller"`
+		Slots         []struct {
+			EndAt   string `json:"end_at"`
+			Minutes int64  `json:"minutes"`
+			StartAt string `json:"start_at"`
+			Weekday string `json:"weekday"`
+		} `json:"slots"`
+	} `json:"brief,omitempty"`
+	Changes             *[]string `json:"changes,omitempty"`
+	CounterpartyMessage *string   `json:"counterparty_message,omitempty"`
+	CurrentContract     *struct {
+		Details         string  `json:"details"`
+		DurationMinutes int64   `json:"duration_minutes"`
+		EndAt           string  `json:"end_at"`
+		HourlyRateCents int64   `json:"hourly_rate_cents"`
+		LocationAddress *string `json:"location_address,omitempty"`
+		LocationMode    string  `json:"location_mode"`
+		ProposedBy      string  `json:"proposed_by"`
+		StartAt         string  `json:"start_at"`
+		Title           string  `json:"title"`
+		TotalPriceCents int64   `json:"total_price_cents"`
+	} `json:"current_contract,omitempty"`
+	Rejection *string `json:"rejection,omitempty"`
+	Side      string  `json:"side"`
+	Turn      struct {
+		AllowedActions        []string `json:"allowed_actions"`
+		CounterpartyTurnsLeft int64    `json:"counterparty_turns_left"`
+		Number                int64    `json:"number"`
+		OwnTurnsLeft          int64    `json:"own_turns_left"`
+	} `json:"turn"`
+}
+
+type A2aNegotiationOutput struct {
+	Assessment string `json:"assessment"`
+	Choice     string `json:"choice"`
+	Contract   *struct {
+		Details         string  `json:"details"`
+		DurationMinutes int64   `json:"duration_minutes"`
+		HourlyRateCents *int64  `json:"hourly_rate_cents,omitempty"`
+		LocationAddress *string `json:"location_address,omitempty"`
+		LocationMode    string  `json:"location_mode"`
+		StartAt         string  `json:"start_at"`
+		Title           string  `json:"title"`
+		TotalPriceCents *int64  `json:"total_price_cents,omitempty"`
+	} `json:"contract,omitempty"`
+	Message      *string `json:"message,omitempty"`
+	NoDealReason *string `json:"no_deal_reason,omitempty"`
+}
+
+func (c *Client) A2aNegotiation(ctx context.Context, input A2aNegotiationInput) (A2aNegotiationOutput, error) {
+	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "9f5dbe104b997ca2d5eeb181262f101b531389dd79de9bb118e7c319003e2444", input)
+}
 
 type BuyRequestEditorInput = string
 
