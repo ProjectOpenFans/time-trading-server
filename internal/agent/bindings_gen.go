@@ -62,7 +62,7 @@ type A2aNegotiationOutput struct {
 }
 
 func (c *Client) A2aNegotiation(ctx context.Context, input A2aNegotiationInput) (A2aNegotiationOutput, error) {
-	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "a3df2f5645fe6763e5abdba4e857407b2bd5514d38bffdcfefaef83d97b47fd1", input)
+	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "9f5dbe104b997ca2d5eeb181262f101b531389dd79de9bb118e7c319003e2444", input)
 }
 
 type BuyRequestEditorInput = string

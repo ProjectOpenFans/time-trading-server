@@ -84,7 +84,7 @@
           },
           "client_private": {
             "type": "object",
-            "description": "Material about your own client that only you can see. For a buyer: 想找谁, 私密底线, and 下单对话 (the conversation in which they placed the request). For a seller: 卖家亲口交代过的话 (what the seller told their broker, in their own words, about the deals they will and will not take) and 本周已卖出分钟 (time already sold this week, relevant only if the seller set a weekly limit). For either: 其他交易记录.",
+            "description": "Material about your own client that only you can see. For a buyer: 想找谁, 私密底线, and 下单对话 (the conversation in which they placed the request). For a seller: 卖家亲口交代过的话 (what the seller told their broker, in their own words, about the deals they will and will not take) and 本周已卖出分钟 (time already sold in the current week, relevant only if the seller set a weekly limit; a week runs Monday to Sunday). For either: 其他交易记录.",
             "additionalProperties": true
           }
         },
