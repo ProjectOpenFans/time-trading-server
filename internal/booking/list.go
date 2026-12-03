@@ -1,6 +1,10 @@
 package booking
 
-import "context"
+import (
+	"context"
+
+	"time-trading-server/internal/booking/negotiation"
+)
 
 const MaxListLimit = 50
 
@@ -60,7 +64,7 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	query += " ORDER BY created_at DESC, id DESC LIMIT ?"
 	args = append(args, filter.Limit+1)
 	query = "WITH page AS (" + query + ") SELECT " + summaryColumns + " FROM page b" +
-		latestOfferJoin + " ORDER BY b.created_at DESC, b.id DESC"
+		negotiation.LatestOfferJoin + " ORDER BY b.created_at DESC, b.id DESC"
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ListPage{}, err

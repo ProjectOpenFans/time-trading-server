@@ -180,7 +180,10 @@ func (h calendarHandlers) delete(c *gin.Context) {
 }
 
 func writeCalendarError(c *gin.Context, err error) {
+	var bound *calendar.BoundBookingsError
 	switch {
+	case errors.As(err, &bound):
+		writeBoundBookings(c, bound)
 	case errors.Is(err, calendar.ErrInvalidRequest):
 		writeError(c, http.StatusBadRequest, "invalid_request", "时段或请求格式不正确")
 	case errors.Is(err, calendar.ErrAvailabilityNotFound):
@@ -191,4 +194,11 @@ func writeCalendarError(c *gin.Context, err error) {
 		log.Printf("calendar request failed: %v", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "服务器内部错误")
 	}
+}
+
+func writeBoundBookings(c *gin.Context, err *calendar.BoundBookingsError) {
+	c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+		"code": "calendar_slot_bound", "message": "该时段有进行中的谈判，请先改约或结束相关谈判",
+		"bookings": err.Bookings,
+	})
 }

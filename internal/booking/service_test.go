@@ -113,9 +113,7 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	f.create(t, 1, 2, adjacent)
 	later := f.slot
 	later.StartAt = later.StartAt.Add(15 * time.Minute)
-	if _, err := f.Create(ctx, 1, offer(2, later)); !errors.Is(err, ErrPendingBookingConflict) {
-		t.Fatal(err)
-	}
+	f.create(t, 1, 2, later)
 	f.clock = f.slot.StartAt.Add(time.Nanosecond)
 	if _, err := f.Create(ctx, 1, offer(2, f.slot)); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatal(err)
@@ -257,14 +255,14 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	first := f.create(t, 1, 2, f.slot)
 	sameSeller := f.create(t, 3, 2, f.slot)
 	sameBuyer := f.create(t, 1, 4, f.slot)
-	if err := f.calendars.Delete(ctx, 2, second.ID); err != nil {
-		t.Fatal(err)
-	}
+	expectBoundBookings(t, f.calendars.Delete(ctx, 2, second.ID), first, sameSeller)
 	accepted, err := f.Accept(ctx, 2, first.ID, first.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.open(t, 2, second.Slot)
+	if covered, err := f.calendars.CoversAvailability(ctx, f.db, 2, second.Slot); err != nil || !covered {
+		t.Fatalf("bound half still covered = %v, %v", covered, err)
+	}
 	if _, err := f.Accept(ctx, 2, sameSeller.ID, sameSeller.Version); !errors.Is(err, ErrSellerCalendarConflict) {
 		t.Fatal(err)
 	}
@@ -329,6 +327,7 @@ func TestBookingEventFailureRollsBack(t *testing.T) {
 	ctx := t.Context()
 	f.open(t, 2, f.slot)
 	b := f.create(t, 1, 2, f.slot)
+	expectBoundBookings(t, f.calendars.SetDateOverride(ctx, 2, calendar.DateOverride{Slot: f.slot, State: calendar.Unavailable}), b)
 	f.clock = f.clock.Add(time.Hour)
 	_, err := f.db.ExecContext(ctx, `CREATE TRIGGER stop_second BEFORE INSERT ON calendar_events
 		WHEN NEW.user_id = 2 BEGIN SELECT RAISE(ABORT,'second event failed'); END`)
@@ -339,6 +338,7 @@ func TestBookingEventFailureRollsBack(t *testing.T) {
 		t.Fatal("accepted without both events")
 	}
 	f.state(t, b, Pending)
+	assertSellerSlots(t, f, f.slot, f.slot)
 	stored, err := f.Get(ctx, 1, b.ID)
 	if err != nil || !reflect.DeepEqual(stored, b) {
 		t.Fatalf("partially updated: %+v, %v", stored, err)

@@ -248,7 +248,10 @@ func (h conversationHandlers) history(c *gin.Context) {
 
 func writeConversationError(c *gin.Context, err error) {
 	var field buyrequest.FieldError
+	var bound *calendar.BoundBookingsError
 	switch {
+	case errors.As(err, &bound):
+		writeBoundBookings(c, bound)
 	case errors.Is(err, profile.ErrNotFound):
 		writeProfileError(c, err)
 	case errors.Is(err, profile.ErrListingRequired):

@@ -33,15 +33,20 @@ func SameInput(a, b AvailabilityInput) bool {
 }
 
 func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, dates []DateOverride, now time.Time) error {
-	if err := writeEdits(ctx, tx, userID, edits, now); err != nil {
-		return err
+	if len(edits) == 0 && len(dates) == 0 {
+		return nil
 	}
-	for _, d := range dates {
-		if err := writeDateOverride(ctx, tx, userID, d); err != nil {
+	return protectBookingSlots(ctx, tx, userID, func() error {
+		if err := writeEdits(ctx, tx, userID, edits, now); err != nil {
 			return err
 		}
-	}
-	return nil
+		for _, d := range dates {
+			if err := writeDateOverride(ctx, tx, userID, d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func writeEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, now time.Time) error {

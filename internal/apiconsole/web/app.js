@@ -15,6 +15,7 @@ const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
 const editAvailabilities = document.getElementById("edit-availabilities");
+const boundBookings = document.getElementById("bound-bookings");
 const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
 const registrationPath = "/api/auth/register";
@@ -37,6 +38,7 @@ function resetPreview(requestLabel, status, keepPanel) {
   responseBody.textContent = "";
   responseBody.hidden = true;
   editAvailabilities.replaceChildren();
+  boundBookings.replaceChildren();
   buyRequestLinks.replaceChildren();
   if (!keepPanel) document.getElementById("conversation-result").replaceChildren();
 }
@@ -424,7 +426,7 @@ form.addEventListener("submit", async event => {
     let data;
     if (raw && response.headers.get("Content-Type")?.includes("application/json")) {
       try {
-        data = pattern === llmPath || pattern === listingPath || pattern.startsWith("/api/buy-requests") || pattern.startsWith("/api/conversations") ? parseExactJSON(raw) : JSON.parse(raw);
+        data = !response.ok || pattern === llmPath || pattern === listingPath || pattern.startsWith("/api/buy-requests") || pattern.startsWith("/api/conversations") ? parseExactJSON(raw) : JSON.parse(raw);
       } catch {
         return;
       }
@@ -449,6 +451,19 @@ form.addEventListener("submit", async event => {
       const invalid = Array.from(root.querySelectorAll("[data-field]")).find(node => node.dataset.field === data.field);
       invalid?.setAttribute("aria-invalid", "true");
       if (invalid) invalid.closest("details").open = true;
+    }
+    if (data?.code === "calendar_slot_bound") {
+      for (const booking of data.bookings) {
+        const link = document.createElement("a");
+        const id = JSON.stringify(booking.booking_id);
+        link.href = "/api/bookings/" + id;
+        link.target = "_blank";
+        link.rel = "noopener";
+        const start = beijingDateTime(new Date(booking.start_at)).replace("T", " ");
+        const end = beijingDateTime(new Date(booking.end_at)).replace("T", " ");
+        link.textContent = "#" + id + " " + booking.title + " · " + start + " 至 " + end;
+        boundBookings.append(link);
+      }
     }
     if (data?.code === "unauthorized") identity.textContent = "当前未登录";
   } catch (error) {

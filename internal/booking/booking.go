@@ -2,7 +2,6 @@ package booking
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -15,7 +14,6 @@ var (
 	ErrInvalidRequest         = errors.New("invalid booking request")
 	ErrNotFound               = errors.New("booking not found")
 	ErrForbidden              = errors.New("booking action forbidden")
-	ErrPendingBookingConflict = errors.New("overlapping pending booking")
 	ErrSlotUnavailable        = errors.New("slot unavailable")
 	ErrSellerCalendarConflict = errors.New("seller calendar conflict")
 	ErrBuyerCalendarConflict  = errors.New("buyer calendar conflict")
@@ -123,25 +121,13 @@ func (b Summary) roleOf(actorID int64) Role {
 	return Seller
 }
 
-func (b Booking) continuesSellerSlot(slot calendar.Slot) bool {
-	for _, offer := range slices.Backward(b.Offers) {
-		if offer.Slot != slot {
-			return false
-		}
-		if offer.ProposerRole == Seller {
-			return true
-		}
-	}
-	return false
-}
-
 func (b Summary) allowTransition(role Role, next Status, now time.Time) error {
 	switch next {
 	case Accepted, Rejected:
 		if b.Status != Pending {
 			return ErrInvalidBookingState
 		}
-		if role == b.LatestOffer.ProposerRole {
+		if next == Accepted && role == b.LatestOffer.ProposerRole {
 			return ErrForbidden
 		}
 		if next == Accepted && b.LatestOffer.StartAt.Before(now) {

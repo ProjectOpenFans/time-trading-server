@@ -11,11 +11,6 @@ const bookingColumns = "id, buyer_id, seller_id, status, version, created_at, up
 const summaryColumns = `b.id, b.buyer_id, b.seller_id, b.status, b.version, b.created_at, b.updated_at,
 	o.offer_no, o.proposer_role, o.proposer_no, o.start_at, o.end_at, o.price_cents, o.title, o.created_at`
 
-const latestOfferJoin = `
-	JOIN booking_offers o ON o.booking_id = b.id AND o.offer_no = (
-		SELECT MAX(offer_no) FROM booking_offers WHERE booking_id = b.id
-	)`
-
 func scanSummary(row *sql.Rows) (Summary, error) {
 	var b Summary
 	o := &b.LatestOffer

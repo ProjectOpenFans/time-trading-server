@@ -76,12 +76,13 @@ type testSeed struct {
 		Listing *seedListing     `json:"listing"`
 	} `json:"accounts"`
 	Bookings []struct {
-		Buyer      string   `json:"buyer"`
-		Seller     string   `json:"seller"`
-		Title      string   `json:"title"`
-		PriceCents int64    `json:"price_cents"`
-		Slot       seedSlot `json:"slot"`
-		Accepted   bool     `json:"accepted"`
+		Buyer           string    `json:"buyer"`
+		Seller          string    `json:"seller"`
+		Title           string    `json:"title"`
+		PriceCents      int64     `json:"price_cents"`
+		Slot            seedSlot  `json:"slot"`
+		SellerOfferSlot *seedSlot `json:"seller_offer_slot"`
+		Accepted        bool      `json:"accepted"`
 	} `json:"bookings"`
 	BuyRequests []struct {
 		Buyer       string           `json:"buyer"`
@@ -150,8 +151,18 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		if err != nil {
 			return pageData{}, fmt.Errorf("create test booking %q: %w", sample.Title, err)
 		}
+		recipient := seller
+		if sample.SellerOfferSlot != nil {
+			terms := b.LatestOffer.Terms
+			terms.Slot = sample.SellerOfferSlot.relativeTo(now)
+			b, err = bookings.AddOffer(ctx, seller, b.ID, b.Version, terms)
+			if err != nil {
+				return pageData{}, fmt.Errorf("reschedule test booking %q: %w", sample.Title, err)
+			}
+			recipient = buyer
+		}
 		if sample.Accepted {
-			b, err = bookings.Accept(ctx, seller, b.ID, b.Version)
+			b, err = bookings.Accept(ctx, recipient, b.ID, b.Version)
 			if err != nil {
 				return pageData{}, fmt.Errorf("accept test booking %q: %w", sample.Title, err)
 			}

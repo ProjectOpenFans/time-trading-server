@@ -63,6 +63,20 @@ func (r Rules) openSlots() []Slot {
 	return subtractSlots(MergeOrderedSlots(open), overrideSlots(r.DateOverrides, Unavailable))
 }
 
+func (r Rules) coverage(slot Slot) []Slot {
+	window := Window{slot.StartAt, slot.EndAt}
+	var within Rules
+	for _, a := range r.Availabilities {
+		within.Availabilities = a.appendOccurrences(within.Availabilities, window)
+	}
+	for _, d := range r.DateOverrides {
+		if d.StartAt.Before(slot.EndAt) && d.EndAt.After(slot.StartAt) {
+			within.DateOverrides = append(within.DateOverrides, d)
+		}
+	}
+	return window.freeSlots(within.openSlots(), nil, time.Minute)
+}
+
 type Window struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`

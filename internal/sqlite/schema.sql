@@ -98,8 +98,8 @@ CREATE INDEX IF NOT EXISTS idx_bookings_buyer_created
     ON bookings(buyer_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_bookings_seller_created
     ON bookings(seller_id, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_bookings_pending_pair
-    ON bookings(buyer_id, seller_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_bookings_pending_seller
+    ON bookings(seller_id) WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS booking_offers (
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,

@@ -3,11 +3,16 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/sellerprofile"
 )
 
 func TestDateOverrideHTTPAndConvertSelectionToWeekly(t *testing.T) {
@@ -61,4 +66,58 @@ func TestDateOverrideHTTPAndConvertSelectionToWeekly(t *testing.T) {
 		t.Fatal(resp.Code, resp.Body.String())
 	}
 	expectPublicSlots(t, router, ownerID, next, next)
+}
+
+func TestSellerSaveChecksLiveBookingsAgainstFinalCalendar(t *testing.T) {
+	h, _, _ := conversationRouter(t)
+	seller, sellerID := profileAccount(t, h, "editor-seller@example.test")
+	buyer, _ := profileAccount(t, h, "editor-buyer@example.test")
+	enableTestCalendar(t, h, seller)
+	start := time.Now().UTC().Truncate(time.Minute).Add(72 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	once := expectAvailability(t, profileRequest(h, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	_, path := createOwnedConversation(t, h, conversation.TimeListing, seller)
+	action := func(id, name string, data any) *httptest.ResponseRecorder {
+		t.Helper()
+		body := listingJSON(t, map[string]any{"client_action_id": id, "action": name, "data": data})
+		return chatRequest(h, "POST", path+"/actions", body, seller)
+	}
+	changes := sellerprofile.Changes{
+		AvailabilityChanges: []sellerprofile.AvailabilityChange{{Op: "remove", ID: &once.ID}},
+		TagChanges:          &sellerprofile.TagChanges{Add: []string{"人像"}},
+	}
+	chatJSON[conversation.ActionResult](t, action("remove", "edit_seller_preview", changes), 200)
+	b := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 201, booking.Pending)
+	save := func() *httptest.ResponseRecorder { return action("save", "save_seller_profile", struct{}{}) }
+	expectHTTPBoundBookings(t, save(), b)
+	expectPublicSlots(t, h, sellerID, slot, slot)
+	d := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", seller), 200)
+	var editor sellerprofile.Editor
+	if len(d.PinnedCards) != 1 || json.Unmarshal(d.PinnedCards[0].Data, &editor) != nil || editor.Pending == nil ||
+		len(editor.Current.Availabilities) != 1 || editor.Current.Availabilities[0].ID != once.ID || len(editor.Preview.Availabilities) != 0 ||
+		slices.Contains(editor.Current.Tags, "人像") || !slices.Contains(editor.Preview.Tags, "人像") {
+		t.Fatal("saved values and staged edits after conflict", editor)
+	}
+
+	date := calendar.DateOverride{Slot: slot, State: calendar.Available}
+	chatJSON[conversation.ActionResult](t, action("replace-with-date", "edit_seller_preview", sellerprofile.Changes{DateOverrides: []calendar.DateOverride{date}}), 200)
+	chatJSON[conversation.ActionResult](t, save(), 200)
+	own := profileRequest(h, "GET", ownCalendarPath+calendarQuery(slot.StartAt, slot.EndAt), "", seller, "")
+	expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
+		"from": slot.StartAt, "to": slot.EndAt, "availabilities": []any{}, "date_overrides": []calendar.DateOverride{date},
+		"available_slots": []calendar.Slot{slot}, "events": []any{},
+	}})
+	if listing := expectListing(t, chatRequest(h, "GET", listingPath, "", seller), 200); !slices.Contains(listing.Tags, "人像") {
+		t.Fatal("tag missing after successful save", listing.Tags)
+	}
+	date.State = calendar.Inherit
+	restore := func() *httptest.ResponseRecorder {
+		return profileRequest(h, "PUT", "/api/calendar/date-overrides", listingJSON(t, date), seller, "")
+	}
+	expectHTTPBoundBookings(t, restore(), b)
+	expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/reject", bookingsPath, b.ID), versionBody(b.Version), buyer, ""), 200, booking.Rejected)
+	if r := restore(); r.Code != 204 {
+		t.Fatal(r.Code, r.Body)
+	}
+	expectPublicSlots(t, h, sellerID, slot)
 }

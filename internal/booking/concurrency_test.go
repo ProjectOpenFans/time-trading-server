@@ -39,19 +39,14 @@ func TestBookingConcurrentCreates(t *testing.T) {
 	for i := range writes {
 		writes[i] = func() (Booking, error) { return f.Create(t.Context(), 1, offer(2, f.slot)) }
 	}
-	successes := 0
 	for _, err := range concurrentWrites(writes...) {
-		switch {
-		case err == nil:
-			successes++
-		case errors.Is(err, ErrPendingBookingConflict):
-		default:
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	page, err := f.List(t.Context(), 2, ListFilter{Limit: 10})
-	if err != nil || successes != 1 || len(page.Items) != 1 {
-		t.Fatalf("successes=%d, page=%+v, err=%v", successes, page, err)
+	if err != nil || len(page.Items) != len(writes) {
+		t.Fatalf("parallel negotiations = %+v, err=%v", page, err)
 	}
 	detail, err := f.Get(t.Context(), 2, page.Items[0].ID)
 	if err != nil {

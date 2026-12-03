@@ -63,21 +63,10 @@ func (s *Service) prepareOfferSlot(ctx context.Context, conn *sql.Conn, b Bookin
 	if slot.StartAt.Before(cutoff) {
 		return ErrInvalidRequest
 	}
-	var overlap bool
-	err := conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bookings b`+latestOfferJoin+`
-		WHERE b.buyer_id = ? AND b.seller_id = ? AND b.status = 'pending' AND b.id <> ?
-		  AND o.start_at >= ? AND o.start_at < ? AND o.end_at > ?)`,
-		b.BuyerID, b.SellerID, b.ID, cutoff.Unix(), slot.EndAt.Unix(), slot.StartAt.Unix()).Scan(&overlap)
-	if err != nil {
-		return err
-	}
-	if overlap {
-		return ErrPendingBookingConflict
-	}
 	if role == Seller {
 		return s.calendars.EnsureAvailability(ctx, conn, b.SellerID, slot, now)
 	}
-	if b.continuesSellerSlot(slot) {
+	if b.ID != 0 && b.LatestOffer.Slot == slot {
 		return nil
 	}
 	covered, err := s.calendars.CoversAvailability(ctx, conn, b.SellerID, slot)
@@ -209,6 +198,11 @@ func (s *Service) transition(ctx context.Context, actorID, id, expectedVersion i
 			o := b.LatestOffer
 			if err := s.checkEventConflicts(ctx, conn, b.Summary, role, o.Slot); err != nil {
 				return err
+			}
+			if role == Seller {
+				if err := s.calendars.EnsureAvailability(ctx, conn, b.SellerID, o.Slot, now); err != nil {
+					return err
+				}
 			}
 			return s.calendars.CreateBookingEvents(ctx, conn, id, b.BuyerID, b.SellerID, o.Title, o.Slot, now)
 		case Cancelled:

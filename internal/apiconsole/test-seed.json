@@ -141,6 +141,9 @@
         "availabilities": [
           {"days_ahead": 2, "start_hour": 10, "end_hour": 13},
           {"days_ahead": 4, "start_hour": 14, "end_hour": 17}
+        ],
+        "date_overrides": [
+          {"days_ahead": 2, "start_hour": 10, "end_hour": 11, "state": "unavailable"}
         ]
       }
     },
@@ -223,6 +226,13 @@
       "buyer": "buyer", "seller": "photographer",
       "title": "街头摄影入门", "price_cents": 20000,
       "slot": {"days_ahead": 2, "start_hour": 10, "end_hour": 11},
+      "seller_offer_slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
+      "accepted": false
+    },
+    {
+      "buyer": "buyer", "seller": "photographer",
+      "title": "街拍选片交流", "price_cents": 15000,
+      "slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
       "accepted": false
     },
     {

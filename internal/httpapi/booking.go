@@ -221,8 +221,6 @@ func writeBookingError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "offer_limit_reached", "你的三次出价机会已用完")
 	case errors.Is(err, booking.ErrOfferUnchanged):
 		writeError(c, http.StatusConflict, "offer_unchanged", "报价与当前条款相同")
-	case errors.Is(err, booking.ErrPendingBookingConflict):
-		writeError(c, http.StatusConflict, "pending_booking_conflict", "已有重叠的待处理预约")
 	case errors.Is(err, booking.ErrSlotUnavailable):
 		writeError(c, http.StatusConflict, "slot_unavailable", "该时段不可预约")
 	case errors.Is(err, booking.ErrSellerCalendarConflict):

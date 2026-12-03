@@ -52,7 +52,8 @@ func TestBookingSixOffers(t *testing.T) {
 		decision Status
 	}{
 		{"consecutive offers then buyer accepts", []int64{1, 2, 2, 1, 2}, Accepted},
-		{"alternating offers then buyer rejects", []int64{2, 1, 2, 1, 2}, Rejected},
+		{"seller ends after their third offer", []int64{2, 1, 2, 1, 2}, Rejected},
+		{"buyer ends after their third offer", []int64{2, 2, 2, 1, 1}, Rejected},
 		{"seller's three offers then seller accepts", []int64{2, 2, 2, 1, 1}, Accepted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,13 +85,11 @@ func TestBookingSixOffers(t *testing.T) {
 			if _, err := f.Accept(ctx, lastAuthor, b.ID, b.Version); !errors.Is(err, ErrForbidden) {
 				t.Fatalf("author accepted: %v", err)
 			}
-			if _, err := f.Reject(ctx, lastAuthor, b.ID, b.Version); !errors.Is(err, ErrForbidden) {
-				t.Fatalf("author rejected: %v", err)
-			}
 			f.assertStored(t, b)
 			decide := f.Accept
 			if tc.decision == Rejected {
 				decide = f.Reject
+				recipient = lastAuthor
 			}
 			done, err := decide(ctx, recipient, b.ID, b.Version)
 			if err != nil || done.Status != tc.decision || done.Version != 7 || done.AwaitingRole != nil ||
@@ -148,13 +147,11 @@ func TestBookingOnlyLatestPendingSlot(t *testing.T) {
 	terms := b.LatestOffer.Terms
 	terms.Slot = later
 	b = f.propose(t, b, 2, terms)
-	if _, err := f.Create(ctx, 1, offer(2, later)); !errors.Is(err, ErrPendingBookingConflict) {
-		t.Fatalf("latest slot not reserved for this pair: %v", err)
-	}
+	sameSlot := f.create(t, 1, 2, later)
 	rebooked := f.create(t, 1, 2, f.slot)
-	if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, b.Offers[0].Terms); !errors.Is(err, ErrPendingBookingConflict) {
-		t.Fatalf("reoffered another pending order's slot: %v", err)
-	}
+	b = f.propose(t, b, 1, b.Offers[0].Terms)
+	b = f.propose(t, b, 2, terms)
+	f.assertStored(t, sameSlot)
 	f.assertStored(t, b)
 	other, err := f.Accept(ctx, 2, rebooked.ID, rebooked.Version)
 	if err != nil {
@@ -215,7 +212,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 		otherSeller         int64
 		buyerErr, sellerErr error
 	}{
-		{"supply withdrawn", 0, 0, nil, nil},
+		{"withdrawal blocked by pending offer", 0, 0, nil, nil},
 		{"seller hired elsewhere", 3, 2, ErrSlotUnavailable, ErrSellerCalendarConflict},
 		{"buyer hired as a seller", 3, 1, ErrBuyerCalendarConflict, ErrBuyerCalendarConflict},
 	} {
@@ -228,9 +225,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 			terms.PriceCents++
 			b = f.propose(t, b, 2, terms)
 			if tc.otherBuyer == 0 {
-				if err := f.calendars.Delete(ctx, 2, open.ID); err != nil {
-					t.Fatal(err)
-				}
+				expectBoundBookings(t, f.calendars.Delete(ctx, 2, open.ID), b)
 			} else {
 				if tc.otherSeller != 2 {
 					f.open(t, tc.otherSeller, f.slot)
@@ -272,7 +267,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 	}
 }
 
-func TestBookingBuyerNegotiatesDelistedSellerSlot(t *testing.T) {
+func TestBookingBuyerNegotiatesBoundSellerSlot(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		switchSlot bool
@@ -293,35 +288,38 @@ func TestBookingBuyerNegotiatesDelistedSellerSlot(t *testing.T) {
 			if err != nil || len(listed) != 1 || listed[0].Slot != terms.Slot {
 				t.Fatalf("seller's listing = %+v, %v", listed, err)
 			}
-			if err := f.calendars.Delete(ctx, 2, listed[0].ID); err != nil {
-				t.Fatal(err)
-			}
+			expectBoundBookings(t, f.calendars.Delete(ctx, 2, listed[0].ID), b)
 			if tc.switchSlot {
 				b = f.propose(t, b, 1, b.Offers[0].Terms)
+				if err := f.calendars.Delete(ctx, 2, listed[0].ID); err != nil {
+					t.Fatal(err)
+				}
 				if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, terms); !errors.Is(err, ErrSlotUnavailable) {
 					t.Fatalf("historical delisted time: %v", err)
 				}
 				f.assertStored(t, b)
 				return
 			}
-			shorter := terms
-			shorter.EndAt = shorter.EndAt.Add(-15 * time.Minute)
-			if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, shorter); !errors.Is(err, ErrSlotUnavailable) {
-				t.Fatalf("changed delisted time: %v", err)
+			longer := terms
+			longer.EndAt = longer.EndAt.Add(15 * time.Minute)
+			if _, err := f.AddOffer(ctx, 1, b.ID, b.Version, longer); !errors.Is(err, ErrSlotUnavailable) {
+				t.Fatalf("extended into unavailable time: %v", err)
 			}
+			expectBoundBookings(t, f.calendars.Delete(ctx, 2, listed[0].ID), b)
 			terms.PriceCents++
 			b = f.propose(t, b, 1, terms)
 			terms.Title = "改标题"
 			b = f.propose(t, b, 1, terms)
 			accepted, err := f.Accept(ctx, 2, b.ID, b.Version)
 			if err != nil || accepted.Status != Accepted || accepted.LatestOffer.Terms != terms {
-				t.Fatalf("accept delisted time = %+v, %v", accepted, err)
+				t.Fatalf("accept bound time = %+v, %v", accepted, err)
 			}
 			f.assertStored(t, accepted)
 			listed, err = f.calendars.List(ctx, 2, window)
-			if err != nil || len(listed) != 0 {
-				t.Fatalf("delisted time was republished: %+v, %v", listed, err)
+			if err != nil || len(listed) != 1 || listed[0].Slot != terms.Slot {
+				t.Fatalf("seller schedule on acceptance = %+v, %v", listed, err)
 			}
+			assertSellerSlots(t, f, terms.Slot)
 		})
 	}
 }

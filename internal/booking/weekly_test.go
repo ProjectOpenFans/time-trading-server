@@ -72,6 +72,11 @@ func TestDelistingWeeklyRuleKeepsExistingBookings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	expectBoundBookings(t, f.calendars.Delete(ctx, 2, rule.ID), pending)
+	pending, err = f.Accept(ctx, 2, pending.ID, pending.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := f.calendars.Delete(ctx, 2, rule.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +84,6 @@ func TestDelistingWeeklyRuleKeepsExistingBookings(t *testing.T) {
 	assertSellerSlots(t, f, second)
 	if _, err := f.Create(ctx, 4, offer(2, second)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("new booking after delisting: %v", err)
-	}
-	pending, err = f.Accept(ctx, 2, pending.ID, pending.Version)
-	if err != nil {
-		t.Fatal(err)
 	}
 	f.state(t, pending, Accepted)
 	if _, err := f.Cancel(ctx, 2, b.ID, b.Version); err != nil {
@@ -116,9 +117,13 @@ func TestSellerOfferFillsOnlyMissingMinutesOfOneWeek(t *testing.T) {
 	assertSellerSlots(t, f, terms.Slot, terms.Slot)
 	next := calendar.Slot{StartAt: terms.StartAt.Add(7 * 24 * time.Hour), EndAt: terms.EndAt.Add(7 * 24 * time.Hour)}
 	assertSellerSlots(t, f, next, calendar.Slot{StartAt: next.StartAt.Add(2 * time.Minute), EndAt: next.EndAt})
-	f.create(t, 3, 2, terms.Slot)
+	competing := f.create(t, 3, 2, terms.Slot)
 	b, err = f.Accept(ctx, 1, b.ID, b.Version)
 	if err != nil {
+		t.Fatal(err)
+	}
+	expectBoundBookings(t, f.calendars.Delete(ctx, 2, rule.ID), competing)
+	if _, err := f.Reject(ctx, 3, competing.ID, competing.Version); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.calendars.Delete(ctx, 2, rule.ID); err != nil {

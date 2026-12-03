@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-
-	"time-trading-server/internal/sqlite"
 )
 
 var ErrInvalidDateOverride = fmt.Errorf("%w: invalid date override", ErrInvalidRequest)
@@ -115,7 +113,7 @@ func dateOverrides(ctx context.Context, exec Executor, userID int64, window *Win
 }
 
 func (s *Service) SetDateOverride(ctx context.Context, userID int64, change DateOverride) error {
-	return sqlite.WithWrite(ctx, s.db, func(tx *sql.Conn) error {
+	return s.editSchedule(ctx, userID, change.State != Available, func(tx Executor) error {
 		return writeDateOverride(ctx, tx, userID, change)
 	})
 }

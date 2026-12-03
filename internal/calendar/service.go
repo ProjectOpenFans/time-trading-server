@@ -261,19 +261,16 @@ func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID in
 }
 
 func (s *Service) save(ctx context.Context, userID int64, id *int64, input AvailabilityInput) (Availability, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	var record Availability
+	err := s.editSchedule(ctx, userID, id != nil, func(tx Executor) error {
+		var err error
+		record, err = writeAvailability(ctx, tx, userID, id, input, s.now())
+		if err != nil {
+			return err
+		}
+		return checkOverlap(ctx, tx, userID, record)
+	})
 	if err != nil {
-		return Availability{}, err
-	}
-	defer tx.Rollback()
-	record, err := writeAvailability(ctx, tx, userID, id, input, s.now())
-	if err != nil {
-		return Availability{}, err
-	}
-	if err := checkOverlap(ctx, tx, userID, record); err != nil {
-		return Availability{}, err
-	}
-	if err := tx.Commit(); err != nil {
 		return Availability{}, err
 	}
 	return record, nil
@@ -290,7 +287,7 @@ func (input AvailabilityInput) kind() string {
 	return "once"
 }
 
-func writeAvailability(ctx context.Context, tx *sql.Tx, userID int64, id *int64, input AvailabilityInput, now time.Time) (Availability, error) {
+func writeAvailability(ctx context.Context, tx Executor, userID int64, id *int64, input AvailabilityInput, now time.Time) (Availability, error) {
 	if !input.Valid() {
 		return Availability{}, ErrInvalidRequest
 	}
@@ -316,7 +313,7 @@ func writeAvailability(ctx context.Context, tx *sql.Tx, userID int64, id *int64,
 	return record, nil
 }
 
-func checkOverlap(ctx context.Context, tx *sql.Tx, userID int64, record Availability) error {
+func checkOverlap(ctx context.Context, tx Executor, userID int64, record Availability) error {
 	if record.Repeat != Weekly {
 		var overlaps bool
 		err := tx.QueryRowContext(ctx, `
@@ -334,7 +331,9 @@ func checkOverlap(ctx context.Context, tx *sql.Tx, userID int64, record Availabi
 }
 
 func (s *Service) Delete(ctx context.Context, userID, id int64) error {
-	return deleteRecord(ctx, s.db, userID, id)
+	return s.editSchedule(ctx, userID, true, func(tx Executor) error {
+		return deleteRecord(ctx, tx, userID, id)
+	})
 }
 
 func deleteRecord(ctx context.Context, exec Executor, userID, id int64) error {

@@ -112,7 +112,12 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		if !single || !weekly || !openDate || !closedDate || !withoutOverrides {
 			t.Fatal("expected one-off and weekly schedules, with open, closed and unset date overrides")
 		}
-		var pending, accepted bool
+		var rescheduled, overlapping, accepted bool
+		type sellerSlot struct {
+			seller int64
+			calendar.Slot
+		}
+		pending := map[sellerSlot]bool{}
 		for _, sample := range seed.Bookings {
 			var list struct{ Items []booking.Summary }
 			requestSeedJSON(t, h, http.MethodGet, "/api/bookings", cookies[sample.Buyer], nil, &list)
@@ -131,10 +136,28 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				t.Fatalf("missing future offer for %q", sample.Title)
 			}
 			if !sample.Accepted {
-				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != booking.Seller {
-					t.Fatalf("seller cannot respond to %q", sample.Title)
+				recipient := booking.Seller
+				if sample.SellerOfferSlot != nil {
+					recipient = booking.Buyer
+					oldOpen, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.Offers[0].Slot)
+					if err != nil || len(b.Offers) != 2 || b.Offers[0].Slot == b.LatestOffer.Slot || oldOpen {
+						t.Fatalf("expected a rescheduled offer with its original slot closed: %+v, %v", b.Offers, err)
+					}
+					rescheduled = true
 				}
-				pending = true
+				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != recipient {
+					t.Fatalf("incorrect negotiation state for %q", sample.Title)
+				}
+				covered, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.LatestOffer.Slot)
+				if err != nil {
+					return err
+				}
+				if !covered {
+					t.Fatalf("latest offer in %q is outside the seller's schedule", sample.Title)
+				}
+				key := sellerSlot{b.SellerID, b.LatestOffer.Slot}
+				overlapping = overlapping || pending[key]
+				pending[key] = true
 				continue
 			}
 			if b.Status != booking.Accepted {
@@ -152,8 +175,8 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 			}
 			accepted = true
 		}
-		if !pending || !accepted {
-			t.Fatal("expected both pending and accepted test bookings")
+		if !rescheduled || !overlapping || !accepted {
+			t.Fatal("expected overlapping negotiations, a rescheduled booking, and an accepted booking")
 		}
 		return nil
 	})

@@ -84,7 +84,7 @@
               <option data-route="GET /api/bookings/:bookingId">预约详情与报价历史</option>
               <option data-route="POST /api/bookings/:bookingId/offers" data-fields="expected_version start_at end_at price_cents title">追加报价</option>
               <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受最新报价</option>
-              <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">拒绝最新报价</option>
+              <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">结束进行中的谈判（买卖双方均可）</option>
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消已接受的预约</option>
             </optgroup>
             <optgroup label="对话管理">
@@ -144,7 +144,7 @@
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
-          <label>状态<select name="status"><option value="">全部</option><option value="pending">待处理</option><option value="accepted">已接受</option><option value="rejected">已拒绝</option><option value="cancelled">已取消</option></select></label>
+          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="accepted">已接受</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
           <label>分页游标<input name="cursor" placeholder="留空从第一页开始"></label>
           <label>查询起点（北京时间）<input name="from" type="datetime-local" step="any"></label>
@@ -215,6 +215,7 @@
       <div id="conversation-result" aria-live="polite"></div>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
+      <div id="bound-bookings" class="example-buttons" role="group" aria-label="绑定该时段的预约"></div>
       <div id="buy-request-links" class="example-buttons" role="group" aria-label="查看我的委托"></div>
     </section>
   </main>
