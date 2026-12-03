@@ -26,9 +26,8 @@ func WithAgents(runtime *agent.Runtime, buyerID, sellerID int64) Negotiator {
 					}
 				}
 			})
-			var contract *agent.ContractError
-			if errors.As(err, &contract) && errors.Is(err, agent.ErrInvalidOutput) {
-				return BrokerReply{}, &OutputError{Detail: contract.Error()}
+			if errors.Is(err, agent.ErrInvalidOutput) {
+				return BrokerReply{}, &OutputError{Detail: err.Error()}
 			}
 			if err != nil {
 				return BrokerReply{}, err

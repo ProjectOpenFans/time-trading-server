@@ -111,6 +111,9 @@ func (s *session) check(ctx context.Context, side Side, allowed []Action, reply 
 	if err != nil || rejection != "" {
 		return d, rejection, err
 	}
+	if quote := s.quoted(side, d); quote != "" {
+		return d, "消息或合同里照搬了客户私下说的原话（「" + quote + "」）。私下的话不引用：用你自己的话说，或者不说。", nil
+	}
 	switch d.choice {
 	case Accept:
 		if s.negotiator.Recheck == nil {
@@ -145,7 +148,7 @@ func (s *session) play(ctx context.Context, side Side) (Turn, bool, error) {
 		var invalid *OutputError
 		switch {
 		case errors.As(err, &invalid):
-			rejection = "输出不符合格式要求：" + invalid.Detail
+			rejection = "输出不符合格式要求：" + invalid.Detail + "。只输出一个JSON对象，只用契约里声明的字段；不适用的字段整个省略，不要写null、空字符串或空对象。"
 		case err != nil:
 			return Turn{}, couldPropose, err
 		default:
