@@ -1,0 +1,89 @@
+{
+  "id": "matching-rank",
+  "system_prompt": "system.md",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "description": "One open request and the sellers who could do it.",
+    "properties": {
+      "now": {
+        "type": "string",
+        "description": "Current Beijing time, with the day of the week."
+      },
+      "request": {
+        "type": "object",
+        "description": "The buyer's open request (开放委托) exactly as posted: title, price as the buyer filled it in (an open request may give only a total), the time the buyer chose, location, and details in the buyer's own words.",
+        "additionalProperties": true
+      },
+      "buyer": {
+        "type": "object",
+        "description": "The buyer's public profile.",
+        "additionalProperties": true
+      },
+      "buyer_private": {
+        "type": "object",
+        "description": "What the buyer told only the platform: 想找谁, 私密底线, and 下单对话 (the conversation in which they placed the request).",
+        "additionalProperties": true
+      },
+      "candidates": {
+        "type": "array",
+        "minItems": 2,
+        "description": "The sellers to put in order. Their order here carries no meaning.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {"type": "string", "description": "Use this to refer to the candidate in your output."},
+            "seller": {
+              "type": "object",
+              "description": "The seller's public profile, including their name, their tags and the hourly rate they set.",
+              "additionalProperties": true
+            },
+            "what": {"type": "string", "description": "What the platform suggests these two would do. Present when the request left that open."},
+            "why": {"type": "string", "description": "What connects this seller to the request."},
+            "price_note": {"type": "string", "description": "Where this seller's rate stands against the request, worked out by the system."}
+          },
+          "required": ["key", "seller", "price_note"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["now", "request", "buyer", "buyer_private", "candidates"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "reading": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Write this first. Private. In Simplified Chinese, a few sentences: what this buyer is after, what separates the candidates, and where the hard calls are."
+      },
+      "ranking": {
+        "type": "array",
+        "minItems": 2,
+        "description": "Every candidate exactly once, best first.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {"type": "string", "description": "The candidate's key, copied from the input."},
+            "tier": {"type": "string", "description": "Exactly one of 首选, 可选, 备选."},
+            "same_as_above": {"type": "boolean", "description": "Give true when nothing you can point to separates this candidate from the one just above. Omit this key otherwise."},
+            "reason": {"type": "string", "minLength": 1, "description": "One sentence in Simplified Chinese. A note for the platform."}
+          },
+          "required": ["key", "tier", "reason"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["reading", "ranking"],
+    "additionalProperties": false
+  },
+  "model_params": {
+    "thinking": {"type": "enabled"}
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}
