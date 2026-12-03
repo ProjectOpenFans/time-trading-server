@@ -121,6 +121,8 @@ const publicProfileColumns = `p.user_id, p.handle, p.nickname, p.city, p.gender,
 
 const publicProfileFrom = ` FROM profiles p LEFT JOIN seller_listings l ON l.user_id = p.user_id`
 
+const listedProfilesFrom = ` FROM seller_listings l JOIN profiles p ON p.user_id = l.user_id`
+
 func scanPublicProfile(row interface{ Scan(...any) error }) (Profile, error) {
 	var p Profile
 	var createdAt, updatedAt int64

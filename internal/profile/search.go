@@ -23,8 +23,7 @@ func (s *Service) Search(ctx context.Context, query string) ([]SearchItem, error
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT p.user_id, p.handle, p.nickname, p.avatar, l.user_id IS NOT NULL, coalesce(l.bio, ''), l.expected_hourly_rate_cents
-		FROM profiles p LEFT JOIN seller_listings l ON l.user_id = p.user_id
+		SELECT p.user_id, p.handle, p.nickname, p.avatar, l.user_id IS NOT NULL, l.bio, l.expected_hourly_rate_cents`+listedProfilesFrom+`
 		WHERE instr(p.handle, upper(?1)) = 1 OR instr(p.nickname, ?1) > 0
 		ORDER BY (p.handle = upper(?1)) DESC, (p.nickname = ?1) DESC, p.created_at DESC, p.user_id DESC
 		LIMIT 10`, query)

@@ -23,21 +23,23 @@ func TestPublicUserSearch(t *testing.T) {
 			t.Fatalf("search %q: got %d %s, want items %v", query, resp.Code, resp.Body.String(), items)
 		}
 	}
-	check("ming", []map[string]any{})
+	empty := []map[string]any{}
+	check("ming", empty)
 	owner, id := profileAccountWithHandle(t, router, "ming@example.com", "MING")
-	result := []map[string]any{{
-		"user_id": float64(id), "handle": "MING", "nickname": "小明",
-		"bio": "", "avatar": "https://example.com/a.png", "has_listed": false,
-	}}
-	check("@mi", result)
-	check("上海", []map[string]any{})
+	check("@MING", empty)
+	check("@mi", empty)
+	check("明", empty)
 	input := sampleListingRequest()
 	input.Bio = "周末写 Go"
 	createTestListing(t, router, owner, input)
-	result[0]["bio"] = "周末写 Go"
-	result[0]["has_listed"] = true
-	result[0]["expected_hourly_rate_cents"] = float64(20000)
+	result := []map[string]any{{
+		"user_id": float64(id), "handle": "MING", "nickname": "小明", "avatar": "https://example.com/a.png",
+		"bio": input.Bio, "has_listed": true, "expected_hourly_rate_cents": float64(*input.ExpectedHourlyRateCents),
+	}}
+	check("@MING", result)
+	check("@mi", result)
 	check("明", result)
+	check("上海", empty)
 }
 
 func TestUserSearchQueryErrors(t *testing.T) {

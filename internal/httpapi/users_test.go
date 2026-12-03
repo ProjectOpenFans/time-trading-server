@@ -31,30 +31,26 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 			t.Fatalf("got %d %s, want 200 %v", resp.Code, resp.Body.String(), want)
 		}
 	}
-	checkList(nil, []any{})
+	empty := []any{}
+	checkList(nil, empty)
 	cookie, id := profileAccountWithHandle(t, router, "listed@example.com", "MING")
-	expired, otherID := profileAccountWithHandle(t, router, "other@example.com", "OTHER")
-	registered := func(id int64, handle string) map[string]any {
-		return map[string]any{
-			"user_id": float64(id), "handle": handle, "nickname": "小明", "bio": "", "city": "上海",
-			"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{}, "attachment_urls": []any{}, "has_listed": false,
-		}
-	}
-	other, owner := registered(otherID, "OTHER"), registered(id, "MING")
-	items := []any{other, owner}
-	checkList(nil, items)
+	other, otherID := profileAccountWithHandle(t, router, "other@example.com", "OTHER")
+	checkList(nil, empty)
+	checkList(cookie, empty)
 	input := sampleListingRequest()
 	input.Bio = "周末写 Go"
 	input.Tags = []string{"摄影", "Go"}
 	createTestListing(t, router, cookie, input)
+	items := []any{map[string]any{
+		"user_id": float64(id), "handle": "MING", "nickname": "小明", "bio": input.Bio, "city": "上海",
+		"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{"摄影", "Go"}, "attachment_urls": []any{},
+		"has_listed": true, "expected_hourly_rate_cents": float64(*input.ExpectedHourlyRateCents),
+	}}
+	checkList(other, items)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
 		t.Fatal(err)
 	}
-	owner["bio"] = "周末写 Go"
-	owner["tags"] = []any{"摄影", "Go"}
-	owner["has_listed"] = true
-	owner["expected_hourly_rate_cents"] = float64(*input.ExpectedHourlyRateCents)
-	for _, session := range []*http.Cookie{nil, cookie, expired} {
+	for _, session := range []*http.Cookie{nil, cookie, other} {
 		checkList(session, items)
 	}
 }
@@ -62,7 +58,8 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 func TestUserListPageSizesAndCursor(t *testing.T) {
 	router, db := authRouter(t, false)
 	const createdAt int64 = -2
-	for i := range 51 {
+	const sellerCount = 51
+	for i := range sellerCount {
 		_, err := db.ExecContext(t.Context(), `
 			INSERT INTO users (email, password_hash, created_at, updated_at)
 			VALUES (?, 'hash', 0, 0)`, fmt.Sprintf("u%d@example.com", i))
@@ -75,6 +72,13 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		SELECT id, 'USER' || id, 'name', '上海', 'male', 'https://example.com/a.png', ?, ? FROM users`, createdAt, createdAt)
 	if err != nil {
 		t.Fatal(err)
+	}
+	profiles := profile.NewService(db)
+	listing := sampleListingRequest()
+	for i := range sellerCount {
+		if _, err := profiles.CreateListing(t.Context(), int64(i+1), listing); err != nil {
+			t.Fatal(err)
+		}
 	}
 	readPage := func(query string, firstID, count int) *string {
 		t.Helper()
@@ -90,7 +94,7 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 			t.Fatalf("%s: status %d, items %d, want %d", query, resp.Code, len(page.Items), count)
 		}
 		for i, item := range page.Items {
-			if item.UserID != int64(firstID-i) || item.Tags == nil || len(item.Tags) != 0 {
+			if item.UserID != int64(firstID-i) || !item.HasListed || !reflect.DeepEqual(item.Tags, listing.Tags) {
 				t.Fatalf("%s: item %d = %+v", query, i, item)
 			}
 		}
@@ -100,7 +104,7 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		query string
 		size  int
 	}{{"", 20}, {"?limit=50", 50}, {"?limit=01", 1}} {
-		cursor := readPage(tc.query, 51, tc.size)
+		cursor := readPage(tc.query, sellerCount, tc.size)
 		if cursor == nil {
 			t.Fatalf("%s: missing cursor", tc.query)
 		}
@@ -108,10 +112,10 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		if err != nil || len(raw) != 16 {
 			t.Fatalf("invalid cursor %q", *cursor)
 		}
-		if int64(binary.BigEndian.Uint64(raw[:8])) != createdAt || binary.BigEndian.Uint64(raw[8:]) != uint64(52-tc.size) {
+		if int64(binary.BigEndian.Uint64(raw[:8])) != createdAt || binary.BigEndian.Uint64(raw[8:]) != uint64(sellerCount-tc.size+1) {
 			t.Fatalf("%s: unexpected cursor payload %x", tc.query, raw)
 		}
-		remaining := 51 - tc.size
+		remaining := sellerCount - tc.size
 		if next := readPage("?limit=50&cursor="+*cursor, remaining, remaining); next != nil {
 			t.Fatalf("%s: unexpected cursor on last page %q", tc.query, *next)
 		}

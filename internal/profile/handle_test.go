@@ -42,8 +42,10 @@ func TestConcurrentHandleClaim(t *testing.T) {
 	if first != nil || !errors.Is(second, ErrHandleTaken) {
 		t.Fatalf("concurrent claims returned %v and %v", first, second)
 	}
-	page, err := s.List(ctx, 2, nil)
-	if err != nil || len(page.Items) != 1 || page.Items[0].Handle != "TOM7" {
-		t.Fatalf("profiles after claims = %+v, %v", page, err)
+	var count int
+	var handle string
+	err := s.db.QueryRowContext(ctx, "SELECT count(*), min(handle) FROM profiles").Scan(&count, &handle)
+	if err != nil || count != 1 || handle != "TOM7" {
+		t.Fatalf("after concurrent claims: count = %d, handle = %q, error = %v", count, handle, err)
 	}
 }

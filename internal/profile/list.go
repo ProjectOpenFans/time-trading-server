@@ -52,7 +52,7 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor) (ListPage, error) {
-	query := "SELECT " + publicProfileColumns + publicProfileFrom
+	query := "SELECT " + publicProfileColumns + listedProfilesFrom
 	var args []any
 	if after != nil {
 		query += ` WHERE (p.created_at, p.user_id) < (?, ?)`

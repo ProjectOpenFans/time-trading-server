@@ -53,8 +53,8 @@
               <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
               <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar">保存基础资料</option>
-              <option data-route="GET /api/users" data-fields="limit cursor">用户列表</option>
-              <option data-route="GET /api/users/search" data-fields="query">搜索用户</option>
+              <option data-route="GET /api/users" data-fields="limit cursor">已上架用户列表</option>
+              <option data-route="GET /api/users/search" data-fields="query">搜索已上架用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
             </optgroup>
             <optgroup label="我的上架">
@@ -113,7 +113,7 @@
           <label>性别<select name="register_gender" autocomplete="off" required><option value="">请选择</option><option value="male">男</option><option value="female">女</option></select></label>
           <label>城市<select name="register_city" autocomplete="off" required><option value="">请选择</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
           <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
-          <label>公开 ID 前缀或昵称片段<input name="query" value="@zho" placeholder="例如 @zho 或 远" required></label>
+          <label>公开 ID 前缀或昵称片段<input name="query" value="小" placeholder="例如 @zho 或 小" required></label>
           <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>

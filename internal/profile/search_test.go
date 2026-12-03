@@ -16,7 +16,11 @@ func TestSearchHandlePrefixAndNicknameSubstring(t *testing.T) {
 	} {
 		input := sampleIdentity()
 		input.Handle, input.Nickname = p.handle, p.nickname
-		if err := createTestProfile(t.Context(), s, int64(i+1), input); err != nil {
+		id := int64(i + 1)
+		if err := createTestProfile(t.Context(), s, id, input); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateListing(t.Context(), id, sampleListing(s.now(), "摄影")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,6 +59,9 @@ func TestSearchRanksExactMatchBeforeLimitingToTen(t *testing.T) {
 	input := sampleIdentity()
 	input.Handle = "USER"
 	if err := createTestProfile(t.Context(), s, 1, input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateListing(t.Context(), 1, sampleListing(s.now(), "摄影")); err != nil {
 		t.Fatal(err)
 	}
 	for id := int64(2); id <= 12; id++ {
