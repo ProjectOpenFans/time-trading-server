@@ -75,6 +75,14 @@ CREATE TABLE IF NOT EXISTS calendar_availabilities (
 CREATE INDEX IF NOT EXISTS idx_calendar_availabilities_user_time
     ON calendar_availabilities(user_id, start_at, end_at);
 
+CREATE TABLE IF NOT EXISTS calendar_date_overrides (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0 AND end_at > start_at),
+    state TEXT NOT NULL CHECK (state IN ('available', 'unavailable')),
+    PRIMARY KEY (user_id, start_at)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -161,6 +161,10 @@
         "availabilities": [
           {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 17, "repeat": "weekly"},
           {"days_ahead": 5, "start_hour": 10, "end_hour": 12}
+        ],
+        "date_overrides": [
+          {"days_ahead": 10, "start_hour": 15, "end_hour": 16, "state": "unavailable"},
+          {"days_ahead": 11, "start_hour": 18, "end_hour": 19, "state": "available"}
         ]
       }
     },

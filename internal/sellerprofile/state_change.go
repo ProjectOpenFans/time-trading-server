@@ -59,6 +59,9 @@ func valuesUpdate(before, after Values, area, action string) (*statechange.Updat
 	if len(records) > 0 {
 		fields["availabilities"] = records
 	}
+	if dates := calendar.DateOverrideChanges(before.DateOverrides, after.DateOverrides); len(dates) > 0 {
+		fields["date_overrides"] = dates
+	}
 	if len(fields) == 0 {
 		return nil, nil
 	}

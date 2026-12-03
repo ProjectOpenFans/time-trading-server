@@ -79,14 +79,14 @@ func TestCalendarHTTPFlow(t *testing.T) {
 	checkViews := func(from, to time.Time, records []calendar.Availability, slots []calendar.Slot) {
 		t.Helper()
 		query := calendarQuery(from, to)
-		own := profileRequest(router, "GET", ownCalendarPath+query, "", cookie, "")
-		expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
-			"from": from, "to": to, "availabilities": records, "events": []any{},
-		}})
 		visible := make([]map[string]time.Time, 0, len(slots))
 		for _, s := range slots {
 			visible = append(visible, map[string]time.Time{"start_at": s.StartAt, "end_at": s.EndAt})
 		}
+		own := profileRequest(router, "GET", ownCalendarPath+query, "", cookie, "")
+		expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
+			"from": from, "to": to, "availabilities": records, "date_overrides": []any{}, "available_slots": visible, "events": []any{},
+		}})
 		guest := profileRequest(router, "GET", public+query, "", nil, "")
 		expectCalendarJSON(t, guest, 200, map[string]any{"calendar": map[string]any{
 			"user_id": userID, "from": from, "to": to, "available_slots": visible,
@@ -235,13 +235,13 @@ func TestCalendarHTTPInputs(t *testing.T) {
 		}
 	}
 
-	normalized := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	normalized := time.Date(2000, 11, 25, 10, 0, 0, 0, time.UTC)
 	slot := calendar.Slot{StartAt: normalized, EndAt: normalized.Add(15 * time.Minute)}
-	body := `{"start_at":"2026-11-25T09:45:00Z","START_AT":"2026-11-25T10:01:00+00:01","end_at":"2026-11-25T15:45:00.000000000+05:30"}`
+	body := `{"start_at":"2000-11-25T09:45:00Z","START_AT":"2000-11-25T10:01:00+00:01","end_at":"2000-11-25T15:45:00.000000000+05:30"}`
 	record := expectAvailability(t, profileRequest(router, "POST", availabilityPath, body, cookie, ""), 201, slot)
-	path := ownCalendarPath + "?from=2026-11-25T18:00:00.000000001%2B08:00&to=2026-11-25T18:15:00%2B08:00"
+	path := ownCalendarPath + "?from=2000-11-25T18:00:00.000000001%2B08:00&to=2000-11-25T18:15:00%2B08:00"
 	expectCalendarJSON(t, profileRequest(router, "GET", path, "", cookie, ""), 200, map[string]any{"calendar": map[string]any{
-		"from": normalized.Add(time.Nanosecond), "to": slot.EndAt, "availabilities": []calendar.Availability{record}, "events": []any{},
+		"from": normalized.Add(time.Nanosecond), "to": slot.EndAt, "availabilities": []calendar.Availability{record}, "date_overrides": []any{}, "available_slots": []any{}, "events": []any{},
 	}})
 }
 

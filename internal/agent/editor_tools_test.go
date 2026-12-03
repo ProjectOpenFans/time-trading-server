@@ -17,7 +17,12 @@ func TestEditorToolsUseServerSelectedMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	seller := reg.tools["get_my_availability"]
-	ctx := WithSellerRecords(t.Context(), 9, []calendar.Availability{{ID: 12, AvailabilityInput: calendar.AvailabilityInput{Repeat: calendar.Weekly}}})
+	start := time.Now().UTC().Truncate(time.Minute)
+	exception := calendar.DateOverride{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}, State: calendar.Unavailable}
+	ctx := WithSellerRecords(t.Context(), 9, calendar.Rules{
+		Availabilities: []calendar.Availability{{ID: 12, AvailabilityInput: calendar.AvailabilityInput{Repeat: calendar.Weekly}}},
+		DateOverrides:  []calendar.DateOverride{exception},
+	})
 	for _, a := range []Actor{{}, {UserID: 8}} {
 		if _, err := seller.Run(ctx, a, `{}`); !errors.Is(err, ErrAuthenticationRequired) {
 			t.Fatal(a, err)
@@ -27,8 +32,9 @@ func TestEditorToolsUseServerSelectedMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	material, err := seller.Run(ctx, Actor{9}, `{}`)
-	var rows struct{ Availabilities []calendar.Availability }
-	if err != nil || json.Unmarshal(material, &rows) != nil || len(rows.Availabilities) != 1 || rows.Availabilities[0].ID != 12 {
+	var rows calendar.Rules
+	if err != nil || json.Unmarshal(material, &rows) != nil || len(rows.Availabilities) != 1 || rows.Availabilities[0].ID != 12 ||
+		len(rows.DateOverrides) != 1 || rows.DateOverrides[0] != exception {
 		t.Fatal(string(material), err)
 	}
 	e := buyrequest.Editor{}

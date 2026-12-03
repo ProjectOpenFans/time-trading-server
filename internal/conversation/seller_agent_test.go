@@ -138,6 +138,7 @@ func TestSellerWeeklyScopeOwnershipAndPublicTags(t *testing.T) {
 		{`{"tag_changes":{"remove":["摄影"]}}`, sellerprofile.ErrTags},
 		{`{"tag_changes":{"add":["低于 500 元的单不用叫我"]}}`, sellerprofile.ErrPreference},
 		{fmt.Sprintf(`{"availability_changes":[{"op":"remove","id":%d,"scope":"once"}]}`, weekly.ID), sellerprofile.ErrWeeklyScope},
+		{`{"date_overrides":[{"end_at":"2030-01-04T19:00:00Z","state":"unavailable"}]}`, calendar.ErrInvalidDateOverride},
 		{`{"availability_changes":[{"op":"remove","id":999}]}`, calendar.ErrAvailabilityNotFound},
 	} {
 		if _, err := s.Act(ctx, a, id, ActionInput{"invalid", "edit_seller_preview", json.RawMessage(tc.data)}); !errors.Is(err, tc.want) {
@@ -167,5 +168,57 @@ func TestSellerWeeklyScopeOwnershipAndPublicTags(t *testing.T) {
 	}
 	if _, err := s.Act(ctx, Actor{GuestTokens: []string{token}}, guest.Conversation.ID, save); !errors.Is(err, auth.ErrUnauthorized) {
 		t.Fatal(err)
+	}
+}
+
+func TestSellerDatePreviewSavePreservesSeparatelyEditedDates(t *testing.T) {
+	s, db, actor, id := setupSeller(t)
+	ctx := t.Context()
+	cal := calendar.NewService(db)
+	start := time.Now().UTC().Truncate(time.Hour).AddDate(0, 0, 2)
+	base := calendar.Slot{StartAt: start, EndAt: start.Add(2 * time.Hour)}
+	if _, err := cal.Create(ctx, actor.UserID, calendar.AvailabilityInput{Slot: base, Repeat: calendar.Weekly}); err != nil {
+		t.Fatal(err)
+	}
+	closed := calendar.DateOverride{Slot: calendar.Slot{StartAt: start.AddDate(0, 0, 7), EndAt: start.AddDate(0, 0, 7).Add(time.Hour)}, State: calendar.Unavailable}
+	payload := func(change calendar.DateOverride, agent bool) string {
+		body := map[string]any{"date_overrides": []calendar.DateOverride{change}}
+		if agent {
+			body["reply"] = "已暂存下周的日期例外。"
+		}
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) { return modelAnswer(payload(closed, true)), nil })
+	res, err := s.Send(ctx, actor, id, SendInput{"one-date", "下周这个时段的前一小时关掉。"})
+	if err != nil || res.Reply == nil || len(res.Reply.Cards) != 1 || res.Reply.Cards[0].Type != "seller_availability" {
+		t.Fatal(res, err)
+	}
+	var snapshot struct{ Current, Preview calendar.Rules }
+	if err := json.Unmarshal(res.Reply.Cards[0].Data, &snapshot); err != nil || len(snapshot.Current.DateOverrides) != 0 ||
+		!slices.Equal(snapshot.Preview.DateOverrides, []calendar.DateOverride{closed}) {
+		t.Fatal(snapshot, err)
+	}
+	next := calendar.Window{From: closed.StartAt, To: base.EndAt.AddDate(0, 0, 7)}
+	own, err := cal.OwnerCalendar(ctx, actor.UserID, next)
+	if err != nil || len(own.DateOverrides) != 0 || !slices.Equal(own.AvailableSlots, []calendar.Slot{{StartAt: next.From, EndAt: next.To}}) {
+		t.Fatal("before save", own, err)
+	}
+	other := calendar.DateOverride{Slot: calendar.Slot{StartAt: next.From.AddDate(0, 0, 1), EndAt: next.To.AddDate(0, 0, 1)}, State: calendar.Unavailable}
+	act(t, s, actor, id, "second-date", "edit_seller_preview", payload(other, false))
+	other.State = calendar.Inherit
+	act(t, s, actor, id, "undo-second", "edit_seller_preview", payload(other, false))
+	other.State = calendar.Available
+	if err := cal.SetDateOverride(ctx, actor.UserID, other); err != nil {
+		t.Fatal(err)
+	}
+	act(t, s, actor, id, "save-dates", "save_seller_profile", "{}")
+	own, err = cal.OwnerCalendar(ctx, actor.UserID, calendar.Window{From: next.From, To: other.EndAt})
+	if err != nil || !slices.Equal(own.DateOverrides, []calendar.DateOverride{closed, other}) ||
+		!slices.Equal(own.AvailableSlots, []calendar.Slot{{StartAt: closed.EndAt, EndAt: next.To}, other.Slot}) {
+		t.Fatal("after save", own, err)
 	}
 }

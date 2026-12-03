@@ -101,9 +101,24 @@ func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
 			changes.AvailabilityChanges = append(changes.AvailabilityChanges, ch)
 		}
 	}
+	if out.DateOverrides != nil {
+		for _, item := range *out.DateOverrides {
+			start, err := time.Parse(time.RFC3339, item.StartAt)
+			if err != nil {
+				return nil, agent.ErrInvalidOutput
+			}
+			end, err := time.Parse(time.RFC3339, item.EndAt)
+			if err != nil {
+				return nil, agent.ErrInvalidOutput
+			}
+			changes.DateOverrides = append(changes.DateOverrides, calendar.DateOverride{
+				Slot: calendar.Slot{StartAt: start, EndAt: end}, State: calendar.DateState(item.State),
+			})
+		}
+	}
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
 		content := ReplyContent{Text: out.Reply}
-		if out.TagChanges == nil && out.AvailabilityChanges == nil {
+		if out.TagChanges == nil && out.AvailabilityChanges == nil && out.DateOverrides == nil {
 			return content, nil
 		}
 		e, update, err := sellerprofile.Stage(ctx, tx, id, userID, changes, false)
@@ -118,8 +133,8 @@ func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
 			}
 			content.Cards = append(content.Cards, card)
 		}
-		if out.AvailabilityChanges != nil {
-			card, err := makeCard("seller_availability", map[string]any{"current": e.Current.Availabilities, "preview": e.Preview.Availabilities})
+		if out.AvailabilityChanges != nil || out.DateOverrides != nil {
+			card, err := makeCard("seller_availability", map[string]calendar.Rules{"current": e.Current.Rules, "preview": e.Preview.Rules})
 			if err != nil {
 				return content, err
 			}
@@ -136,9 +151,11 @@ func sellerFeedback(err error) string {
 	case errors.Is(err, sellerprofile.ErrPreference):
 		return "最低接单价和接单偏好属于私密信息，请在上架资料中自行编辑。"
 	case errors.Is(err, sellerprofile.ErrWeeklyScope):
-		return "这个时段按周重复。目前只能调整整组周规则，本周的单次例外尚不支持。原规则已保留。"
+		return "请给出只改这一次的具体日期和起止时间。调整整组周规则时，请明确修改整组。"
 	case errors.Is(err, calendar.ErrAvailabilityNotFound):
 		return "找不到本人这条开放记录，请在资料面板核对时段。"
+	case errors.Is(err, calendar.ErrInvalidDateOverride):
+		return "请核对具体日期、起止时间，以及这一次要开放、关闭还是恢复原排班。"
 	case errors.Is(err, calendar.ErrInvalidRequest):
 		return "请核对开放时段的起止时间、重复方式和修改范围。"
 	}

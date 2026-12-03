@@ -23,8 +23,9 @@ type Event struct {
 
 type Schedule struct {
 	Window
-	Availabilities []Availability `json:"availabilities"`
-	Events         []Event        `json:"events"`
+	Rules
+	AvailableSlots []Slot  `json:"available_slots"`
+	Events         []Event `json:"events"`
 }
 
 const eventWindowFilter = `
@@ -41,7 +42,7 @@ func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window
 		return Schedule{}, err
 	}
 	defer tx.Rollback()
-	open, err := listAvailabilities(ctx, tx, userID, window)
+	rules, err := ReadRules(ctx, tx, userID, &window)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -52,7 +53,16 @@ func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window
 	if err := tx.Commit(); err != nil {
 		return Schedule{}, err
 	}
-	return Schedule{Window: window, Availabilities: open, Events: events}, nil
+	occupied := make([]Slot, len(events))
+	for i, event := range events {
+		occupied[i] = event.Slot
+	}
+	future := window
+	if now := s.now(); future.From.Before(now) {
+		future.From = now
+	}
+	free := future.availableSlots(rules.openSlots(), occupied...)
+	return Schedule{Window: window, Rules: rules, AvailableSlots: free, Events: events}, nil
 }
 
 func listEvents(ctx context.Context, exec Executor, userID int64, window Window) ([]Event, error) {
@@ -76,11 +86,11 @@ func listEvents(ctx context.Context, exec Executor, userID int64, window Window)
 }
 
 func (s *Service) CoversAvailability(ctx context.Context, exec Executor, sellerID int64, slot Slot) (bool, error) {
-	open, err := readOpenSlots(ctx, exec, sellerID, Window{slot.StartAt, slot.EndAt})
+	rules, err := ReadRules(ctx, exec, sellerID, &Window{slot.StartAt, slot.EndAt})
 	if err != nil {
 		return false, err
 	}
-	return coversSlot(open, slot), nil
+	return coversSlot(rules.openSlots(), slot), nil
 }
 
 func (s *Service) HasEventConflict(ctx context.Context, exec Executor, userID int64, slot Slot) (bool, error) {

@@ -105,6 +105,31 @@ func (h calendarHandlers) getPublic(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"calendar": gin.H{"user_id": userID, "from": window.From, "to": window.To, "available_slots": slots}})
 }
 
+func (h calendarHandlers) setDateOverride(c *gin.Context) {
+	var body struct {
+		StartAt string             `json:"start_at"`
+		EndAt   string             `json:"end_at"`
+		State   calendar.DateState `json:"state"`
+	}
+	if !decodeJSONBody(c.Request.Body, &body) {
+		writeCalendarError(c, calendar.ErrInvalidRequest)
+		return
+	}
+	start, startOK := parseCalendarTime(body.StartAt)
+	end, endOK := parseCalendarTime(body.EndAt)
+	if !startOK || !endOK {
+		writeCalendarError(c, calendar.ErrInvalidRequest)
+		return
+	}
+	change := calendar.DateOverride{Slot: calendar.Slot{StartAt: start, EndAt: end}, State: body.State}
+	userID := c.MustGet(authenticatedUser).(auth.User).ID
+	if err := h.service.SetDateOverride(c.Request.Context(), userID, change); err != nil {
+		writeCalendarError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 func (h calendarHandlers) create(c *gin.Context) {
 	input, err := decodeAvailability(c.Request.Body)
 	if err != nil {

@@ -68,6 +68,7 @@
               <option data-route="POST /api/calendar/availabilities" data-fields="start_at end_at repeat">创建开放时段</option>
               <option data-route="PUT /api/calendar/availabilities/:availabilityId" data-fields="start_at end_at repeat">更新开放时段或整组规则</option>
               <option data-route="DELETE /api/calendar/availabilities/:availabilityId">删除开放时段或整组规则</option>
+              <option data-route="PUT /api/calendar/date-overrides" data-fields="start_at end_at state">设置指定日期的开放状态</option>
             </optgroup>
             <optgroup label="买入委托">
               <option data-route="POST /api/buy-requests" data-fields="draft_create">创建委托草稿</option>
@@ -151,6 +152,7 @@
           <label>时段开始（北京时间）<input name="start_at" type="datetime-local" step="60" required></label>
           <label>时段结束（北京时间）<input name="end_at" type="datetime-local" step="60" required></label>
           <label>重复方式<select name="repeat"><option value="">单次</option><option value="weekly">每周重复</option></select></label>
+          <label>指定区间<select name="state"><option value="unavailable">关闭</option><option value="available">开放</option><option value="inherit">恢复原排班</option></select></label>
           <label>报价（分）<input name="price_cents" type="number" step="any" value="20000"></label>
           <label>预约标题<input name="title" value="时间咨询"></label>
         </div>

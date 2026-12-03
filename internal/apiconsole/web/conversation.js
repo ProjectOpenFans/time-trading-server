@@ -50,6 +50,8 @@ const numberText = value => value == null ? "" : JSON.stringify(value);
 const beijing = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 const localInput = date => date ? new Date(Date.parse(date) + 8 * 3600000).toISOString().slice(0, 16) : "";
 const timeRange = slot => beijing.format(new Date(slot.start_at)) + " — " + beijing.format(new Date(slot.end_at));
+const dateStates = {unavailable: "关闭", available: "开放", inherit: "恢复原排班"};
+const overrideLabel = slot => timeRange(slot) + " · " + dateStates[slot.state];
 const priceNames = {duration_minutes: "时长（分钟）", hourly_rate_cents: "时价（分/小时）", expected_total_price_cents: "总价（分）"};
 const draftNames = {title: "标题", details: "详情", counterparty_requirements: "对手方要求", meeting_mode: "交易方式", location: "线下地点", private_notes: "买家私密备注"};
 const actionNames = {edit_draft: "编辑合同", edit_pricing: "暂存价格", confirm_pricing: "确认价格", confirm_time: "确认日期", publish_buy_request: "发布买单", edit_seller_preview: "修改资料预览", save_seller_profile: "保存资料"};
@@ -96,7 +98,8 @@ function snapshot(card) {
   } else if (card.type === "seller_tags") {
     view.append(element("p", data.preview.join("、")));
   } else if (card.type === "seller_availability") {
-    for (const w of data.preview) view.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
+    for (const w of data.preview.availabilities) view.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
+    for (const d of data.preview.date_overrides) view.append(element("p", overrideLabel(d)));
   } else if (card.type === "action_result") {
     const details = section("查看本次操作结果");
     details.append(element("pre", JSON.stringify(data.after, null, 2)));
@@ -280,6 +283,7 @@ function sellerPanel(data, form, submit) {
   const current = section("当前公开资料");
   current.append(element("p", data.current.tags.join("、")));
   for (const w of data.current.availabilities) current.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
+  for (const d of data.current.date_overrides) current.append(element("p", overrideLabel(d)));
   panel.append(current);
   const tags = input(panel, "预览标签（每行一个）", data.preview.tags.join("\n"), "tag_changes", "textarea");
   form.track("tags", tags.parentElement);
@@ -320,6 +324,23 @@ function sellerPanel(data, form, submit) {
   for (const w of data.preview.availabilities) slotEditor(w);
   slotEditor();
   panel.append(slots);
+  const dates = section("指定日期的开放状态（北京时间）", true);
+  dates.dataset.field = "date_overrides";
+  for (const d of data.preview.date_overrides) dates.append(element("p", overrideLabel(d)));
+  const from = input(dates, "开始", "", "", "datetime-local");
+  const to = input(dates, "结束", "", "", "datetime-local");
+  from.required = to.required = true;
+  const state = element("select");
+  for (const [value, text] of Object.entries(dateStates)) state.append(new Option(text, value));
+  const label = element("label", "指定区间");
+  label.append(state);
+  dates.append(label);
+  form.track("date-override", dates);
+  dates.append(button("暂存日期设置", () => {
+    if (!from.reportValidity() || !to.reportValidity()) return;
+    form.stage("date-override", "edit_seller_preview", {date_overrides: [{start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00", state: state.value}]});
+  }));
+  panel.append(dates);
   if (data.pending) {
     finalButton(panel, form, "保存我的资料", "save_seller_profile");
     panel.append(button("撤销全部待保存修改", () => submit("edit_seller_preview", {replace: true})));

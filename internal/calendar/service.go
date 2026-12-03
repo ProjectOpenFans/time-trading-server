@@ -81,16 +81,22 @@ func listAvailabilities(ctx context.Context, exec Executor, userID int64, window
 	return records, nil
 }
 
-func readOpenSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, error) {
-	records, err := listAvailabilities(ctx, exec, userID, window)
+func ReadRules(ctx context.Context, exec Executor, userID int64, window *Window) (Rules, error) {
+	var r Rules
+	var err error
+	if window == nil {
+		r.Availabilities, err = OpenRecords(ctx, exec, userID)
+	} else {
+		if !window.valid() {
+			return Rules{}, ErrInvalidRequest
+		}
+		r.Availabilities, err = listAvailabilities(ctx, exec, userID, *window)
+	}
 	if err != nil {
-		return nil, err
+		return Rules{}, err
 	}
-	slots := make([]Slot, len(records))
-	for i, record := range records {
-		slots[i] = record.Slot
-	}
-	return slots, nil
+	r.DateOverrides, err = dateOverrides(ctx, exec, userID, window)
+	return r, err
 }
 
 func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Window) ([]Slot, error) {
@@ -130,12 +136,12 @@ func PublicSlots(ctx context.Context, tx *sql.Tx, userID int64, window Window) (
 }
 
 func readCalendarSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, []Slot, error) {
-	open, err := readOpenSlots(ctx, exec, userID, window)
+	rules, err := ReadRules(ctx, exec, userID, &window)
 	if err != nil {
 		return nil, nil, err
 	}
 	occupied, err := readEventSlots(ctx, exec, userID, window)
-	return open, occupied, err
+	return rules.openSlots(), occupied, err
 }
 
 func (s *Service) HasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
@@ -160,8 +166,15 @@ func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, windo
 		}
 		if len(open) == 0 && to.Before(window.To) {
 			var next *int64
-			err := exec.QueryRowContext(ctx, `SELECT min(start_at) FROM calendar_availabilities
-				WHERE user_id = ? AND start_at >= ? AND start_at < ?`, userID, to.Unix(), window.To.Unix()).Scan(&next)
+			err := exec.QueryRowContext(ctx, `WITH resume(at) AS (
+				SELECT coalesce((SELECT end_at FROM calendar_date_overrides
+					WHERE user_id = ?1 AND state = 'unavailable' AND start_at <= ?2 AND end_at > ?2), ?2)
+			) SELECT min(max(start_at, at)) FROM resume CROSS JOIN (
+				SELECT start_at FROM calendar_availabilities
+				WHERE user_id = ?1 AND start_at < ?3 AND (end_at > ?2 OR kind = 'weekly')
+				UNION ALL SELECT start_at FROM calendar_date_overrides
+				WHERE user_id = ?1 AND state = 'available' AND start_at < ?3 AND end_at > ?2
+			)`, userID, to.Unix(), ceilUnix(window.To)).Scan(&next)
 			if err != nil || next == nil {
 				return false, err
 			}
@@ -225,11 +238,21 @@ func (s *Service) EnsureAvailability(ctx context.Context, tx Executor, userID in
 	if !slot.Valid(maxAvailabilitySpan) {
 		return ErrInvalidRequest
 	}
-	open, err := readOpenSlots(ctx, tx, userID, Window{slot.StartAt, slot.EndAt})
+	window := Window{slot.StartAt, slot.EndAt}
+	rules, err := ReadRules(ctx, tx, userID, &window)
 	if err != nil {
 		return err
 	}
-	for _, gap := range subtractSlots([]Slot{slot}, MergeOrderedSlots(open)) {
+	for i, d := range rules.DateOverrides {
+		if d.State == Unavailable {
+			reopened := DateOverride{slot.intersection(d.Slot), Available}
+			if err := writeDateOverride(ctx, tx, userID, reopened); err != nil {
+				return err
+			}
+			rules.DateOverrides[i] = reopened
+		}
+	}
+	for _, gap := range subtractSlots([]Slot{slot}, rules.openSlots()) {
 		if _, err := upsertAvailability(ctx, tx, userID, nil, gap, "offer_gap", now); err != nil {
 			return err
 		}

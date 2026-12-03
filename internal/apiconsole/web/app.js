@@ -267,9 +267,24 @@ function fillAvailability(record) {
   field("end_at").value = beijingDateTime(new Date(first.end_at));
 }
 
-function showAvailabilityEdits(records) {
+function showAvailabilityEdits(calendar) {
+  function editDate(slot, state, label) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label + " · " + beijingDateTime(new Date(slot.start_at)).replace("T", " ");
+    button.addEventListener("click", () => {
+      operation.selectedIndex = operation.querySelector('[data-route="PUT /api/calendar/date-overrides"]').index;
+      selectOperation();
+      field("start_at").value = beijingDateTime(new Date(slot.start_at));
+      field("end_at").value = beijingDateTime(new Date(slot.end_at));
+      field("state").value = state;
+      field("start_at").focus();
+    });
+    editAvailabilities.append(button);
+  }
   const shown = new Set();
-  for (const record of records) {
+  for (const record of calendar.availabilities) {
+    if (record.repeat === "weekly") editDate(record, "unavailable", "仅调整这一次");
     if (shown.has(record.id)) continue;
     shown.add(record.id);
     const button = document.createElement("button");
@@ -284,6 +299,7 @@ function showAvailabilityEdits(records) {
     });
     editAvailabilities.append(button);
   }
+  for (const d of calendar.date_overrides) editDate(d, "inherit", d.state === "available" ? "调整当次开放" : "调整当次关闭");
 }
 
 function applyResponse(method, pattern, data) {
@@ -330,7 +346,7 @@ function applyResponse(method, pattern, data) {
   }
   if ([registrationPath, "/api/auth/login", "/api/auth/logout"].includes(pattern)) resetListingForms();
   if (data?.availability) fillAvailability(data.availability);
-  if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar.availabilities);
+  if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar);
   if (pattern === "/api/profile" && data?.profile) {
     const profile = data.profile;
     for (const name of ["handle", "nickname", "city", "gender", "avatar"]) {

@@ -68,6 +68,11 @@ type SellerProfileEditorOutput struct {
 		Scope   *string `json:"scope,omitempty"`
 		StartAt *string `json:"start_at,omitempty"`
 	} `json:"availability_changes,omitempty"`
+	DateOverrides *[]struct {
+		EndAt   string `json:"end_at"`
+		StartAt string `json:"start_at"`
+		State   string `json:"state"`
+	} `json:"date_overrides,omitempty"`
 	Reply      string `json:"reply"`
 	TagChanges *struct {
 		Add    *[]string `json:"add,omitempty"`
@@ -76,5 +81,5 @@ type SellerProfileEditorOutput struct {
 }
 
 func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
-	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "f902880336d1e6fbf34648eb58a0de54b590dc15e58c94c25586f4d5e07b3c74", input)
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "a7891aca80c73fa8cf032d5793f6ccd5fe5b53e0872d577b4009498262a6d66f", input)
 }

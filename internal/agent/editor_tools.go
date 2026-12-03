@@ -58,12 +58,12 @@ func (r *Registry) registerBuyerTools() {
 
 type sellerRecordsKey struct{}
 type sellerRecords struct {
-	userID  int64
-	Records []calendar.Availability `json:"availabilities"`
+	userID int64
+	calendar.Rules
 }
 
-func WithSellerRecords(ctx context.Context, userID int64, records []calendar.Availability) context.Context {
-	return context.WithValue(ctx, sellerRecordsKey{}, sellerRecords{userID, records})
+func WithSellerRecords(ctx context.Context, userID int64, rules calendar.Rules) context.Context {
+	return context.WithValue(ctx, sellerRecordsKey{}, sellerRecords{userID, rules})
 }
 
 func (r *Registry) registerSellerTool() {

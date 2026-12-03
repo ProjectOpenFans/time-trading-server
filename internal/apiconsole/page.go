@@ -15,6 +15,7 @@ import (
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/uitheme"
@@ -32,8 +33,8 @@ type pageData struct {
 	Conversations []conversationExample
 }
 
-func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
-	examples, err := seedTestData(ctx, accounts, profiles, bookings, requests, conversations)
+func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
+	examples, err := seedTestData(ctx, accounts, profiles, calendars, bookings, requests, conversations)
 	if err != nil {
 		return fmt.Errorf("seed in-memory database: %w", err)
 	}

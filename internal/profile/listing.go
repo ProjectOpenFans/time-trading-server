@@ -182,7 +182,7 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	if err := replaceTags(ctx, tx, userID, changes.tags); err != nil {
 		return Listing{}, err
 	}
-	if err := calendar.ApplyEdits(ctx, tx, userID, edits, now); err != nil {
+	if err := calendar.ApplyEdits(ctx, tx, userID, edits, nil, now); err != nil {
 		if errors.Is(err, calendar.ErrInvalidRequest) {
 			return Listing{}, ErrListingAvailability
 		}

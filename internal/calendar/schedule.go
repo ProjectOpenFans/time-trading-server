@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -24,6 +25,16 @@ type Slot struct {
 	EndAt   time.Time `json:"end_at"`
 }
 
+func (slot Slot) intersection(other Slot) Slot {
+	if slot.StartAt.Before(other.StartAt) {
+		slot.StartAt = other.StartAt
+	}
+	if slot.EndAt.After(other.EndAt) {
+		slot.EndAt = other.EndAt
+	}
+	return slot
+}
+
 type AvailabilityInput struct {
 	Slot
 	Repeat string `json:"repeat,omitempty"`
@@ -37,6 +48,21 @@ type Availability struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type Rules struct {
+	Availabilities []Availability `json:"availabilities"`
+	DateOverrides  []DateOverride `json:"date_overrides"`
+}
+
+func (r Rules) openSlots() []Slot {
+	open := make([]Slot, 0, len(r.Availabilities)+len(r.DateOverrides))
+	for _, record := range r.Availabilities {
+		open = append(open, record.Slot)
+	}
+	open = append(open, overrideSlots(r.DateOverrides, Available)...)
+	slices.SortFunc(open, func(a, b Slot) int { return a.StartAt.Compare(b.StartAt) })
+	return subtractSlots(MergeOrderedSlots(open), overrideSlots(r.DateOverrides, Unavailable))
+}
+
 type Window struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
@@ -44,8 +70,11 @@ type Window struct {
 
 func (slot Slot) Valid(maxDuration time.Duration) bool {
 	duration := slot.EndAt.Sub(slot.StartAt)
-	return duration >= minSlotDuration && duration <= maxDuration &&
-		slot.StartAt.Equal(slot.StartAt.Truncate(time.Minute)) && slot.EndAt.Equal(slot.EndAt.Truncate(time.Minute))
+	return duration >= minSlotDuration && duration <= maxDuration && slot.minuteAligned()
+}
+
+func (slot Slot) minuteAligned() bool {
+	return slot.StartAt.Equal(slot.StartAt.Truncate(time.Minute)) && slot.EndAt.Equal(slot.EndAt.Truncate(time.Minute))
 }
 
 func (w Window) valid() bool {
@@ -70,7 +99,10 @@ func ceilUnix(t time.Time) int64 {
 
 func (a Availability) appendOccurrences(records []Availability, window Window) []Availability {
 	if a.Repeat != Weekly {
-		return append(records, a)
+		if a.StartAt.Before(window.To) && a.EndAt.After(window.From) {
+			return append(records, a)
+		}
+		return records
 	}
 	const weekSeconds = 7 * 24 * 60 * 60
 	lastRFC3339Minute := lastCalendarMinute.Unix()
@@ -155,12 +187,7 @@ func (w Window) freeSlots(ordered, occupied []Slot, minimum time.Duration) []Slo
 	free := subtractSlots(MergeOrderedSlots(ordered), occupied)
 	result := make([]Slot, 0, len(free))
 	for _, slot := range free {
-		if slot.StartAt.Before(from) {
-			slot.StartAt = from
-		}
-		if slot.EndAt.After(to) {
-			slot.EndAt = to
-		}
+		slot = slot.intersection(Slot{from, to})
 		if slot.EndAt.Sub(slot.StartAt) >= minimum {
 			result = append(result, slot)
 		}

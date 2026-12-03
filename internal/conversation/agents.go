@@ -53,7 +53,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 			if err := json.Unmarshal(state.cards[0].Data, &seller); err != nil {
 				return nil, err
 			}
-			ctx = agent.WithSellerRecords(ctx, actor.UserID, seller.Current.Availabilities)
+			ctx = agent.WithSellerRecords(ctx, actor.UserID, seller.Current.Rules)
 			decode = func(raw json.RawMessage) (ApplyReply, error) { return sellerReply(id, actor.UserID, raw) }
 		default:
 			return nil, nil

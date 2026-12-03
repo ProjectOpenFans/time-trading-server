@@ -60,10 +60,11 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	calendarAPI := calendarHandlers{service: calendars}
 	router.GET("/api/calendar", authenticated, calendarAPI.getOwn)
 	router.GET("/api/users/:userId/calendar", calendarAPI.getPublic)
-	availabilityWrites := router.Group("/api/calendar/availabilities", checkOrigin(), authenticated, requireListing(profiles))
-	availabilityWrites.POST("", calendarAPI.create)
-	availabilityWrites.PUT("/:availabilityId", calendarAPI.update)
-	availabilityWrites.DELETE("/:availabilityId", calendarAPI.delete)
+	calendarWrites := router.Group("/api/calendar", checkOrigin(), authenticated, requireListing(profiles))
+	calendarWrites.POST("/availabilities", calendarAPI.create)
+	calendarWrites.PUT("/availabilities/:availabilityId", calendarAPI.update)
+	calendarWrites.DELETE("/availabilities/:availabilityId", calendarAPI.delete)
+	calendarWrites.PUT("/date-overrides", calendarAPI.setDateOverride)
 
 	requestAPI := buyRequestHandlers{service: requests, secureCookie: secureCookie}
 	buyRequests := router.Group("/api/buy-requests", identifyBuyRequestOwner(service))

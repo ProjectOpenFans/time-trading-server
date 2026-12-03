@@ -38,18 +38,20 @@ type AvailabilityChange struct {
 }
 
 type Changes struct {
-	TagChanges          *TagChanges          `json:"tag_changes,omitempty"`
-	AvailabilityChanges []AvailabilityChange `json:"availability_changes,omitempty"`
+	TagChanges          *TagChanges             `json:"tag_changes,omitempty"`
+	AvailabilityChanges []AvailabilityChange    `json:"availability_changes,omitempty"`
+	DateOverrides       []calendar.DateOverride `json:"date_overrides,omitempty"`
 }
 
 type Pending struct {
-	Tags           []string        `json:"tags,omitempty"`
-	Availabilities []calendar.Edit `json:"availability_changes"`
+	Tags           []string                `json:"tags,omitempty"`
+	Availabilities []calendar.Edit         `json:"availability_changes"`
+	DateOverrides  []calendar.DateOverride `json:"date_overrides,omitempty"`
 }
 
 type Values struct {
-	Tags           []string                `json:"tags"`
-	Availabilities []calendar.Availability `json:"availabilities"`
+	Tags []string `json:"tags"`
+	calendar.Rules
 }
 
 type Editor struct {
@@ -100,8 +102,8 @@ func currentValues(ctx context.Context, tx *sql.Tx, userID int64) (Values, error
 	if !p.HasListed {
 		return Values{}, profile.ErrListingRequired
 	}
-	records, err := calendar.OpenRecords(ctx, tx, userID)
-	return Values{Tags: p.Tags, Availabilities: records}, err
+	rules, err := calendar.ReadRules(ctx, tx, userID, nil)
+	return Values{Tags: p.Tags, Rules: rules}, err
 }
 
 func (tags TagChanges) apply(current []string) []string {
@@ -193,6 +195,9 @@ func (e *Editor) project() {
 		}
 	}
 	e.Preview.Availabilities = records
+	for _, change := range p.DateOverrides {
+		e.Preview.DateOverrides = change.ApplyTo(e.Preview.DateOverrides)
+	}
 }
 
 func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, replace bool) (Editor, *statechange.Update, error) {
@@ -222,8 +227,15 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		e.project()
 	}
 	p := e.Pending
+	for _, change := range changes.DateOverrides {
+		if !change.Valid() {
+			return e, nil, calendar.ErrInvalidDateOverride
+		}
+		e.Preview.DateOverrides = change.ApplyTo(e.Preview.DateOverrides)
+	}
+	p.DateOverrides = calendar.DateOverrideChanges(e.Current.DateOverrides, e.Preview.DateOverrides)
 	var rawChanges *string
-	if p.Tags == nil && len(p.Availabilities) == 0 {
+	if p.Tags == nil && len(p.Availabilities) == 0 && len(p.DateOverrides) == 0 {
 		e.Pending = nil
 	} else {
 		raw, marshalErr := json.Marshal(p)
@@ -322,7 +334,7 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Values, error) {
 			return Values{}, err
 		}
 	}
-	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, now); err != nil {
+	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, p.DateOverrides, now); err != nil {
 		return Values{}, err
 	}
 	return currentValues(ctx, tx, userID)

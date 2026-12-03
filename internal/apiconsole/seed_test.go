@@ -61,7 +61,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		bookings := booking.NewService(db, calendars)
 		requests := buyrequest.NewService(db, calendars)
 		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, false)
-		if err := Enable(ctx, h, accounts, profiles, bookings, requests, nil); err != nil {
+		if err := Enable(ctx, h, accounts, profiles, calendars, bookings, requests, nil); err != nil {
 			return err
 		}
 		page := httptest.NewRecorder()
@@ -71,7 +71,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		}
 		html := page.Body.String()
 		cookies := make(map[string]*http.Cookie)
-		var single, weekly bool
+		var single, weekly, openDate, closedDate, withoutOverrides bool
 		now := time.Now()
 		month := calendar.Window{From: now, To: now.AddDate(0, 0, 30)}
 		for _, account := range seed.Accounts {
@@ -83,6 +83,19 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				t.Fatalf("missing login or UI shortcut for %s", account.Email)
 			}
 			cookies[account.Key] = issued[0]
+			own, err := calendars.OwnerCalendar(ctx, login.User.ID, month)
+			if err != nil {
+				return err
+			}
+			withoutOverrides = withoutOverrides || account.Listing != nil && len(own.DateOverrides) == 0
+			for _, d := range own.DateOverrides {
+				openDate = openDate || d.State == calendar.Available
+				closedDate = closedDate || d.State == calendar.Unavailable
+				ok, err := calendars.CoversAvailability(ctx, db, login.User.ID, d.Slot)
+				if err != nil || ok != (d.State == calendar.Available) {
+					t.Fatalf("seeded date %s: %v, %v", d.State, ok, err)
+				}
+			}
 			open, err := calendars.List(ctx, login.User.ID, month)
 			if err != nil {
 				return err
@@ -96,8 +109,8 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				}
 			}
 		}
-		if !single || !weekly {
-			t.Fatal("expected both single and repeating availability in the calendar")
+		if !single || !weekly || !openDate || !closedDate || !withoutOverrides {
+			t.Fatal("expected one-off and weekly schedules, with open, closed and unset date overrides")
 		}
 		var pending, accepted bool
 		for _, sample := range seed.Bookings {

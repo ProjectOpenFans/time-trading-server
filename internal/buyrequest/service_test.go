@@ -216,6 +216,17 @@ func TestTargetPublishUsesCurrentWeeklyCalendarWithoutReserving(t *testing.T) {
 	if _, err := s.Update(ctx, owner, r.ID, Patch{DurationMinutes: number(120)}); err != nil {
 		t.Fatal(err)
 	}
+	change := calendar.DateOverride{Slot: calendar.Slot{StartAt: start.Add(3 * time.Hour), EndAt: firstSlot.EndAt.AddDate(0, 0, 7)}, State: calendar.Unavailable}
+	if err := s.calendars.SetDateOverride(ctx, 2, change); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
+		t.Fatal("published across a date closure", err)
+	}
+	change.State = calendar.Inherit
+	if err := s.calendars.SetDateOverride(ctx, 2, change); err != nil {
+		t.Fatal(err)
+	}
 	published, err := s.Publish(ctx, owner, r.ID)
 	if err != nil || published.ID != r.ID || !reflect.DeepEqual(published.TimeWindows, r.TimeWindows) {
 		t.Fatal(published, err)

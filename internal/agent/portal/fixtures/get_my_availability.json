@@ -1,9 +1,9 @@
 {
   "samples": [
-    {"name":"暂无开放时段","arguments":{},"result":{"availabilities":[]}},
-    {"name":"单次和每周规则","arguments":{},"result":{"availabilities":[
+    {"name":"暂无开放时段","arguments":{},"result":{"availabilities":[],"date_overrides":[]}},
+    {"name":"单次、每周规则与日期例外","arguments":{},"result":{"availabilities":[
       {"id":7,"start_at":"2026-12-03T06:00:00+08:00","end_at":"2026-12-03T08:00:00+08:00","created_at":"2026-12-01T10:00:00+08:00","updated_at":"2026-12-01T10:00:00+08:00"},
       {"id":8,"start_at":"2026-12-02T15:00:00+08:00","end_at":"2026-12-02T17:00:00+08:00","repeat":"weekly","first_slot":{"start_at":"2026-12-02T15:00:00+08:00","end_at":"2026-12-02T17:00:00+08:00"},"created_at":"2026-12-01T10:00:00+08:00","updated_at":"2026-12-01T10:00:00+08:00"}
-    ]}}
+    ],"date_overrides":[{"start_at":"2026-12-09T15:00:00+08:00","end_at":"2026-12-09T16:00:00+08:00","state":"unavailable"}]}}
   ]
 }

@@ -58,7 +58,7 @@ func TestWeeklyCalendarHTTPManagement(t *testing.T) {
 	occurrence.Slot = next
 	own := profileRequest(router, "GET", ownCalendarPath+calendarQuery(next.StartAt, next.EndAt), "", owner, "")
 	expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
-		"from": next.StartAt, "to": next.EndAt, "availabilities": []calendar.Availability{occurrence}, "events": []any{},
+		"from": next.StartAt, "to": next.EndAt, "availabilities": []calendar.Availability{occurrence}, "date_overrides": []any{}, "available_slots": []calendar.Slot{next}, "events": []any{},
 	}})
 	expectPublicSlots(t, router, ownerID, next, next)
 	for _, method := range []string{"PUT", "DELETE"} {

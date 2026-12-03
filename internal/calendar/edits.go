@@ -32,7 +32,19 @@ func SameInput(a, b AvailabilityInput) bool {
 	return a.StartAt.Equal(b.StartAt) && a.EndAt.Equal(b.EndAt) && a.Repeat == b.Repeat
 }
 
-func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, now time.Time) error {
+func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, dates []DateOverride, now time.Time) error {
+	if err := writeEdits(ctx, tx, userID, edits, now); err != nil {
+		return err
+	}
+	for _, d := range dates {
+		if err := writeDateOverride(ctx, tx, userID, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, now time.Time) error {
 	var written []Availability
 	for _, edit := range edits {
 		if edit.After == nil {

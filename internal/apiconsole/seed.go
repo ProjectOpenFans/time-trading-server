@@ -39,6 +39,10 @@ type seedListing struct {
 	profile.ListingFields
 	TradingPreferences []string           `json:"trading_preferences"`
 	Availabilities     []seedAvailability `json:"availabilities"`
+	DateOverrides      []struct {
+		seedSlot
+		State calendar.DateState `json:"state"`
+	} `json:"date_overrides"`
 }
 
 func (s seedSlot) relativeTo(now time.Time) calendar.Slot {
@@ -88,7 +92,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
+func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -153,6 +157,17 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			}
 		}
 		examples.Bookings = append(examples.Bookings, b.Summary)
+	}
+	for _, account := range seed.Accounts {
+		if account.Listing == nil {
+			continue
+		}
+		for _, d := range account.Listing.DateOverrides {
+			change := calendar.DateOverride{Slot: d.relativeTo(now), State: d.State}
+			if err := calendars.SetDateOverride(ctx, userIDs[account.Key], change); err != nil {
+				return pageData{}, fmt.Errorf("set date override for %s: %w", account.Key, err)
+			}
+		}
 	}
 	for _, sample := range seed.BuyRequests {
 		owner := buyrequest.Owner{UserID: userIDs[sample.Buyer]}

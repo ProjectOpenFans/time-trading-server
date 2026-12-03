@@ -65,6 +65,19 @@
           ],
           "additionalProperties": false
         }
+      },
+      "date_overrides": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "start_at": {"type": "string"},
+            "end_at": {"type": "string"},
+            "state": {"type": "string", "description": "available 开放，unavailable 关闭，inherit 恢复原排班"}
+          },
+          "required": ["start_at", "end_at", "state"],
+          "additionalProperties": false
+        }
       }
     },
     "required": [
