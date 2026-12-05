@@ -112,6 +112,9 @@ func TestListAcrossProfileWrites(t *testing.T) {
 		saveListProfile(t, s, id, 100, "original")
 	}
 	first := expectListPage(t, s, 2, nil, 12, 9)
+	if first.Summary.ListedUserCount != 3 || first.Summary.TotalAvailableMinutes7D != 180 {
+		t.Fatalf("first page summary = %+v", first.Summary)
+	}
 	wantCursor := ListCursor{CreatedAt: 100, UserID: 9}
 	if first.Next == nil || *first.Next != wantCursor {
 		t.Fatalf("next = %+v, want %+v", first.Next, wantCursor)
@@ -124,6 +127,9 @@ func TestListAcrossProfileWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := expectListPage(t, s, 2, first.Next, 8, 7)
+	if second.Summary.ListedUserCount != 5 || second.Summary.TotalAvailableMinutes7D != 300 {
+		t.Fatalf("summary after listing two more sellers = %+v", second.Summary)
+	}
 	if second.Next != nil || !slices.Equal(second.Items[1].Tags, []string{"edited"}) {
 		t.Fatalf("after edits: %+v", second)
 	}
@@ -134,6 +140,9 @@ func TestListAcrossProfileWrites(t *testing.T) {
 	}
 	expectListPage(t, s, 2, first.Next, 8, 7)
 	end := expectListPage(t, s, 2, &ListCursor{CreatedAt: 100, UserID: 7})
+	if end.Summary.ListedUserCount != 4 || end.Summary.TotalAvailableMinutes7D != 240 {
+		t.Fatalf("empty page summary after deleting a seller = %+v", end.Summary)
+	}
 	if end.Items == nil || end.Next != nil {
 		t.Fatalf("exhausted page = %+v", end)
 	}

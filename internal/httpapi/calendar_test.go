@@ -85,11 +85,12 @@ func TestCalendarHTTPFlow(t *testing.T) {
 		}
 		own := profileRequest(router, "GET", ownCalendarPath+query, "", cookie, "")
 		expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
-			"from": from, "to": to, "availabilities": records, "date_overrides": []any{}, "available_slots": visible, "events": []any{},
+			"from": from, "to": to, "availabilities": records, "date_overrides": []any{},
+			"available_slots": visible, "available_minutes": calendar.TotalMinutes(slots), "events": []any{},
 		}})
 		guest := profileRequest(router, "GET", public+query, "", nil, "")
 		expectCalendarJSON(t, guest, 200, map[string]any{"calendar": map[string]any{
-			"user_id": userID, "from": from, "to": to, "available_slots": visible,
+			"user_id": userID, "from": from, "to": to, "available_slots": visible, "available_minutes": calendar.TotalMinutes(slots),
 		}})
 	}
 	create := func(s calendar.Slot) calendar.Availability {
@@ -135,7 +136,7 @@ func TestCalendarHTTPAccessAndPrivacy(t *testing.T) {
 	public := "/api/users/1/calendar" + query
 	unknown := profileRequest(router, "GET", public, "", nil, "")
 	expectCalendarJSON(t, unknown, 200, map[string]any{"calendar": map[string]any{
-		"user_id": 1, "from": from, "to": to, "available_slots": []any{},
+		"user_id": 1, "from": from, "to": to, "available_slots": []any{}, "available_minutes": 0,
 	}})
 	owner, id := profileAccount(t, router, "owner@example.com")
 	other, otherID := profileAccount(t, router, "other@example.com")
@@ -170,7 +171,7 @@ func TestCalendarHTTPAccessAndPrivacy(t *testing.T) {
 
 	visible := profileRequest(router, "GET", public, "", owner, "")
 	expectCalendarJSON(t, visible, 200, map[string]any{"calendar": map[string]any{
-		"user_id": id, "from": from, "to": to, "available_slots": []map[string]time.Time{{"start_at": from, "end_at": to}},
+		"user_id": id, "from": from, "to": to, "available_slots": []map[string]time.Time{{"start_at": from, "end_at": to}}, "available_minutes": 60,
 	}})
 	expectCookie(t, authRequest(router, "POST", "logout", "", owner, ""), 204, -1, false)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
@@ -241,7 +242,8 @@ func TestCalendarHTTPInputs(t *testing.T) {
 	record := expectAvailability(t, profileRequest(router, "POST", availabilityPath, body, cookie, ""), 201, slot)
 	path := ownCalendarPath + "?from=2000-11-25T18:00:00.000000001%2B08:00&to=2000-11-25T18:15:00%2B08:00"
 	expectCalendarJSON(t, profileRequest(router, "GET", path, "", cookie, ""), 200, map[string]any{"calendar": map[string]any{
-		"from": normalized.Add(time.Nanosecond), "to": slot.EndAt, "availabilities": []calendar.Availability{record}, "date_overrides": []any{}, "available_slots": []any{}, "events": []any{},
+		"from": normalized.Add(time.Nanosecond), "to": slot.EndAt, "availabilities": []calendar.Availability{record}, "date_overrides": []any{},
+		"available_slots": []any{}, "available_minutes": 0, "events": []any{},
 	}})
 }
 

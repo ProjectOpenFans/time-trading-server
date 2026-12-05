@@ -38,7 +38,8 @@ func (h profileHandlers) list(c *gin.Context) {
 	if page.Next != nil {
 		next = encodeCursor(page.Next.CreatedAt, page.Next.UserID)
 	}
-	c.JSON(http.StatusOK, gin.H{"items": page.Items, "next_cursor": next})
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"items": page.Items, "next_cursor": next, "summary": page.Summary})
 }
 
 func parseUserListQuery(raw string) (int, *profile.ListCursor, error) {

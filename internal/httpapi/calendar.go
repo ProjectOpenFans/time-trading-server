@@ -102,7 +102,10 @@ func (h calendarHandlers) getPublic(c *gin.Context) {
 		writeCalendarError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"calendar": gin.H{"user_id": userID, "from": window.From, "to": window.To, "available_slots": slots}})
+	c.JSON(http.StatusOK, gin.H{"calendar": gin.H{
+		"user_id": userID, "from": window.From, "to": window.To,
+		"available_slots": slots, "available_minutes": calendar.TotalMinutes(slots),
+	}})
 }
 
 func (h calendarHandlers) setDateOverride(c *gin.Context) {

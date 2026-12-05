@@ -11,7 +11,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/profile"
 )
 
@@ -21,12 +23,24 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 	router, db := authRouter(t, false)
 	checkList := func(cookie *http.Cookie, items []any) {
 		t.Helper()
+		before := time.Now()
 		resp := profileRequest(router, "GET", usersPath, "", cookie, "")
+		if got := resp.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("discovery cache control = %q", got)
+		}
 		var got map[string]any
 		if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]any{"items": items, "next_cursor": nil}
+		summary, _ := got["summary"].(map[string]any)
+		timestamp, _ := summary["as_of"].(string)
+		asOf, err := time.Parse(time.RFC3339Nano, timestamp)
+		if err != nil || asOf.Before(before) || asOf.After(time.Now()) {
+			t.Fatalf("unexpected summary time %q", timestamp)
+		}
+		want := map[string]any{"items": items, "next_cursor": nil, "summary": map[string]any{
+			"listed_user_count": float64(len(items)), "total_available_minutes_7d": float64(0), "as_of": timestamp,
+		}}
 		if resp.Code != 200 || !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %d %s, want 200 %v", resp.Code, resp.Body.String(), want)
 		}
@@ -38,13 +52,15 @@ func TestUserListVisibilityAndFields(t *testing.T) {
 	checkList(nil, empty)
 	checkList(cookie, empty)
 	input := sampleListingRequest()
+	input.Availabilities[0].StartAt = input.Availabilities[0].StartAt.AddDate(0, 0, 7)
+	input.Availabilities[0].EndAt = input.Availabilities[0].EndAt.AddDate(0, 0, 7)
 	input.Bio = "周末写 Go"
 	input.Tags = []string{"摄影", "Go"}
 	createTestListing(t, router, cookie, input)
 	items := []any{map[string]any{
 		"user_id": float64(id), "handle": "MING", "nickname": "小明", "bio": input.Bio, "city": "上海",
 		"gender": "male", "avatar": "https://example.com/a.png", "tags": []any{"摄影", "Go"}, "attachment_urls": []any{},
-		"has_listed": true, "expected_hourly_rate_cents": float64(*input.ExpectedHourlyRateCents),
+		"has_listed": true, "expected_hourly_rate_cents": float64(*input.ExpectedHourlyRateCents), "available_minutes_7d": float64(0),
 	}}
 	checkList(other, items)
 	if _, err := db.ExecContext(t.Context(), "UPDATE sessions SET expires_at = 0 WHERE user_id = ?", otherID); err != nil {
@@ -86,6 +102,7 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		var page struct {
 			Items      []profile.ListItem `json:"items"`
 			NextCursor *string            `json:"next_cursor"`
+			Summary    profile.DiscoverySummary
 		}
 		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil {
 			t.Fatal(err)
@@ -93,8 +110,11 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		if resp.Code != 200 || len(page.Items) != count {
 			t.Fatalf("%s: status %d, items %d, want %d", query, resp.Code, len(page.Items), count)
 		}
+		if page.Summary.ListedUserCount != sellerCount || page.Summary.TotalAvailableMinutes7D != 60*sellerCount || page.Summary.AsOf.IsZero() {
+			t.Fatalf("%s: global summary = %+v", query, page.Summary)
+		}
 		for i, item := range page.Items {
-			if item.UserID != int64(firstID-i) || !item.HasListed || !reflect.DeepEqual(item.Tags, listing.Tags) {
+			if item.UserID != int64(firstID-i) || !item.HasListed || item.AvailableMinutes7D != 60 || !reflect.DeepEqual(item.Tags, listing.Tags) {
 				t.Fatalf("%s: item %d = %+v", query, i, item)
 			}
 		}
@@ -120,6 +140,59 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 			t.Fatalf("%s: unexpected cursor on last page %q", tc.query, *next)
 		}
 	}
+	if next := readPage("?limit=1&cursor="+*encodeCursor(createdAt, 1), 0, 0); next != nil {
+		t.Fatalf("unexpected cursor on empty page %q", *next)
+	}
+}
+
+func TestDiscoveryMinutesFollowBookingOnBothCalendars(t *testing.T) {
+	router, db := bookingConsoleRouter(t)
+	buyer, _ := profileAccount(t, router, "discovery-buyer@example.com")
+	seller, sellerID := profileAccount(t, router, "discovery-seller@example.com")
+	listing := sampleListingRequest()
+	createTestListing(t, router, buyer, listing)
+	createTestListing(t, router, seller, listing)
+	slot := listing.Availabilities[0].Slot
+	slot.StartAt = slot.StartAt.Add(15 * time.Minute)
+	slot.EndAt = slot.EndAt.Add(-15 * time.Minute)
+	check := func(want int64) {
+		t.Helper()
+		resp := profileRequest(router, "GET", usersPath, "", nil, "")
+		var page profile.ListPage
+		if err := json.Unmarshal(resp.Body.Bytes(), &page); err != nil || resp.Code != 200 || len(page.Items) != 2 ||
+			page.Summary.ListedUserCount != 2 || page.Summary.TotalAvailableMinutes7D != 2*want {
+			t.Fatalf("discovery: %d %s, want two sellers with %d minutes each", resp.Code, resp.Body, want)
+		}
+		for _, item := range page.Items {
+			if item.AvailableMinutes7D != want {
+				t.Fatalf("user %d: got %d minutes, want %d", item.UserID, item.AvailableMinutes7D, want)
+			}
+		}
+	}
+	hold := func() booking.Booking {
+		t.Helper()
+		b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 201, booking.Pending)
+		check(60)
+		path := fmt.Sprintf("%s/%d/accept", bookingsPath, b.ID)
+		held := expectHTTPBooking(t, profileRequest(router, "POST", path, versionBody(b.Version), seller, ""), 200, booking.AwaitingPayment)
+		check(30)
+		return held
+	}
+	cancel := func(b booking.Booking) {
+		t.Helper()
+		path := fmt.Sprintf("%s/%d/cancel", bookingsPath, b.ID)
+		expectHTTPCancellation(t, profileRequest(router, "POST", path, versionBody(b.Version), buyer, ""), b)
+		check(60)
+	}
+	cancel(hold())
+	paid := simulateBookingPayment(t, router, buyer, hold())
+	check(30)
+	cancel(paid)
+	expiring := hold()
+	if _, err := db.ExecContext(t.Context(), "UPDATE bookings SET payment_due_at = ? WHERE id = ?", time.Now().UnixMicro(), expiring.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(60)
 }
 
 func TestUserListInvalidQuery(t *testing.T) {

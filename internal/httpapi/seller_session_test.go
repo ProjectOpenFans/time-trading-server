@@ -48,7 +48,7 @@ func TestSellerSessionsPublishOnlyTheirStagedChanges(t *testing.T) {
 	checkSlots := func(want []calendar.Slot) {
 		t.Helper()
 		expectCalendarJSON(t, chatRequest(h, "GET", publicCalendar, ""), 200, map[string]any{"calendar": map[string]any{
-			"user_id": ownerID, "from": slot.StartAt, "to": slot.EndAt, "available_slots": want,
+			"user_id": ownerID, "from": slot.StartAt, "to": slot.EndAt, "available_slots": want, "available_minutes": calendar.TotalMinutes(want),
 		}})
 	}
 	checkSlots([]calendar.Slot{slot})

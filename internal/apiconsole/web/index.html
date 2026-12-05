@@ -53,7 +53,7 @@
               <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
               <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar">保存基础资料</option>
-              <option data-route="GET /api/users" data-fields="limit cursor">已上架用户列表</option>
+              <option data-route="GET /api/users" data-fields="limit cursor">发现页人卡与全站七天统计</option>
               <option data-route="GET /api/users/search" data-fields="query">搜索已上架用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
             </optgroup>
@@ -214,6 +214,7 @@
         <div class="details-body"><pre id="request-body"></pre></div>
       </details>
       <div id="conversation-result" aria-live="polite"></div>
+      <p id="discovery-summary" hidden></p>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
       <div id="bound-bookings" class="example-buttons" role="group" aria-label="绑定该时段的预约"></div>

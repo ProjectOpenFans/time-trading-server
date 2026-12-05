@@ -59,7 +59,7 @@ func TestDateOverrideHTTPAndConvertSelectionToWeekly(t *testing.T) {
 	occurrence.Slot = next
 	expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
 		"from": next.StartAt, "to": next.EndAt, "availabilities": []calendar.Availability{occurrence},
-		"date_overrides": []calendar.DateOverride{change}, "available_slots": []calendar.Slot{rest}, "events": []any{},
+		"date_overrides": []calendar.DateOverride{change}, "available_slots": []calendar.Slot{rest}, "available_minutes": 60, "events": []any{},
 	}})
 	resp := profileRequest(router, "PUT", path, strings.Replace(body, "unavailable", "inherit", 1), owner, "")
 	if resp.Code != 204 {
@@ -105,7 +105,7 @@ func TestSellerSaveChecksLiveBookingsAgainstFinalCalendar(t *testing.T) {
 	own := profileRequest(h, "GET", ownCalendarPath+calendarQuery(slot.StartAt, slot.EndAt), "", seller, "")
 	expectCalendarJSON(t, own, 200, map[string]any{"calendar": map[string]any{
 		"from": slot.StartAt, "to": slot.EndAt, "availabilities": []any{}, "date_overrides": []calendar.DateOverride{date},
-		"available_slots": []calendar.Slot{slot}, "events": []any{},
+		"available_slots": []calendar.Slot{slot}, "available_minutes": 60, "events": []any{},
 	}})
 	if listing := expectListing(t, chatRequest(h, "GET", listingPath, "", seller), 200); !slices.Contains(listing.Tags, "人像") {
 		t.Fatal("tag missing after successful save", listing.Tags)

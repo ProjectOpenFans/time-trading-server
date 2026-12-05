@@ -23,6 +23,7 @@ func NewServiceWithClock(db *sql.DB, now func() time.Time) *Service {
 }
 
 const availabilityColumns = "id, start_at, end_at, kind, created_at, updated_at"
+const availabilityInWindow = `start_at < ? AND (end_at > ? OR kind = 'weekly')`
 
 func scanAvailability(row interface{ Scan(...any) error }) (Availability, error) {
 	var a Availability
@@ -55,7 +56,7 @@ func (s *Service) List(ctx context.Context, userID int64, window Window) ([]Avai
 
 func listAvailabilities(ctx context.Context, exec Executor, userID int64, window Window) ([]Availability, error) {
 	rows, err := exec.QueryContext(ctx, `SELECT `+availabilityColumns+` FROM calendar_availabilities
-		WHERE user_id = ? AND start_at < ? AND (end_at > ? OR kind = 'weekly')`,
+		WHERE user_id = ? AND `+availabilityInWindow,
 		userID, ceilUnix(window.To), window.From.Unix())
 	if err != nil {
 		return nil, err

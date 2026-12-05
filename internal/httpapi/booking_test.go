@@ -137,7 +137,7 @@ func expectPublicSlots(t *testing.T, router http.Handler, userID int64, window c
 		slots = []calendar.Slot{}
 	}
 	expectCalendarJSON(t, profileRequest(router, "GET", path, "", nil, ""), 200, map[string]any{"calendar": map[string]any{
-		"user_id": userID, "from": window.StartAt, "to": window.EndAt, "available_slots": slots,
+		"user_id": userID, "from": window.StartAt, "to": window.EndAt, "available_slots": slots, "available_minutes": calendar.TotalMinutes(slots),
 	}})
 }
 

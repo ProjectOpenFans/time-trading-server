@@ -82,6 +82,19 @@ type Window struct {
 	To   time.Time `json:"to"`
 }
 
+func NextSevenDays(now time.Time) Window {
+	local := now.In(time.FixedZone("北京时间", 8*60*60))
+	return Window{From: now, To: time.Date(local.Year(), local.Month(), local.Day()+7, 0, 0, 0, 0, local.Location())}
+}
+
+func TotalMinutes(slots []Slot) int64 {
+	var minutes int64
+	for _, slot := range slots {
+		minutes += int64(slot.EndAt.Sub(slot.StartAt) / time.Minute)
+	}
+	return minutes
+}
+
 func (slot Slot) Valid(maxDuration time.Duration) bool {
 	duration := slot.EndAt.Sub(slot.StartAt)
 	return duration >= minSlotDuration && duration <= maxDuration && slot.minuteAligned()

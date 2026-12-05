@@ -119,7 +119,7 @@
         "bio": "想把周末留给摄影和设计。",
         "tags": ["摄影", "设计"],
         "expected_hourly_rate_cents": 18000,
-        "availabilities": [{"days_ahead": 6, "start_hour": 15, "end_hour": 17}]
+        "availabilities": [{"days_ahead": 5, "start_hour": 10, "end_hour": 11}]
       }
     },
     {

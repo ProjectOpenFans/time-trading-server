@@ -14,6 +14,7 @@ const lastRequest = document.getElementById("last-request");
 const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
+const discoverySummary = document.getElementById("discovery-summary");
 const editAvailabilities = document.getElementById("edit-availabilities");
 const boundBookings = document.getElementById("bound-bookings");
 const buyRequestLinks = document.getElementById("buy-request-links");
@@ -37,6 +38,7 @@ function resetPreview(requestLabel, status, keepPanel) {
   requestBody.textContent = "";
   responseBody.textContent = "";
   responseBody.hidden = true;
+  discoverySummary.hidden = true;
   editAvailabilities.replaceChildren();
   boundBookings.replaceChildren();
   buyRequestLinks.replaceChildren();
@@ -305,6 +307,11 @@ function showAvailabilityEdits(calendar) {
 }
 
 function applyResponse(method, pattern, data) {
+  if (pattern === "/api/users") {
+    const {listed_user_count, total_available_minutes_7d} = data.summary;
+    discoverySummary.textContent = listed_user_count + " 人上架，本周可交易 " + total_available_minutes_7d + " 分钟";
+    discoverySummary.hidden = false;
+  }
   if (pattern.startsWith("/api/conversations")) {
     if (data?.conversation?.scene === "time_listing") sellerSessionID = JSON.stringify(data.conversation.id);
     const root = document.getElementById("conversation-result");

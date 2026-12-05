@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
+
+	"time-trading-server/internal/calendar"
 )
 
 const MaxListLimit = 50
@@ -17,12 +20,20 @@ type ListItem struct {
 	UserID int64 `json:"user_id"`
 	Identity
 	ListingFields
-	HasListed bool `json:"has_listed"`
+	HasListed          bool  `json:"has_listed"`
+	AvailableMinutes7D int64 `json:"available_minutes_7d"`
+}
+
+type DiscoverySummary struct {
+	ListedUserCount         int       `json:"listed_user_count"`
+	TotalAvailableMinutes7D int64     `json:"total_available_minutes_7d"`
+	AsOf                    time.Time `json:"as_of"`
 }
 
 type ListPage struct {
-	Items []ListItem
-	Next  *ListCursor
+	Items   []ListItem
+	Next    *ListCursor
+	Summary DiscoverySummary
 }
 
 func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListPage, error) {
@@ -38,6 +49,7 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 	}
 	defer tx.Rollback()
 
+	now := s.now().UTC()
 	page, err := readListPage(ctx, tx, limit, after)
 	if err != nil {
 		return ListPage{}, err
@@ -45,10 +57,42 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 	if err := loadListTags(ctx, tx, page.Items); err != nil {
 		return ListPage{}, err
 	}
+	ids, err := listedUserIDs(ctx, tx)
+	if err != nil {
+		return ListPage{}, err
+	}
+	minutes, err := calendar.SevenDayMinutesByUser(ctx, tx, ids, now)
+	if err != nil {
+		return ListPage{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return ListPage{}, err
 	}
+	page.Summary = DiscoverySummary{ListedUserCount: len(ids), AsOf: now}
+	for _, available := range minutes {
+		page.Summary.TotalAvailableMinutes7D += available
+	}
+	for i := range page.Items {
+		page.Items[i].AvailableMinutes7D = minutes[page.Items[i].UserID]
+	}
 	return page, nil
+}
+
+func listedUserIDs(ctx context.Context, tx *sql.Tx) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT user_id FROM seller_listings")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor) (ListPage, error) {

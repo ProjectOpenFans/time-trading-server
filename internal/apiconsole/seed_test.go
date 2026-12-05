@@ -185,6 +185,17 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		if !rescheduled || !overlapping || !awaitingPayment || !paid {
 			t.Fatal("expected overlapping negotiations, a rescheduled booking, an unpaid booking, and a paid booking")
 		}
+		var discovery profile.ListPage
+		requestSeedJSON(t, h, http.MethodGet, "/api/users", nil, nil, &discovery)
+		var total int64
+		var hasZero bool
+		for _, card := range discovery.Items {
+			total += card.AvailableMinutes7D
+			hasZero = hasZero || card.AvailableMinutes7D == 0
+		}
+		if !hasZero || total == 0 || discovery.Summary.ListedUserCount != len(discovery.Items) || discovery.Summary.TotalAvailableMinutes7D != total {
+			t.Fatalf("unexpected seeded discovery cards and summary: %+v", discovery)
+		}
 		return nil
 	})
 	if err != nil {

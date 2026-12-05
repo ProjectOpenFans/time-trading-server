@@ -25,15 +25,15 @@ type Event struct {
 type Schedule struct {
 	Window
 	Rules
-	AvailableSlots []Slot  `json:"available_slots"`
-	Events         []Event `json:"events"`
+	AvailableSlots   []Slot  `json:"available_slots"`
+	AvailableMinutes int64   `json:"available_minutes"`
+	Events           []Event `json:"events"`
 }
 
-const occupiedEvents = `
-	FROM calendar_events e JOIN bookings b ON b.id = e.booking_id
-	WHERE e.user_id = ? AND e.start_at < ? AND e.end_at > ?
+const bookingEventsFrom = ` FROM calendar_events e JOIN bookings b ON b.id = e.booking_id`
+const occupiedInWindow = `e.start_at < ? AND e.end_at > ?
 	AND (b.payment_due_at IS NULL OR b.payment_due_at > ?)`
-
+const occupiedEvents = bookingEventsFrom + ` WHERE e.user_id = ? AND ` + occupiedInWindow
 const eventWindowFilter = occupiedEvents + ` ORDER BY e.start_at, e.id`
 
 func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window) (Schedule, error) {
@@ -66,7 +66,7 @@ func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window
 		future.From = now
 	}
 	free := future.availableSlots(rules.openSlots(), occupied...)
-	return Schedule{Window: window, Rules: rules, AvailableSlots: free, Events: events}, nil
+	return Schedule{Window: window, Rules: rules, AvailableSlots: free, AvailableMinutes: TotalMinutes(free), Events: events}, nil
 }
 
 func listEvents(ctx context.Context, exec Executor, userID int64, window Window, now time.Time) ([]Event, error) {
