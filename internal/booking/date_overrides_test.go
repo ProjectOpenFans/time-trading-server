@@ -57,7 +57,7 @@ func TestSellerReopensOnlyNegotiatedInterval(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			f.state(t, accepted, Accepted)
+			f.state(t, accepted, AwaitingPayment)
 			assertSellerSlots(t, f, f.slot)
 			own, err := f.calendars.OwnerCalendar(ctx, 2, calendar.Window{From: f.slot.StartAt, To: f.slot.EndAt})
 			expected := []calendar.DateOverride{

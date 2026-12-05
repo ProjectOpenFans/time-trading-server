@@ -31,7 +31,7 @@
             <p class="hint">共用测试密码 <code id="example-password">{{.Password}}</code></p>
             <h3>以参与者身份查看预约</h3>
             <div class="example-buttons" role="group" aria-label="示例预约">
-              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "accepted"}}已接受{{else}}待回应{{end}}）</button>{{end}}
+              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "accepted"}}已成交{{else}}待回应{{end}}）</button>{{end}}
             </div>
             <h3>以参与者身份查看会话</h3>
             <div class="example-buttons" id="conversation-examples" role="group" aria-label="示例会话">
@@ -83,9 +83,10 @@
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">预约详情与报价历史</option>
               <option data-route="POST /api/bookings/:bookingId/offers" data-fields="expected_version start_at end_at price_cents title">追加报价</option>
-              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受最新报价</option>
+              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受最新报价并锁定时段</option>
+              <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_version">买家模拟付款成功</option>
               <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">结束进行中的谈判（买卖双方均可）</option>
-              <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消已接受的预约</option>
+              <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消等付款或已成交的预约</option>
             </optgroup>
             <optgroup label="对话管理">
               <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
@@ -144,7 +145,7 @@
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
-          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="accepted">已接受</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option></select></label>
+          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="awaiting_payment">等付款</option><option value="accepted">已成交</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
           <label>分页游标<input name="cursor" placeholder="留空从第一页开始"></label>
           <label>查询起点（北京时间）<input name="from" type="datetime-local" step="any"></label>

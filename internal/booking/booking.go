@@ -28,10 +28,11 @@ var (
 type Status string
 
 const (
-	Pending   Status = "pending"
-	Accepted  Status = "accepted"
-	Rejected  Status = "rejected"
-	Cancelled Status = "cancelled"
+	Pending         Status = "pending"
+	AwaitingPayment Status = "awaiting_payment"
+	Accepted        Status = "accepted"
+	Rejected        Status = "rejected"
+	Cancelled       Status = "cancelled"
 )
 
 type Role string
@@ -75,6 +76,7 @@ type Summary struct {
 	LatestOffer  Offer       `json:"latest_offer"`
 	OffersUsed   OfferCounts `json:"offers_used"`
 	AwaitingRole *Role       `json:"awaiting_role"`
+	PaymentDueAt *time.Time  `json:"payment_due_at,omitempty"`
 	CreatedAt    time.Time   `json:"created_at"`
 	UpdatedAt    time.Time   `json:"updated_at"`
 }
@@ -123,17 +125,27 @@ func (b Summary) roleOf(actorID int64) Role {
 
 func (b Summary) allowTransition(role Role, next Status, now time.Time) error {
 	switch next {
-	case Accepted, Rejected:
+	case AwaitingPayment, Rejected:
 		if b.Status != Pending {
 			return ErrInvalidBookingState
 		}
-		if next == Accepted && role == b.LatestOffer.ProposerRole {
+		if next == AwaitingPayment && role == b.LatestOffer.ProposerRole {
 			return ErrForbidden
 		}
-		if next == Accepted && b.LatestOffer.StartAt.Before(now) {
+		if next == AwaitingPayment && !now.Before(b.LatestOffer.StartAt) {
 			return ErrBookingExpired
 		}
+	case Accepted:
+		if role != Buyer {
+			return ErrForbidden
+		}
+		if b.Status != AwaitingPayment || !now.Before(*b.PaymentDueAt) {
+			return ErrInvalidBookingState
+		}
 	case Cancelled:
+		if b.Status == AwaitingPayment {
+			return nil
+		}
 		if b.Status != Accepted {
 			return ErrInvalidBookingState
 		}

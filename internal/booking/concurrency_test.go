@@ -116,7 +116,7 @@ func TestBookingConcurrentAccept(t *testing.T) {
 			if results[0] != nil || !errors.Is(results[1], tc.conflict) {
 				t.Fatalf("accepts = %v", results)
 			}
-			f.state(t, first, Accepted)
+			f.state(t, first, AwaitingPayment)
 			if first.ID != second.ID {
 				f.state(t, second, Pending)
 			}
@@ -144,7 +144,7 @@ func TestBookingConcurrentAcceptAndOffer(t *testing.T) {
 	}
 	switch {
 	case results[0] == nil && errors.Is(results[1], ErrVersionConflict):
-		f.state(t, b, Accepted)
+		f.state(t, b, AwaitingPayment)
 		if got.OffersUsed != b.OffersUsed || !slices.Equal(got.Offers, b.Offers) || got.LatestOffer != b.LatestOffer || got.AwaitingRole != nil {
 			t.Fatalf("accepted wrong offer: %+v", got)
 		}
@@ -255,7 +255,7 @@ func TestBookingWriterTimeout(t *testing.T) {
 	if _, err := f.Accept(ctx, 2, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}
-	f.state(t, b, Accepted)
+	f.state(t, b, AwaitingPayment)
 }
 
 func TestBookingClockAfterWriteLock(t *testing.T) {

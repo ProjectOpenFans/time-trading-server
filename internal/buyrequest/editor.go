@@ -50,7 +50,7 @@ func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*Ta
 	}
 	local := now.In(time.FixedZone("北京时间", 8*60*60))
 	until := time.Date(local.Year(), local.Month(), local.Day()+7, 0, 0, 0, 0, local.Location())
-	slots, err := calendar.PublicSlots(ctx, tx, id, calendar.Window{From: now, To: until})
+	slots, err := calendar.PublicSlots(ctx, tx, id, calendar.Window{From: now, To: until}, now)
 	if err != nil {
 		return nil, err
 	}

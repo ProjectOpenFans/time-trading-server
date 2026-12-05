@@ -172,7 +172,7 @@ func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
 			for _, busy := range []calendar.Slot{slot(-8, 2), slot(2+tc.gap, 18)} {
 				order := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(sellerID, busy), buyer, ""), 201, booking.Pending)
 				accept := fmt.Sprintf("%s/%d/accept", bookingsPath, order.ID)
-				expectHTTPBooking(t, profileRequest(h, "POST", accept, versionBody(order.Version), seller, ""), 200, booking.Accepted)
+				expectHTTPBooking(t, profileRequest(h, "POST", accept, versionBody(order.Version), seller, ""), 200, booking.AwaitingPayment)
 			}
 			input.Availabilities = []calendar.AvailabilityInput{{Slot: slot(5, 10)}, {Slot: slot(0, 5)}}
 			res := profileRequest(h, "POST", listingPath, listingJSON(t, input), buyer, "")

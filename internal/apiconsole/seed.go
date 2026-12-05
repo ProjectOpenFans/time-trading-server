@@ -83,6 +83,7 @@ type testSeed struct {
 		Slot            seedSlot  `json:"slot"`
 		SellerOfferSlot *seedSlot `json:"seller_offer_slot"`
 		Accepted        bool      `json:"accepted"`
+		Paid            bool      `json:"paid"`
 	} `json:"bookings"`
 	BuyRequests []struct {
 		Buyer       string           `json:"buyer"`
@@ -165,6 +166,12 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			b, err = bookings.Accept(ctx, recipient, b.ID, b.Version)
 			if err != nil {
 				return pageData{}, fmt.Errorf("accept test booking %q: %w", sample.Title, err)
+			}
+		}
+		if sample.Paid {
+			b, err = bookings.ConfirmPayment(ctx, buyer, b.ID, b.Version)
+			if err != nil {
+				return pageData{}, fmt.Errorf("pay test booking %q: %w", sample.Title, err)
 			}
 		}
 		examples.Bookings = append(examples.Bookings, b.Summary)

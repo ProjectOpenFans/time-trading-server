@@ -51,10 +51,10 @@ func TestBookingSixOffers(t *testing.T) {
 		actors   []int64
 		decision Status
 	}{
-		{"consecutive offers then buyer accepts", []int64{1, 2, 2, 1, 2}, Accepted},
+		{"consecutive offers then buyer accepts", []int64{1, 2, 2, 1, 2}, AwaitingPayment},
 		{"seller ends after their third offer", []int64{2, 1, 2, 1, 2}, Rejected},
 		{"buyer ends after their third offer", []int64{2, 2, 2, 1, 1}, Rejected},
-		{"seller's three offers then seller accepts", []int64{2, 2, 2, 1, 1}, Accepted},
+		{"seller's three offers then seller accepts", []int64{2, 2, 2, 1, 1}, AwaitingPayment},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -161,12 +161,14 @@ func TestBookingOnlyLatestPendingSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other = f.pay(t, other)
+	paid := f.pay(t, accepted)
 	f.clock = later.StartAt.Add(-24 * time.Hour)
 	if _, err := f.Cancel(ctx, 2, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("stale cancellation: %v", err)
 	}
-	cancelled, err := f.Cancel(ctx, 2, b.ID, accepted.Version)
-	if err != nil || cancelled.Status != Cancelled || cancelled.Version != accepted.Version+1 || cancelled.AwaitingRole != nil ||
+	cancelled, err := f.Cancel(ctx, 2, b.ID, paid.Version)
+	if err != nil || cancelled.Status != Cancelled || cancelled.Version != paid.Version+1 || cancelled.AwaitingRole != nil ||
 		cancelled.LatestOffer != b.LatestOffer || !slices.Equal(cancelled.Offers, b.Offers) {
 		t.Fatalf("cancel at negotiated cutoff = %+v, %v", cancelled, err)
 	}
@@ -197,10 +199,10 @@ func TestBookingExpiredOfferCanBeReplaced(t *testing.T) {
 	f.assertStored(t, b)
 	terms.Slot = later
 	b = f.propose(t, b, 2, terms)
-	f.clock = later.StartAt
+	f.clock = later.StartAt.Add(-time.Nanosecond)
 	accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
-	if err != nil || accepted.LatestOffer.Terms != terms || accepted.Status != Accepted {
-		t.Fatalf("accept at new start = %+v, %v", accepted, err)
+	if err != nil || accepted.LatestOffer.Terms != terms || accepted.Status != AwaitingPayment {
+		t.Fatalf("accept before new start = %+v, %v", accepted, err)
 	}
 	f.assertStored(t, accepted)
 }
@@ -252,7 +254,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 				t.Fatalf("buyer accept: %v", err)
 			}
 			if tc.buyerErr == nil {
-				if accepted.Status != Accepted {
+				if accepted.Status != AwaitingPayment {
 					t.Fatalf("expected acceptance: %+v", accepted)
 				}
 				f.assertStored(t, accepted)
@@ -311,7 +313,7 @@ func TestBookingBuyerNegotiatesBoundSellerSlot(t *testing.T) {
 			terms.Title = "改标题"
 			b = f.propose(t, b, 1, terms)
 			accepted, err := f.Accept(ctx, 2, b.ID, b.Version)
-			if err != nil || accepted.Status != Accepted || accepted.LatestOffer.Terms != terms {
+			if err != nil || accepted.Status != AwaitingPayment || accepted.LatestOffer.Terms != terms {
 				t.Fatalf("accept bound time = %+v, %v", accepted, err)
 			}
 			f.assertStored(t, accepted)

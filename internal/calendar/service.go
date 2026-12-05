@@ -103,7 +103,8 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 	if !window.valid() {
 		return nil, ErrInvalidRequest
 	}
-	if now := s.now(); window.From.Before(now) {
+	now := s.now()
+	if window.From.Before(now) {
 		window.From = now
 	}
 	if window.To.Sub(window.From) < minSlotDuration {
@@ -114,7 +115,7 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 		return nil, err
 	}
 	defer tx.Rollback()
-	slots, err := PublicSlots(ctx, tx, userID, window)
+	slots, err := PublicSlots(ctx, tx, userID, window, now)
 	if err != nil {
 		return nil, err
 	}
@@ -124,35 +125,35 @@ func (s *Service) AvailableSlots(ctx context.Context, userID int64, window Windo
 	return slots, nil
 }
 
-func PublicSlots(ctx context.Context, tx *sql.Tx, userID int64, window Window) ([]Slot, error) {
+func PublicSlots(ctx context.Context, tx *sql.Tx, userID int64, window Window, now time.Time) ([]Slot, error) {
 	if !window.valid() {
 		return nil, ErrInvalidRequest
 	}
-	open, occupied, err := readCalendarSlots(ctx, tx, userID, window)
+	open, occupied, err := readCalendarSlots(ctx, tx, userID, window, now)
 	if err != nil {
 		return nil, err
 	}
 	return window.availableSlots(open, occupied...), nil
 }
 
-func readCalendarSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, []Slot, error) {
+func readCalendarSlots(ctx context.Context, exec Executor, userID int64, window Window, now time.Time) ([]Slot, []Slot, error) {
 	rules, err := ReadRules(ctx, exec, userID, &window)
 	if err != nil {
 		return nil, nil, err
 	}
-	occupied, err := readEventSlots(ctx, exec, userID, window)
+	occupied, err := readEventSlots(ctx, exec, userID, window, now)
 	return rules.openSlots(), occupied, err
 }
 
 func (s *Service) HasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
-	return hasAvailableMinutes(ctx, exec, userID, window, minutes)
+	return hasAvailableMinutes(ctx, exec, userID, window, minutes, s.now())
 }
 
 func HasFutureAvailability(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) (bool, error) {
-	return hasAvailableMinutes(ctx, tx, userID, Window{From: CeilToMinute(now), To: lastCalendarMinute}, int64(minSlotDuration/time.Minute))
+	return hasAvailableMinutes(ctx, tx, userID, Window{From: CeilToMinute(now), To: lastCalendarMinute}, int64(minSlotDuration/time.Minute), now)
 }
 
-func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64) (bool, error) {
+func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64, now time.Time) (bool, error) {
 	var continuousStart, lastEnd time.Time
 	for from := window.From; from.Before(window.To); {
 		to := from.Add(maxWindowSpan)
@@ -160,7 +161,7 @@ func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, windo
 			to = window.To
 		}
 		part := Window{From: from, To: to}
-		open, occupied, err := readCalendarSlots(ctx, exec, userID, part)
+		open, occupied, err := readCalendarSlots(ctx, exec, userID, part, now)
 		if err != nil {
 			return false, err
 		}
@@ -195,8 +196,8 @@ func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, windo
 	return false, nil
 }
 
-func readEventSlots(ctx context.Context, exec Executor, userID int64, window Window) ([]Slot, error) {
-	rows, err := exec.QueryContext(ctx, "SELECT start_at, end_at"+eventWindowFilter, userID, ceilUnix(window.To), window.From.Unix())
+func readEventSlots(ctx context.Context, exec Executor, userID int64, window Window, now time.Time) ([]Slot, error) {
+	rows, err := exec.QueryContext(ctx, "SELECT e.start_at, e.end_at"+eventWindowFilter, userID, ceilUnix(window.To), window.From.Unix(), now.UnixMicro())
 	if err != nil {
 		return nil, err
 	}

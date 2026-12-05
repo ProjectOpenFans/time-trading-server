@@ -33,8 +33,8 @@ func (s *Service) write(ctx context.Context, apply func(*sql.Conn, time.Time) (B
 	return b, nil
 }
 
-func (s *Service) checkSellerConflict(ctx context.Context, conn *sql.Conn, sellerID int64, role Role, slot calendar.Slot) error {
-	busy, err := s.calendars.HasEventConflict(ctx, conn, sellerID, slot)
+func (s *Service) checkSellerConflict(ctx context.Context, conn *sql.Conn, sellerID int64, role Role, slot calendar.Slot, now time.Time) error {
+	busy, err := s.calendars.HasEventConflict(ctx, conn, sellerID, slot, now)
 	if err != nil || !busy {
 		return err
 	}
@@ -44,11 +44,11 @@ func (s *Service) checkSellerConflict(ctx context.Context, conn *sql.Conn, selle
 	return ErrSlotUnavailable
 }
 
-func (s *Service) checkEventConflicts(ctx context.Context, conn *sql.Conn, b Summary, role Role, slot calendar.Slot) error {
-	if err := s.checkSellerConflict(ctx, conn, b.SellerID, role, slot); err != nil {
+func (s *Service) checkEventConflicts(ctx context.Context, conn *sql.Conn, b Summary, role Role, slot calendar.Slot, now time.Time) error {
+	if err := s.checkSellerConflict(ctx, conn, b.SellerID, role, slot, now); err != nil {
 		return err
 	}
-	busy, err := s.calendars.HasEventConflict(ctx, conn, b.BuyerID, slot)
+	busy, err := s.calendars.HasEventConflict(ctx, conn, b.BuyerID, slot, now)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *Service) prepareOfferSlot(ctx context.Context, conn *sql.Conn, b Bookin
 	if !covered {
 		return ErrSlotUnavailable
 	}
-	return s.checkSellerConflict(ctx, conn, b.SellerID, Buyer, slot)
+	return s.checkSellerConflict(ctx, conn, b.SellerID, Buyer, slot, now)
 }
 
 func oneRow(result sql.Result, err error) error {
@@ -134,14 +134,23 @@ func (s *Service) change(ctx context.Context, actorID, id, expectedVersion int64
 		if expectedVersion < 1 {
 			return Booking{}, ErrInvalidRequest
 		}
+		if next == Accepted && b.Status == Accepted && actorID == b.BuyerID &&
+			(expectedVersion == b.Version-1 || expectedVersion == b.Version) {
+			return b, nil
+		}
 		if b.Version != expectedVersion {
 			return Booking{}, ErrVersionConflict
 		}
 		if err := apply(conn, b, b.roleOf(actorID), now); err != nil {
 			return Booking{}, err
 		}
+		var paymentDue *int64
+		if next == AwaitingPayment {
+			paymentDue = new(min(now.Add(24*time.Hour).UnixMicro(), b.LatestOffer.StartAt.UnixMicro()))
+		}
 		err = oneRow(conn.ExecContext(ctx, `
-			UPDATE bookings SET status = ?, version = version + 1, updated_at = ? WHERE id = ?`, next, now.Unix(), id))
+			UPDATE bookings SET status = ?, payment_due_at = ?, version = version + 1, updated_at = ? WHERE id = ?`,
+			next, paymentDue, now.Unix(), id))
 		if err != nil {
 			return Booking{}, err
 		}
@@ -177,6 +186,10 @@ func (s *Service) AddOffer(ctx context.Context, actorID, id, expectedVersion int
 }
 
 func (s *Service) Accept(ctx context.Context, actorID, id, expectedVersion int64) (Booking, error) {
+	return s.transition(ctx, actorID, id, expectedVersion, AwaitingPayment)
+}
+
+func (s *Service) ConfirmPayment(ctx context.Context, actorID, id, expectedVersion int64) (Booking, error) {
 	return s.transition(ctx, actorID, id, expectedVersion, Accepted)
 }
 
@@ -194,9 +207,9 @@ func (s *Service) transition(ctx context.Context, actorID, id, expectedVersion i
 			return err
 		}
 		switch next {
-		case Accepted:
+		case AwaitingPayment:
 			o := b.LatestOffer
-			if err := s.checkEventConflicts(ctx, conn, b.Summary, role, o.Slot); err != nil {
+			if err := s.checkEventConflicts(ctx, conn, b.Summary, role, o.Slot, now); err != nil {
 				return err
 			}
 			if role == Seller {
@@ -206,7 +219,7 @@ func (s *Service) transition(ctx context.Context, actorID, id, expectedVersion i
 			}
 			return s.calendars.CreateBookingEvents(ctx, conn, id, b.BuyerID, b.SellerID, o.Title, o.Slot, now)
 		case Cancelled:
-			return s.calendars.DeleteBookingEvents(ctx, conn, id)
+			return calendar.DeleteBookingEvents(ctx, conn, id)
 		}
 		return nil
 	})

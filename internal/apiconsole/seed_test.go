@@ -112,7 +112,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		if !single || !weekly || !openDate || !closedDate || !withoutOverrides {
 			t.Fatal("expected one-off and weekly schedules, with open, closed and unset date overrides")
 		}
-		var rescheduled, overlapping, accepted bool
+		var rescheduled, overlapping, awaitingPayment, paid bool
 		type sellerSlot struct {
 			seller int64
 			calendar.Slot
@@ -145,7 +145,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 					}
 					rescheduled = true
 				}
-				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != recipient {
+				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != recipient || b.PaymentDueAt != nil {
 					t.Fatalf("incorrect negotiation state for %q", sample.Title)
 				}
 				covered, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.LatestOffer.Slot)
@@ -160,23 +160,30 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				pending[key] = true
 				continue
 			}
-			if b.Status != booking.Accepted {
-				t.Fatalf("%q has status %s", sample.Title, b.Status)
+			if sample.Paid {
+				if b.Status != booking.Accepted || b.PaymentDueAt != nil {
+					t.Fatalf("paid sample %q: %+v", sample.Title, b.Summary)
+				}
+				paid = true
+			} else {
+				if b.Status != booking.AwaitingPayment || b.PaymentDueAt == nil || !b.PaymentDueAt.After(time.Now()) {
+					t.Fatalf("unpaid sample %q: %+v", sample.Title, b.Summary)
+				}
+				awaitingPayment = true
 			}
 			window := url.Values{"from": {b.LatestOffer.StartAt.Format(time.RFC3339)}, "to": {b.LatestOffer.EndAt.Format(time.RFC3339)}}
 			for _, key := range []string{sample.Buyer, sample.Seller} {
 				var schedule struct{ Calendar calendar.Schedule }
 				requestSeedJSON(t, h, http.MethodGet, "/api/calendar?"+window.Encode(), cookies[key], nil, &schedule)
 				if !slices.ContainsFunc(schedule.Calendar.Events, func(e calendar.Event) bool {
-					return e.BookingID == id && e.Slot == b.LatestOffer.Slot
+					return e.BookingID == id && e.Slot == b.LatestOffer.Slot && e.BookingStatus == string(b.Status)
 				}) {
 					t.Fatalf("%s has no calendar event for %q", key, sample.Title)
 				}
 			}
-			accepted = true
 		}
-		if !rescheduled || !overlapping || !accepted {
-			t.Fatal("expected overlapping negotiations, a rescheduled booking, and an accepted booking")
+		if !rescheduled || !overlapping || !awaitingPayment || !paid {
+			t.Fatal("expected overlapping negotiations, a rescheduled booking, an unpaid booking, and a paid booking")
 		}
 		return nil
 	})

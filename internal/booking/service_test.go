@@ -72,6 +72,9 @@ func (f *bookingFixture) state(t *testing.T, b Booking, want Status) {
 	if err != nil || stored.Status != want {
 		t.Fatalf("booking %d = %+v, %v; want %s", b.ID, stored, err, want)
 	}
+	if (stored.PaymentDueAt != nil) != (want == AwaitingPayment) {
+		t.Fatalf("booking %d: status %s, payment deadline %v", b.ID, want, stored.PaymentDueAt)
+	}
 	rows, err := f.db.QueryContext(t.Context(), "SELECT user_id FROM calendar_events WHERE booking_id = ? ORDER BY user_id", b.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -89,13 +92,22 @@ func (f *bookingFixture) state(t *testing.T, b Booking, want Status) {
 		t.Fatal(err)
 	}
 	var expected []int64
-	if want == Accepted {
+	if want == AwaitingPayment || want == Accepted {
 		expected = []int64{b.BuyerID, b.SellerID}
 		slices.Sort(expected)
 	}
 	if !slices.Equal(users, expected) {
 		t.Fatalf("booking %d: event owners = %v, want %v", b.ID, users, expected)
 	}
+}
+
+func (f *bookingFixture) pay(t *testing.T, held Booking) Booking {
+	t.Helper()
+	paid, err := f.ConfirmPayment(t.Context(), held.BuyerID, held.ID, held.Version)
+	if err != nil || paid.Status != Accepted || paid.Version != held.Version+1 {
+		t.Fatalf("confirm payment for booking %d: %+v, %v", held.ID, paid, err)
+	}
+	return paid
 }
 
 func TestBookingPendingExpiryAndRebooking(t *testing.T) {
@@ -134,12 +146,12 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	}
 	f.state(t, old, Pending)
 	f.state(t, other, Rejected)
-	f.clock = later.StartAt
+	f.clock = later.StartAt.Add(-time.Nanosecond)
 	f.create(t, 4, 2, later)
 	if _, err := f.Accept(ctx, 2, rebooked.ID, rebooked.Version); err != nil {
 		t.Fatal(err)
 	}
-	f.state(t, rebooked, Accepted)
+	f.state(t, rebooked, AwaitingPayment)
 }
 
 func TestBookingAtNextWholeMinute(t *testing.T) {
@@ -150,9 +162,10 @@ func TestBookingAtNextWholeMinute(t *testing.T) {
 	f.clock = start.Add(-time.Second)
 	b := f.create(t, 1, 2, slot)
 	f.clock = start
-	if _, err := f.Accept(t.Context(), 2, b.ID, b.Version); err != nil {
-		t.Fatal(err)
+	if _, err := f.Accept(t.Context(), 2, b.ID, b.Version); !errors.Is(err, ErrBookingExpired) {
+		t.Fatalf("accept at start: %v", err)
 	}
+	f.assertStored(t, b)
 }
 
 func TestBookingAndEventStorageMinuteBounds(t *testing.T) {
@@ -277,7 +290,7 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.assertStored(t, busyBuyer)
-	f.state(t, first, Accepted)
+	f.state(t, first, AwaitingPayment)
 	f.state(t, sameBuyer, Pending)
 	f.state(t, sameSeller, Pending)
 	if _, err := f.Cancel(ctx, 1, first.ID, accepted.Version); err != nil {
@@ -286,7 +299,7 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	if _, err := f.Accept(ctx, 2, sameSeller.ID, sameSeller.Version); err != nil {
 		t.Fatal(err)
 	}
-	f.state(t, sameSeller, Accepted)
+	f.state(t, sameSeller, AwaitingPayment)
 }
 
 func TestBookingCancellationDeadline(t *testing.T) {
@@ -304,14 +317,15 @@ func TestBookingCancellationDeadline(t *testing.T) {
 			f := newBookingFixture(t)
 			f.open(t, 2, f.slot)
 			b := f.create(t, 1, 2, f.slot)
-			accepted, err := f.Accept(t.Context(), 2, b.ID, b.Version)
+			held, err := f.Accept(t.Context(), 2, b.ID, b.Version)
 			if err != nil {
 				t.Fatal(err)
 			}
+			paid := f.pay(t, held)
 			f.clock = f.slot.StartAt.Add(-24*time.Hour + tc.late)
-			got, err := f.Cancel(t.Context(), tc.actor, b.ID, accepted.Version)
+			got, err := f.Cancel(t.Context(), tc.actor, b.ID, paid.Version)
 			if tc.want == Cancelled {
-				if err != nil || got.UpdatedAt != f.clock {
+				if err != nil || got.UpdatedAt != f.clock || got.Version != paid.Version+1 {
 					t.Fatalf("cancel = %+v, %v", got, err)
 				}
 			} else if !errors.Is(err, ErrCancelDeadlinePassed) {
@@ -358,7 +372,7 @@ func TestBookingEventFailureRollsBack(t *testing.T) {
 	if _, err := f.Cancel(ctx, 1, b.ID, accepted.Version); err == nil {
 		t.Fatal("cancelled without removing both events")
 	}
-	f.state(t, b, Accepted)
+	f.state(t, b, AwaitingPayment)
 	stored, err = f.Get(ctx, 2, b.ID)
 	if err != nil || !reflect.DeepEqual(stored, accepted) {
 		t.Fatalf("failed cancellation altered booking: %+v, %v", stored, err)
@@ -413,9 +427,11 @@ func TestBookingListAndUserCascade(t *testing.T) {
 	first := f.create(t, 1, 2, f.slot)
 	second := f.create(t, 3, 1, f.slot)
 	unrelated := f.create(t, 3, 4, f.slot)
-	if _, err := f.Accept(ctx, 2, first.ID, first.Version); err != nil {
+	held, err := f.Accept(ctx, 2, first.ID, first.Version)
+	if err != nil {
 		t.Fatal(err)
 	}
+	f.pay(t, held)
 	if _, err := f.Reject(ctx, 1, second.ID, second.Version); err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +448,7 @@ func TestBookingListAndUserCascade(t *testing.T) {
 		status Status
 		id     int64
 	}{
-		{"buyer", Accepted, first.ID}, {"seller", Rejected, second.ID}, {"", Rejected, second.ID}, {"buyer", Rejected, 0},
+		{"buyer", Accepted, first.ID}, {"buyer", AwaitingPayment, 0}, {"seller", Rejected, second.ID}, {"", Rejected, second.ID}, {"buyer", Rejected, 0},
 	} {
 		page, err := f.List(ctx, 1, ListFilter{Limit: 20, Role: tc.role, Status: tc.status})
 		if err != nil || page.Items == nil || page.Next != nil {

@@ -87,11 +87,13 @@ CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'cancelled')),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'awaiting_payment', 'accepted', 'rejected', 'cancelled')),
+    payment_due_at INTEGER,
     version INTEGER NOT NULL CHECK (version >= 1),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    CHECK (buyer_id != seller_id)
+    CHECK (buyer_id != seller_id),
+    CHECK ((status = 'awaiting_payment') = (payment_due_at IS NOT NULL))
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_bookings_buyer_created
@@ -100,6 +102,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_seller_created
     ON bookings(seller_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_bookings_pending_seller
     ON bookings(seller_id) WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_bookings_payment_due
+    ON bookings(payment_due_at) WHERE status = 'awaiting_payment';
 
 CREATE TABLE IF NOT EXISTS booking_offers (
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,

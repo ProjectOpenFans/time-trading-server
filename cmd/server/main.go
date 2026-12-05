@@ -95,6 +95,7 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 			return nil, err
 		}
 		httpapi.RegisterConsoleLLM(router, accounts, client)
+		httpapi.RegisterConsolePayment(router, accounts, bookings)
 		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings, requests, conversations); err != nil {
 			return nil, err
 		}
@@ -108,6 +109,9 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 }
 
 func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsole bool) error {
+	if err := booking.ExpirePayments(ctx, db, time.Now()); err != nil {
+		return fmt.Errorf("expire unpaid bookings: %w", err)
+	}
 	if err := conversation.PruneSellerSessions(ctx, db, time.Now()); err != nil {
 		return fmt.Errorf("prune seller sessions: %w", err)
 	}
@@ -133,8 +137,14 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
+	payments := time.NewTicker(time.Second)
+	defer payments.Stop()
 	for {
 		select {
+		case now := <-payments.C:
+			if err := booking.ExpirePayments(ctx, db, now); err != nil && ctx.Err() == nil {
+				log.Printf("expire unpaid bookings: %v", err)
+			}
 		case now := <-ticker.C:
 			if err := conversation.PruneSellerSessions(ctx, db, now); err != nil && ctx.Err() == nil {
 				log.Printf("prune seller sessions: %v", err)

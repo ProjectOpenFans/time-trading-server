@@ -33,7 +33,7 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	where := ""
 	switch filter.Status {
 	case "":
-	case Pending, Accepted, Rejected, Cancelled:
+	case Pending, AwaitingPayment, Accepted, Rejected, Cancelled:
 		where += " AND status = ?"
 		args = append(args, filter.Status)
 	default:
@@ -65,6 +65,9 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	args = append(args, filter.Limit+1)
 	query = "WITH page AS (" + query + ") SELECT " + summaryColumns + " FROM page b" +
 		negotiation.LatestOfferJoin + " ORDER BY b.created_at DESC, b.id DESC"
+	if err := ExpirePayments(ctx, s.db, s.now()); err != nil {
+		return ListPage{}, err
+	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ListPage{}, err

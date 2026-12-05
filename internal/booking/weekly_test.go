@@ -80,12 +80,12 @@ func TestDelistingWeeklyRuleKeepsExistingBookings(t *testing.T) {
 	if err := f.calendars.Delete(ctx, 2, rule.ID); err != nil {
 		t.Fatal(err)
 	}
-	f.state(t, b, Accepted)
+	f.state(t, b, AwaitingPayment)
 	assertSellerSlots(t, f, second)
 	if _, err := f.Create(ctx, 4, offer(2, second)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("new booking after delisting: %v", err)
 	}
-	f.state(t, pending, Accepted)
+	f.state(t, pending, AwaitingPayment)
 	if _, err := f.Cancel(ctx, 2, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}

@@ -99,6 +99,10 @@ func RegisterConsoleLLM(router *gin.Engine, accounts *auth.Service, client *llm.
 	router.POST("/api-console/llm/complete", checkOrigin(), requireAuth(accounts, writeAuthError), completeLLM(client))
 }
 
+func RegisterConsolePayment(router *gin.Engine, accounts *auth.Service, bookings *booking.Service) {
+	router.POST("/api-console/bookings/:bookingId/simulate-payment", checkOrigin(), requireAuth(accounts, writeAuthError), bookingDecision(bookings.ConfirmPayment))
+}
+
 func registerConversations(router *gin.Engine, accounts *auth.Service, service *conversation.Service, secureCookie bool) {
 	h := conversationHandlers{service: service, secureCookie: secureCookie}
 	routes := router.Group("/api/conversations", identifyConversationActor(accounts))

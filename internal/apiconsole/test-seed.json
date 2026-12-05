@@ -239,6 +239,12 @@
       "buyer": "buyer", "seller": "designer",
       "title": "作品集点评", "price_cents": 30000,
       "slot": {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 14, "end_minute": 8},
+      "accepted": true, "paid": true
+    },
+    {
+      "buyer": "buyer", "seller": "designer",
+      "title": "设计面试练习", "price_cents": 30000,
+      "slot": {"days_ahead": 5, "start_hour": 10, "end_hour": 11},
       "accepted": true
     }
   ]
