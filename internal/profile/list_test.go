@@ -33,9 +33,9 @@ func saveListProfile(t *testing.T, s *Service, id, second int64, tags ...string)
 	}
 }
 
-func expectListPage(t *testing.T, s *Service, limit int, after *ListCursor, wantIDs ...int64) ListPage {
+func expectListPage(t *testing.T, s *Service, query ListQuery, wantIDs ...int64) ListPage {
 	t.Helper()
-	page, err := s.List(t.Context(), limit, after)
+	page, err := s.List(t.Context(), query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,27 +44,32 @@ func expectListPage(t *testing.T, s *Service, limit int, after *ListCursor, want
 		ids = append(ids, item.UserID)
 	}
 	if !slices.Equal(ids, wantIDs) {
-		t.Fatalf("after %+v, limit %d: got %v, want %v", after, limit, ids, wantIDs)
+		t.Fatalf("query %+v: got %v, want %v", query, ids, wantIDs)
 	}
 	return page
 }
 
 func TestListRejectsInvalidArguments(t *testing.T) {
 	s := newProfileService(t)
-	for _, tc := range []struct {
-		limit int
-		after *ListCursor
-	}{
-		{0, nil},
-		{MaxListLimit + 1, nil},
-		{1, &ListCursor{CreatedAt: 100, UserID: 0}},
-		{1, &ListCursor{CreatedAt: 100, UserID: -1}},
+	for _, query := range []ListQuery{
+		{Limit: 0}, {Limit: MaxListLimit + 1},
+		{Limit: 1, Cursor: testListCursor(t, listPosition{CreatedAt: 100, UserID: 0})},
+		{Limit: 1, Cursor: testListCursor(t, listPosition{CreatedAt: 100, UserID: -1})},
 	} {
-		_, err := s.List(t.Context(), tc.limit, tc.after)
+		_, err := s.List(t.Context(), query)
 		if !errors.Is(err, ErrInvalidRequest) {
-			t.Errorf("List(%d, %+v) error = %v, want %v", tc.limit, tc.after, err, ErrInvalidRequest)
+			t.Errorf("List(%+v) error = %v, want %v", query, err, ErrInvalidRequest)
 		}
 	}
+}
+
+func testListCursor(t *testing.T, p listPosition) string {
+	t.Helper()
+	cursor, err := (ListCriteria{Sort: SortDefault}).cursorFor(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cursor
 }
 
 func TestListProfileOrderTagsAndPageEnds(t *testing.T) {
@@ -87,19 +92,21 @@ func TestListProfileOrderTagsAndPageEnds(t *testing.T) {
 		{4, [][]int64{{7, 12, 9, 15}}},
 	} {
 		t.Run(fmt.Sprintf("limit_%d", tc.limit), func(t *testing.T) {
-			var after *ListCursor
+			query := ListQuery{Limit: tc.limit}
 			for i, ids := range tc.pages {
-				page := expectListPage(t, s, tc.limit, after, ids...)
+				page := expectListPage(t, s, query, ids...)
 				for _, item := range page.Items {
 					if !slices.Equal(item.Tags, wantTags[item.UserID]) {
 						t.Fatalf("user %d: tags = %v, want %v", item.UserID, item.Tags, wantTags[item.UserID])
 					}
 				}
 				wantNext := i+1 < len(tc.pages)
-				if (page.Next != nil) != wantNext {
-					t.Fatalf("page %d: next = %+v, want another page = %t", i+1, page.Next, wantNext)
+				if (page.NextCursor != nil) != wantNext {
+					t.Fatalf("page %d: next = %v, want another page = %t", i+1, page.NextCursor, wantNext)
 				}
-				after = page.Next
+				if wantNext {
+					query.Cursor = *page.NextCursor
+				}
 			}
 		})
 	}
@@ -111,13 +118,13 @@ func TestListAcrossProfileWrites(t *testing.T) {
 	for _, id := range []int64{12, 9, 7} {
 		saveListProfile(t, s, id, 100, "original")
 	}
-	first := expectListPage(t, s, 2, nil, 12, 9)
+	first := expectListPage(t, s, ListQuery{Limit: 2}, 12, 9)
 	if first.Summary.ListedUserCount != 3 || first.Summary.TotalAvailableMinutes7D != 180 {
 		t.Fatalf("first page summary = %+v", first.Summary)
 	}
-	wantCursor := ListCursor{CreatedAt: 100, UserID: 9}
-	if first.Next == nil || *first.Next != wantCursor {
-		t.Fatalf("next = %+v, want %+v", first.Next, wantCursor)
+	wantCursor := testListCursor(t, listPosition{CreatedAt: 100, UserID: 9})
+	if first.NextCursor == nil || *first.NextCursor != wantCursor {
+		t.Fatalf("next = %v, want %s", first.NextCursor, wantCursor)
 	}
 	saveListProfile(t, s, 8, 100, "eight")
 	saveListProfile(t, s, 15, 100, "fifteen")
@@ -126,24 +133,25 @@ func TestListAcrossProfileWrites(t *testing.T) {
 	if _, err := s.UpdateListing(t.Context(), 7, ListingPatch{Tags: &edited}); err != nil {
 		t.Fatal(err)
 	}
-	second := expectListPage(t, s, 2, first.Next, 8, 7)
+	next := ListQuery{Limit: 2, Cursor: *first.NextCursor}
+	second := expectListPage(t, s, next, 8, 7)
 	if second.Summary.ListedUserCount != 5 || second.Summary.TotalAvailableMinutes7D != 300 {
 		t.Fatalf("summary after listing two more sellers = %+v", second.Summary)
 	}
-	if second.Next != nil || !slices.Equal(second.Items[1].Tags, []string{"edited"}) {
+	if second.NextCursor != nil || !slices.Equal(second.Items[1].Tags, []string{"edited"}) {
 		t.Fatalf("after edits: %+v", second)
 	}
-	expectListPage(t, s, 2, nil, 15, 12)
+	expectListPage(t, s, ListQuery{Limit: 2}, 15, 12)
 
-	if _, err := s.db.ExecContext(t.Context(), "DELETE FROM profiles WHERE user_id = ?", first.Next.UserID); err != nil {
+	if _, err := s.db.ExecContext(t.Context(), "DELETE FROM profiles WHERE user_id = ?", first.Items[1].UserID); err != nil {
 		t.Fatal(err)
 	}
-	expectListPage(t, s, 2, first.Next, 8, 7)
-	end := expectListPage(t, s, 2, &ListCursor{CreatedAt: 100, UserID: 7})
+	expectListPage(t, s, next, 8, 7)
+	end := expectListPage(t, s, ListQuery{Limit: 2, Cursor: testListCursor(t, listPosition{CreatedAt: 100, UserID: 7})})
 	if end.Summary.ListedUserCount != 4 || end.Summary.TotalAvailableMinutes7D != 240 {
 		t.Fatalf("empty page summary after deleting a seller = %+v", end.Summary)
 	}
-	if end.Items == nil || end.Next != nil {
+	if end.Items == nil || end.NextCursor != nil {
 		t.Fatalf("exhausted page = %+v", end)
 	}
 }

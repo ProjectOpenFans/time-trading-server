@@ -34,6 +34,10 @@ func SupportedCities() []string {
 	return []string{"北京", "上海", "深圳", "杭州", "香港"}
 }
 
+func validGender(gender string) bool {
+	return gender == "male" || gender == "female"
+}
+
 type Profile struct {
 	UserID int64 `json:"user_id"`
 	Identity
@@ -71,7 +75,7 @@ func (in Identity) normalize() (Identity, error) {
 	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || !validHTTPURL(in.Avatar) {
 		return Identity{}, ErrInvalidRequest
 	}
-	if in.Gender != "male" && in.Gender != "female" {
+	if !validGender(in.Gender) {
 		return Identity{}, ErrInvalidRequest
 	}
 	if !slices.Contains(SupportedCities(), in.City) {

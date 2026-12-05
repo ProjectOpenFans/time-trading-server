@@ -83,8 +83,12 @@ type Window struct {
 }
 
 func NextSevenDays(now time.Time) Window {
+	return Window{From: now, To: beijingMidnight(now, 7)}
+}
+
+func beijingMidnight(now time.Time, daysAhead int) time.Time {
 	local := now.In(time.FixedZone("北京时间", 8*60*60))
-	return Window{From: now, To: time.Date(local.Year(), local.Month(), local.Day()+7, 0, 0, 0, 0, local.Location())}
+	return time.Date(local.Year(), local.Month(), local.Day()+daysAhead, 0, 0, 0, 0, local.Location())
 }
 
 func TotalMinutes(slots []Slot) int64 {

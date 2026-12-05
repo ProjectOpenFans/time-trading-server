@@ -179,7 +179,8 @@ form.addEventListener("input", ({ target }) => {
   if (target.name === "bookingId") field("expected_version").value = "";
   if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
   if (target.name === "text") field("client_message_id").value = "";
-  if (["role", "status", "request_status", "scene_filter", "limit", "cursor"].includes(target.name)) {
+  const { names } = selectedRequest();
+  if (names.includes("cursor") && names.includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
     setNextCursor("");
   }
@@ -252,7 +253,7 @@ function buildRequest(method, pattern, names) {
   for (const name of names) {
     if (method === "GET") {
       const value = field(name).type === "datetime-local" ? readValue(name) : field(name).value;
-      const queryName = {request_status: "status", scene_filter: "scene"}[name] ?? name;
+      const queryName = {request_status: "status", scene_filter: "scene", filter_city: "city", filter_gender: "gender"}[name] ?? name;
       if (value !== "") query.set(queryName, value);
     } else {
       const value = readValue(name);

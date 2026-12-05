@@ -1,13 +1,12 @@
 package httpapi
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -125,23 +124,42 @@ func TestUserListPageSizesAndCursor(t *testing.T) {
 		size  int
 	}{{"", 20}, {"?limit=50", 50}, {"?limit=01", 1}} {
 		cursor := readPage(tc.query, sellerCount, tc.size)
-		if cursor == nil {
+		if cursor == nil || *cursor == "" {
 			t.Fatalf("%s: missing cursor", tc.query)
 		}
-		raw, err := base64.RawURLEncoding.Strict().DecodeString(*cursor)
-		if err != nil || len(raw) != 16 {
-			t.Fatalf("invalid cursor %q", *cursor)
-		}
-		if int64(binary.BigEndian.Uint64(raw[:8])) != createdAt || binary.BigEndian.Uint64(raw[8:]) != uint64(sellerCount-tc.size+1) {
-			t.Fatalf("%s: unexpected cursor payload %x", tc.query, raw)
-		}
 		remaining := sellerCount - tc.size
-		if next := readPage("?limit=50&cursor="+*cursor, remaining, remaining); next != nil {
+		if next := readPage("?sort=default&limit=50&cursor="+*cursor, remaining, remaining); next != nil {
 			t.Fatalf("%s: unexpected cursor on last page %q", tc.query, *next)
 		}
 	}
-	if next := readPage("?limit=1&cursor="+*encodeCursor(createdAt, 1), 0, 0); next != nil {
+	if next := readPage("?limit=1&max_hourly_rate_cents=0", 0, 0); next != nil {
 		t.Fatalf("unexpected cursor on empty page %q", *next)
+	}
+	criteria := url.Values{
+		"sort": {"hourly_rate_asc"}, "city": {"上海"}, "gender": {"male"},
+		"min_hourly_rate_cents": {"20000"}, "max_hourly_rate_cents": {"20000"}, "limit": {"1"},
+	}
+	cursor := readPage("?"+criteria.Encode(), sellerCount, 1)
+	if cursor == nil {
+		t.Fatal("missing filtered cursor")
+	}
+	criteria.Set("cursor", *cursor)
+	criteria.Set("limit", "50")
+	criteria.Set("min_hourly_rate_cents", "020000")
+	if next := readPage("?"+criteria.Encode(), sellerCount-1, sellerCount-1); next != nil {
+		t.Fatalf("unexpected cursor on last filtered page %q", *next)
+	}
+	for key, changed := range map[string]string{
+		"sort": "hourly_rate_desc", "city": "香港", "gender": "female",
+		"min_hourly_rate_cents": "19999", "max_hourly_rate_cents": "20001", "cursor": *cursor + "\n",
+	} {
+		t.Run("changed_"+key, func(t *testing.T) {
+			original := criteria.Get(key)
+			criteria.Set(key, changed)
+			resp := profileRequest(router, "GET", usersPath+"?"+criteria.Encode(), "", nil, "")
+			criteria.Set(key, original)
+			expectAuthError(t, resp, 400, "invalid_request")
+		})
 	}
 }
 
@@ -202,10 +220,14 @@ func TestUserListInvalidQuery(t *testing.T) {
 		"limit", "limit=", "limit=0", "limit=51", "limit=-1", "limit=+1", "limit=%2B1",
 		"limit=1%20", "limit=1.0", "limit=１", "limit=99999999999999999999999",
 		"limit=1&limit=1", "limit=2&sort=recent", "limit=2&cursor=%ZZ", "limit=2;cursor=x",
-		"cursor", "cursor=", "cursor=" + cursor + "&cursor=" + cursor, "cursor=" + cursor + "%3D%3D",
+		"cursor", "cursor=", "cursor=" + cursor, "cursor=" + cursor + "&cursor=" + cursor, "cursor=" + cursor + "%3D%3D",
 		"cursor=" + cursor[:20], "cursor=" + cursor + "AA", "cursor=" + cursor + "%0A",
 		"cursor=" + strings.Repeat("!", 22), "cursor=" + cursor[:21] + "R",
 		"cursor=AAAAAAAAAAAAAAAAAAAAAA", "cursor=_____________________w",
+		"sort=", "sort=default&sort=available_today", "city=", "city=广州", "city=上海&city=香港",
+		"gender=", "gender=other", "gender=male&gender=female",
+		"min_hourly_rate_cents=-1", "max_hourly_rate_cents=-1", "min_hourly_rate_cents=1.5", "max_hourly_rate_cents=",
+		"min_hourly_rate_cents=2&max_hourly_rate_cents=1", "max_hourly_rate_cents=9223372036854775808",
 	} {
 		t.Run(query, func(t *testing.T) {
 			resp := profileRequest(router, "GET", usersPath+"?"+query, "", nil, "")
@@ -239,8 +261,18 @@ func TestUserListMethodNotAllowed(t *testing.T) {
 
 func TestUserListTagReadFailure(t *testing.T) {
 	router, db := authRouter(t, false)
-	cookie, _ := profileAccountWithHandle(t, router, "test@example.com", "MING")
+	cookie, id := profileAccountWithHandle(t, router, "test@example.com", "MING")
 	createTestListing(t, router, cookie, sampleListingRequest())
+	other, _ := profileAccountWithHandle(t, router, "other@example.com", "OTHER")
+	createTestListing(t, router, other, sampleListingRequest())
+	first := profileRequest(router, "GET", usersPath+"?limit=1", "", nil, "")
+	var page profile.ListPage
+	if err := json.Unmarshal(first.Body.Bytes(), &page); err != nil || first.Code != 200 || page.NextCursor == nil {
+		t.Fatalf("first page: %d %s", first.Code, first.Body)
+	}
+	if _, err := db.ExecContext(t.Context(), "DELETE FROM seller_listings WHERE user_id = ?", id); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.ExecContext(t.Context(), "DROP TABLE listing_tags"); err != nil {
 		t.Fatal(err)
 	}
@@ -249,8 +281,7 @@ func TestUserListTagReadFailure(t *testing.T) {
 	if strings.Contains(resp.Body.String(), "listing_tags") {
 		t.Fatalf("database details in response: %s", resp.Body.String())
 	}
-	const cursorAtEpoch = "AAAAAAAAAAAAAAAAAAAAAQ"
-	empty := profileRequest(router, "GET", usersPath+"?cursor="+cursorAtEpoch, "", nil, "")
+	empty := profileRequest(router, "GET", usersPath+"?cursor="+*page.NextCursor, "", nil, "")
 	if empty.Code != 200 {
 		t.Fatalf("empty page should skip the tag query: %d %s", empty.Code, empty.Body.String())
 	}

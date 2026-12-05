@@ -196,6 +196,25 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		if !hasZero || total == 0 || discovery.Summary.ListedUserCount != len(discovery.Items) || discovery.Summary.TotalAvailableMinutes7D != total {
 			t.Fatalf("unexpected seeded discovery cards and summary: %+v", discovery)
 		}
+		for _, tc := range []struct {
+			query   url.Values
+			handles []string
+		}{
+			{url.Values{"min_hourly_rate_cents": {"30000"}, "sort": {"hourly_rate_asc"}}, []string{"QIAOYI", "ZHOU"}},
+			{url.Values{"max_hourly_rate_cents": {"18000"}}, []string{"XIAOLIN"}},
+			{url.Values{"min_hourly_rate_cents": {"20000"}, "max_hourly_rate_cents": {"20000"}, "city": {"香港"}, "gender": {"female"}}, []string{"HARBOUR"}},
+			{url.Values{"city": {"上海"}, "gender": {"male"}}, nil},
+		} {
+			var filtered profile.ListPage
+			requestSeedJSON(t, h, http.MethodGet, "/api/users?"+tc.query.Encode(), nil, nil, &filtered)
+			var handles []string
+			for _, card := range filtered.Items {
+				handles = append(handles, card.Handle)
+			}
+			if !slices.Equal(handles, tc.handles) || filtered.NextCursor != nil || filtered.Summary.ListedUserCount != discovery.Summary.ListedUserCount {
+				t.Fatalf("seeded discovery %s: handles %v, page %+v", tc.query.Encode(), handles, filtered)
+			}
+		}
 		return nil
 	})
 	if err != nil {

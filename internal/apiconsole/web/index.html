@@ -53,7 +53,7 @@
               <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
               <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar">保存基础资料</option>
-              <option data-route="GET /api/users" data-fields="limit cursor">发现页人卡与全站七天统计</option>
+              <option data-route="GET /api/users" data-fields="sort min_hourly_rate_cents max_hourly_rate_cents filter_city filter_gender limit cursor">发现页人卡与全站七天统计</option>
               <option data-route="GET /api/users/search" data-fields="query">搜索已上架用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
             </optgroup>
@@ -146,6 +146,11 @@
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
           <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="awaiting_payment">等付款</option><option value="accepted">已成交</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option></select></label>
+          <label>发现页排序<select name="sort"><option value="default">综合</option><option value="available_today">今天有空</option><option value="newly_listed">刚上架</option><option value="minutes_7d_desc">时间最多</option><option value="hourly_rate_asc">价格最低</option><option value="hourly_rate_desc">价格最高</option></select></label>
+          <label>最低时价（分）<input name="min_hourly_rate_cents" type="number" min="0" step="1"></label>
+          <label>最高时价（分）<input name="max_hourly_rate_cents" type="number" min="0" step="1"></label>
+          <label>城市筛选<select name="filter_city"><option value="">全部城市</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+          <label>性别筛选<select name="filter_gender"><option value="">全部</option><option value="male">男</option><option value="female">女</option></select></label>
           <label>每页条数<input name="limit" type="number" step="any" value="20"></label>
           <label>分页游标<input name="cursor" placeholder="留空从第一页开始"></label>
           <label>查询起点（北京时间）<input name="from" type="datetime-local" step="any"></label>

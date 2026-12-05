@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -24,51 +25,59 @@ func (h profileHandlers) search(c *gin.Context) {
 }
 
 func (h profileHandlers) list(c *gin.Context) {
-	limit, after, err := parseUserListQuery(c.Request.URL.RawQuery)
+	query, err := parseUserListQuery(c.Request.URL.RawQuery)
 	if err != nil {
 		writeProfileError(c, err)
 		return
 	}
-	page, err := h.service.List(c.Request.Context(), limit, after)
+	page, err := h.service.List(c.Request.Context(), query)
 	if err != nil {
 		writeProfileError(c, err)
 		return
-	}
-	var next *string
-	if page.Next != nil {
-		next = encodeCursor(page.Next.CreatedAt, page.Next.UserID)
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"items": page.Items, "next_cursor": next, "summary": page.Summary})
+	c.JSON(http.StatusOK, page)
 }
 
-func parseUserListQuery(raw string) (int, *profile.ListCursor, error) {
+func parseUserListQuery(raw string) (profile.ListQuery, error) {
+	query := profile.ListQuery{Limit: 20}
 	values, err := url.ParseQuery(raw)
 	if err != nil {
-		return 0, nil, profile.ErrInvalidRequest
+		return query, profile.ErrInvalidRequest
 	}
-	limit := 20
-	var after *profile.ListCursor
 	for key, entries := range values {
-		if len(entries) != 1 {
-			return 0, nil, profile.ErrInvalidRequest
+		if len(entries) != 1 || entries[0] == "" {
+			return query, profile.ErrInvalidRequest
 		}
+		value := entries[0]
 		switch key {
 		case "limit":
-			size, ok := parseListLimit(entries[0], profile.MaxListLimit)
+			size, ok := parseListLimit(value, profile.MaxListLimit)
 			if !ok {
-				return 0, nil, profile.ErrInvalidRequest
+				return query, profile.ErrInvalidRequest
 			}
-			limit = size
+			query.Limit = size
 		case "cursor":
-			created, id, ok := decodeCursor(entries[0])
-			if !ok {
-				return 0, nil, profile.ErrInvalidRequest
+			query.Cursor = value
+		case "sort":
+			query.Sort = profile.ListSort(value)
+		case "city":
+			query.City = value
+		case "gender":
+			query.Gender = value
+		case "min_hourly_rate_cents", "max_hourly_rate_cents":
+			cents, err := strconv.ParseUint(value, 10, 63)
+			if err != nil {
+				return query, profile.ErrInvalidRequest
 			}
-			after = &profile.ListCursor{CreatedAt: created, UserID: id}
+			if key == "min_hourly_rate_cents" {
+				query.MinHourlyRateCents = int64(cents)
+			} else {
+				query.MaxHourlyRateCents = new(int64(cents))
+			}
 		default:
-			return 0, nil, profile.ErrInvalidRequest
+			return query, profile.ErrInvalidRequest
 		}
 	}
-	return limit, after, nil
+	return query, nil
 }

@@ -3,6 +3,7 @@ package profile
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -10,11 +11,6 @@ import (
 )
 
 const MaxListLimit = 50
-
-type ListCursor struct {
-	CreatedAt int64
-	UserID    int64
-}
 
 type ListItem struct {
 	UserID int64 `json:"user_id"`
@@ -31,17 +27,21 @@ type DiscoverySummary struct {
 }
 
 type ListPage struct {
-	Items   []ListItem
-	Next    *ListCursor
-	Summary DiscoverySummary
+	Items      []ListItem       `json:"items"`
+	NextCursor *string          `json:"next_cursor"`
+	Summary    DiscoverySummary `json:"summary"`
 }
 
-func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListPage, error) {
-	if limit < 1 || limit > MaxListLimit {
+func (s *Service) List(ctx context.Context, query ListQuery) (ListPage, error) {
+	if query.Sort == "" {
+		query.Sort = SortDefault
+	}
+	if query.Limit < 1 || query.Limit > MaxListLimit || !query.valid() {
 		return ListPage{}, ErrInvalidRequest
 	}
-	if after != nil && after.UserID <= 0 {
-		return ListPage{}, ErrInvalidRequest
+	after, err := query.readCursor(query.Cursor)
+	if err != nil {
+		return ListPage{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -50,82 +50,81 @@ func (s *Service) List(ctx context.Context, limit int, after *ListCursor) (ListP
 	defer tx.Rollback()
 
 	now := s.now().UTC()
-	page, err := readListPage(ctx, tx, limit, after)
+	sellers, err := readListedSellers(ctx, tx)
 	if err != nil {
 		return ListPage{}, err
 	}
-	if err := loadListTags(ctx, tx, page.Items); err != nil {
-		return ListPage{}, err
+	ids := make([]int64, len(sellers))
+	for i, seller := range sellers {
+		ids[i] = seller.UserID
 	}
-	ids, err := listedUserIDs(ctx, tx)
+	free, err := calendar.WeekAvailabilityByUser(ctx, tx, ids, now)
 	if err != nil {
 		return ListPage{}, err
 	}
-	minutes, err := calendar.SevenDayMinutesByUser(ctx, tx, ids, now)
+	pageIDs, next, err := query.pageIDs(sellers, free, after)
 	if err != nil {
+		return ListPage{}, err
+	}
+	items, err := readListItems(ctx, tx, pageIDs, free)
+	if err != nil {
+		return ListPage{}, err
+	}
+	if err := loadListTags(ctx, tx, items); err != nil {
 		return ListPage{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return ListPage{}, err
 	}
-	page.Summary = DiscoverySummary{ListedUserCount: len(ids), AsOf: now}
-	for _, available := range minutes {
-		page.Summary.TotalAvailableMinutes7D += available
+	summary := DiscoverySummary{ListedUserCount: len(sellers), AsOf: now}
+	for _, week := range free {
+		summary.TotalAvailableMinutes7D += week.Minutes
 	}
-	for i := range page.Items {
-		page.Items[i].AvailableMinutes7D = minutes[page.Items[i].UserID]
-	}
-	return page, nil
+	return ListPage{Items: items, NextCursor: next, Summary: summary}, nil
 }
 
-func listedUserIDs(ctx context.Context, tx *sql.Tx) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT user_id FROM seller_listings")
+func readListedSellers(ctx context.Context, tx *sql.Tx) ([]listedSeller, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT p.user_id, p.created_at, l.first_listed_at, l.expected_hourly_rate_cents,
+		p.city, p.gender`+listedProfilesFrom)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []int64
+	var sellers []listedSeller
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var seller listedSeller
+		if err := rows.Scan(&seller.UserID, &seller.CreatedAt, &seller.FirstListedAt, &seller.HourlyRateCents, &seller.City, &seller.Gender); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		sellers = append(sellers, seller)
 	}
-	return ids, rows.Err()
+	return sellers, rows.Err()
 }
 
-func readListPage(ctx context.Context, tx *sql.Tx, limit int, after *ListCursor) (ListPage, error) {
-	query := "SELECT " + publicProfileColumns + listedProfilesFrom
-	var args []any
-	if after != nil {
-		query += ` WHERE (p.created_at, p.user_id) < (?, ?)`
-		args = append(args, after.CreatedAt, after.UserID)
+func readListItems(ctx context.Context, tx *sql.Tx, ids []int64, free map[int64]calendar.WeekAvailability) ([]ListItem, error) {
+	items := make([]ListItem, 0, len(ids))
+	if len(ids) == 0 {
+		return items, nil
 	}
-	query += ` ORDER BY p.created_at DESC, p.user_id DESC LIMIT ?`
-	args = append(args, limit+1)
-
-	rows, err := tx.QueryContext(ctx, query, args...)
+	raw, err := json.Marshal(ids)
 	if err != nil {
-		return ListPage{}, err
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+publicProfileColumns+listedProfilesFrom+
+		` JOIN json_each(?) page ON page.value = p.user_id ORDER BY page.key`, string(raw))
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
-
-	page := ListPage{Items: make([]ListItem, 0, limit)}
-	var last ListCursor
 	for rows.Next() {
-		if len(page.Items) == limit {
-			page.Next = &last
-			continue
-		}
 		p, err := scanPublicProfile(rows)
 		if err != nil {
-			return ListPage{}, err
+			return nil, err
 		}
-		page.Items = append(page.Items, ListItem{UserID: p.UserID, Identity: p.Identity, ListingFields: p.ListingFields, HasListed: p.HasListed})
-		last = ListCursor{CreatedAt: p.CreatedAt.Unix(), UserID: p.UserID}
+		items = append(items, ListItem{UserID: p.UserID, Identity: p.Identity, ListingFields: p.ListingFields,
+			HasListed: p.HasListed, AvailableMinutes7D: free[p.UserID].Minutes})
 	}
-	return page, rows.Err()
+	return items, rows.Err()
 }
 
 func loadListTags(ctx context.Context, tx *sql.Tx, items []ListItem) error {

@@ -197,6 +197,26 @@
         "expected_hourly_rate_cents": 80000,
         "availabilities": [{"days_ahead": 2, "start_hour": 5, "end_hour": 8}]
       }
+    },
+    {
+      "key": "guide",
+      "email": "guide@example.test",
+      "profile": {
+        "handle": "HARBOUR",
+        "nickname": "阿晴",
+        "city": "香港",
+        "gender": "female",
+        "avatar": "https://placehold.co/128x128/png?text=Harbour"
+      },
+      "listing": {
+        "bio": "陪你走读香港旧街区。",
+        "tags": ["城市漫步", "建筑"],
+        "expected_hourly_rate_cents": 20000,
+        "availabilities": [
+          {"days_ahead": 0, "start_hour": 9, "end_hour": 24},
+          {"days_ahead": 1, "start_hour": 10, "end_hour": 12}
+        ]
+      }
     }
   ],
   "buy_requests": [

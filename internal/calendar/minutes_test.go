@@ -34,13 +34,14 @@ func TestSevenDayMinutesMatchPublicSlotsAcrossBeijingMidnight(t *testing.T) {
 		}
 	}
 	midnight := day.AddDate(0, 0, 1)
+	open(2, midnight.Add(-5*time.Minute), midnight.Add(5*time.Minute), "")
 	for _, tc := range []struct {
-		now, until time.Time
-		minutes    int64
+		now, until    time.Time
+		first, second WeekAvailability
 	}{
-		{midnight.Add(-5*time.Minute - 30*time.Second), end, 55},
-		{midnight.Add(-5*time.Minute + time.Second), end, 50},
-		{midnight, end.AddDate(0, 0, 1), 130},
+		{midnight.Add(-5*time.Minute - 30*time.Second), end, WeekAvailability{55, true}, WeekAvailability{30, true}},
+		{midnight.Add(-5*time.Minute + time.Second), end, WeekAvailability{50, false}, WeekAvailability{29, false}},
+		{midnight, end.AddDate(0, 0, 1), WeekAvailability{130, false}, WeekAvailability{25, true}},
 	} {
 		t.Run(tc.now.Format("15-04-05"), func(t *testing.T) {
 			now := tc.now.UTC()
@@ -53,14 +54,14 @@ func TestSevenDayMinutesMatchPublicSlotsAcrossBeijingMidnight(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer tx.Rollback()
-			minutes, err := SevenDayMinutesByUser(ctx, tx, []int64{1, 2}, now)
+			free, err := WeekAvailabilityByUser(ctx, tx, []int64{1, 2}, now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for id, want := range map[int64]int64{1: tc.minutes, 2: 20} {
+			for id, want := range map[int64]WeekAvailability{1: tc.first, 2: tc.second} {
 				public, err := PublicSlots(ctx, tx, id, window, now)
-				if err != nil || TotalMinutes(public) != want || minutes[id] != want {
-					t.Fatalf("user %d: discovery %d, public slots %+v, error %v, want %d minutes", id, minutes[id], public, err, want)
+				if err != nil || TotalMinutes(public) != want.Minutes || free[id] != want {
+					t.Fatalf("user %d: discovery %+v, public slots %+v, error %v, want %+v", id, free[id], public, err, want)
 				}
 			}
 		})

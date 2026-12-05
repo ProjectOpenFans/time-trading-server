@@ -7,16 +7,22 @@ import (
 	"time"
 )
 
-func SevenDayMinutesByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now time.Time) (map[int64]int64, error) {
-	minutes := make(map[int64]int64, len(userIDs))
+type WeekAvailability struct {
+	Minutes        int64
+	AvailableToday bool
+}
+
+func WeekAvailabilityByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now time.Time) (map[int64]WeekAvailability, error) {
+	byUser := make(map[int64]WeekAvailability, len(userIDs))
 	if len(userIDs) == 0 {
-		return minutes, nil
+		return byUser, nil
 	}
 	ids, err := json.Marshal(userIDs)
 	if err != nil {
 		return nil, err
 	}
 	window := NextSevenDays(now)
+	tomorrow := beijingMidnight(now, 1)
 	from, to := window.From.Unix(), window.To.Unix()
 	rows, err := tx.QueryContext(ctx, `
 		WITH users_in_scope(id) AS (SELECT value FROM json_each(?))
@@ -37,9 +43,13 @@ func SevenDayMinutesByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now
 	var currentID int64
 	var rules Rules
 	var occupied []Slot
-	saveMinutes := func() {
+	saveAvailability := func() {
 		if currentID != 0 {
-			minutes[currentID] = TotalMinutes(window.availableSlots(rules.openSlots(), occupied...))
+			free := window.availableSlots(rules.openSlots(), occupied...)
+			byUser[currentID] = WeekAvailability{
+				Minutes:        TotalMinutes(free),
+				AvailableToday: len(free) > 0 && tomorrow.Sub(free[0].StartAt) >= minSlotDuration,
+			}
 		}
 	}
 	for rows.Next() {
@@ -49,7 +59,7 @@ func SevenDayMinutesByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now
 			return nil, err
 		}
 		if userID != currentID {
-			saveMinutes()
+			saveAvailability()
 			currentID = userID
 			rules = Rules{}
 			occupied = nil
@@ -68,6 +78,6 @@ func SevenDayMinutesByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	saveMinutes()
-	return minutes, nil
+	saveAvailability()
+	return byUser, nil
 }
