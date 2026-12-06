@@ -15,6 +15,7 @@ const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
 const discoverySummary = document.getElementById("discovery-summary");
+const tradeSummary = document.getElementById("trade-summary");
 const editAvailabilities = document.getElementById("edit-availabilities");
 const boundBookings = document.getElementById("bound-bookings");
 const buyRequestLinks = document.getElementById("buy-request-links");
@@ -39,6 +40,7 @@ function resetPreview(requestLabel, status, keepPanel) {
   responseBody.textContent = "";
   responseBody.hidden = true;
   discoverySummary.hidden = true;
+  tradeSummary.hidden = true;
   editAvailabilities.replaceChildren();
   boundBookings.replaceChildren();
   buyRequestLinks.replaceChildren();
@@ -255,7 +257,7 @@ function buildRequest(method, pattern, names) {
   for (const name of names) {
     if (method === "GET") {
       const value = field(name).type === "datetime-local" ? readValue(name) : field(name).value;
-      const queryName = {request_status: "status", scene_filter: "scene", filter_city: "city", filter_gender: "gender"}[name] ?? name;
+      const queryName = {booking_group: "group", request_group: "group", booking_sort: "sort", request_sort: "sort", request_status: "status", scene_filter: "scene", filter_city: "city", filter_gender: "gender"}[name] ?? name;
       if (value !== "") query.set(queryName, value);
     } else {
       const value = readValue(name);
@@ -309,7 +311,28 @@ function showAvailabilityEdits(calendar) {
   for (const d of calendar.date_overrides) editDate(d, "inherit", d.state === "available" ? "调整当次开放" : "调整当次关闭");
 }
 
+function bookingLink(card) {
+  const button = document.createElement("button");
+  button.type = "button";
+  const id = JSON.stringify(card.id);
+  button.textContent = "#" + id + " " + card.title;
+  button.addEventListener("click", () => {
+    operation.selectedIndex = operation.querySelector('[data-route="GET /api/bookings/:bookingId"]').index;
+    selectOperation();
+    field("bookingId").value = id;
+    form.requestSubmit();
+  });
+  boundBookings.append(button);
+}
+
 function applyResponse(method, pattern, data) {
+  if (pattern === "/api/trade-management/summary") {
+    const counts = data.bookings.counts;
+    tradeSummary.textContent = "需关注 " + data.attention_count + " 笔，谈判中 " + counts.negotiating + " 笔，已成交 " + counts.booked + " 笔，已结束 " + counts.ended + " 笔";
+    tradeSummary.hidden = false;
+  }
+  if (pattern === "/api/trade-management/bookings") data.items.forEach(bookingLink);
+  if (pattern === "/api/trade-management/buy-requests/:id") data.bookings.forEach(bookingLink);
   if (pattern === "/api/users") {
     const {listed_user_count, total_available_minutes_7d} = data.summary;
     discoverySummary.textContent = listed_user_count + " 人上架，本周可交易 " + total_available_minutes_7d + " 分钟";
@@ -333,14 +356,14 @@ function applyResponse(method, pattern, data) {
     field("id").value = JSON.stringify(data.buy_request.id);
     field("buy_request_id").value = field("id").value;
   }
-  if (pattern === "/api/buy-requests" && data?.items) {
+  if (["/api/buy-requests", "/api/trade-management/buy-requests"].includes(pattern) && data?.items) {
     for (const request of data.items) {
       const button = document.createElement("button");
       button.type = "button";
       const id = JSON.stringify(request.id);
       button.textContent = "#" + id + " " + (request.title || "未命名草稿");
       button.addEventListener("click", () => {
-        operation.selectedIndex = operation.querySelector('[data-route="GET /api/buy-requests/:id"]').index;
+        operation.selectedIndex = operation.querySelector('[data-route="GET ' + pattern + '/:id"]').index;
         selectOperation();
         field("id").value = id;
         form.requestSubmit();

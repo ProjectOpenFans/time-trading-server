@@ -113,6 +113,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		if !single || !weekly || !openDate || !closedDate || !withoutOverrides {
 			t.Fatal("expected one-off and weekly schedules, with open, closed and unset date overrides")
 		}
+		verifySeededTradeManagement(t, h, cookies)
 		var rescheduled, overlapping, awaitingPayment, paid bool
 		type sellerSlot struct {
 			seller int64

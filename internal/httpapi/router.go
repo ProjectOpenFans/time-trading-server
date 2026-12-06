@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/conversation"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/trademanagement"
 )
 
 func NewRouter(db *sql.DB, service *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, secureCookie bool) *gin.Engine {
@@ -36,6 +37,7 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 
 	handlers := authHandlers{service: service, secureCookie: secureCookie}
 	authenticated := requireAuth(service, writeAuthError)
+	registerTradeManagement(router.Group("/api/trade-management", authenticated), trademanagement.New(db))
 	routes := router.Group("/api/auth")
 	writes := routes.Group("", checkOrigin())
 	writes.POST("/register", startSession(handlers, http.StatusCreated, service.RegisterWithClaim))
