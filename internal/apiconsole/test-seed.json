@@ -35,6 +35,24 @@
       ]
     },
     {
+      "label": "街头摄影 · 买家的私有建议卡",
+      "scene": "booking_negotiation", "owner": "buyer", "booking": "street",
+      "messages": [
+        {"client_message_id":"street-focus","text":"我已经写了练习目标，能再把点评方式说具体吗？",
+         "draft_context":{"base_version_no":2,"changes":{"title":"街拍构图练习"}},
+         "reply":{"editor":{"reply":"可以在结束前一起选出两张照片，逐张讨论构图。建议已放在你的私有卡片里。","changes":{"details":"在约定时间练习街拍构图，结束前共同选出两张照片，逐张点评。"}}}}
+      ]
+    },
+    {
+      "label": "街头摄影 · 摄影师自己的谈判室",
+      "scene": "booking_negotiation", "owner":"photographer", "booking":"street", "messages":[]
+    },
+    {
+      "label": "设计面试 · 待付款时询问经纪人",
+      "scene": "booking_negotiation", "owner":"buyer", "booking":"interview",
+      "messages":[{"client_message_id":"interview-payment","text":"现在的合同还能改吗？","reply":{"editor":{"reply":"双方已经签署，当前合同已定稿。你仍可以在这里问我合同和付款问题。"}}}]
+    },
+    {
       "label": "作品集点评 · 买家和设计师的聊天室",
       "scene": "discussion", "owner": "buyer", "booking": "portfolio",
       "messages": [

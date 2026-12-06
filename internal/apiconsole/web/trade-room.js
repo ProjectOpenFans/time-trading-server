@@ -1,3 +1,4 @@
+import {bookingStages} from "./booking.js";
 import {parseLLMJSON} from "./llm.js";
 
 const numberText = value => JSON.stringify(value);
@@ -18,13 +19,15 @@ async function request(path, signal, body) {
   return data;
 }
 
-export function openTradeRoom(root, detail, navigate, onBooking) {
+export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion) {
   const conversation = detail.conversation;
   const discussion = conversation.scene === "discussion";
   const id = numberText(conversation.id);
   const path = "/api/conversations/" + id;
   const abort = new AbortController();
+  const inputs = new Map();
   let cursor = "0";
+  let oldest;
   let acknowledged = BigInt(numberText(detail.self_last_read_message_id ?? 0));
   let visibleThrough = null;
   let reading = false;
@@ -39,16 +42,21 @@ export function openTradeRoom(root, detail, navigate, onBooking) {
   const send = element("button", discussion ? "发送聊天消息" : "询问经纪人");
   const retry = element("button", "重试这条消息的回复");
   const openBooking = element("button", "查看交易详情");
-  for (const button of [send, retry, openBooking]) button.type = "button";
+  const older = element("button", "加载更早消息");
+  older.hidden = !detail.messages.has_more;
+  for (const button of [send, retry, openBooking, older]) button.type = "button";
   send.onclick = () => navigate("send", id);
   retry.onclick = () => navigate("retry", id, numberText(last.id));
   openBooking.onclick = () => navigate("booking", numberText(conversation.booking_id));
-  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, history, error);
+  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, older, history, error);
 
   function controls() {
     send.hidden = state.read_only;
     retry.hidden = discussion || state.read_only || !last?.client_message_id || numberText(last.sender_participant_id) !== numberText(detail.self_participant_id);
-    status.textContent = "交易 #" + numberText(state.booking_id) + " · " + state.booking_status + (state.read_only ? " · 已归档" : "")
+    for (const button of history.querySelectorAll("[data-draft-suggestion]")) {
+      button.hidden = state.read_only || state.booking_status !== "negotiating";
+    }
+    status.textContent = "交易 #" + numberText(state.booking_id) + " · " + (bookingStages[state.booking_status] ?? state.booking_status) + (state.read_only ? " · 已归档" : "")
       + (state.chat_closes_at ? " · 聊天截止 " + new Date(state.chat_closes_at).toLocaleString("zh-CN") : "");
   }
 
@@ -70,7 +78,7 @@ export function openTradeRoom(root, detail, navigate, onBooking) {
   const observer = discussion ? new IntersectionObserver(entries => {
     if (document.hidden) return;
     for (const entry of entries) {
-      if (entry.isIntersecting) {
+      if (entry.isIntersecting && entry.intersectionRect.height > 0 && entry.intersectionRect.width > 0) {
         const observed = parseLLMJSON(entry.target.dataset.message);
         if (visibleThrough === null || idValue(observed) > idValue(visibleThrough)) visibleThrough = observed;
       }
@@ -78,19 +86,54 @@ export function openTradeRoom(root, detail, navigate, onBooking) {
     void markVisible();
   }) : null;
 
+  function renderMessage(m) {
+    const article = element("article");
+    const own = numberText(m.sender_participant_id) === numberText(detail.self_participant_id);
+    article.append(element("strong", own ? "我" : discussion ? "对方" : "经纪人"), element("p", m.text));
+    if (m.client_message_id) inputs.set(numberText(m.id), m.client_message_id);
+    for (const card of m.cards) {
+      if (!discussion && card.type === "contract_draft_patch") {
+        showSuggestion(article, id, () => inputs.get(numberText(m.reply_to_id)), card.data, refreshBooking);
+      }
+    }
+    article.dataset.message = numberText(m.id);
+    observer?.observe(article);
+    return article;
+  }
+
   function append(messages) {
     for (const m of messages) {
       if (idValue(m.id) <= BigInt(cursor)) continue;
-      const article = element("article");
-      const own = numberText(m.sender_participant_id) === numberText(detail.self_participant_id);
-      article.append(element("strong", own ? "我" : discussion ? "对方" : "经纪人"), element("p", m.text));
-      article.dataset.message = numberText(m.id);
-      history.append(article);
-      observer?.observe(article);
-      cursor = article.dataset.message;
+      history.append(renderMessage(m));
+      cursor = numberText(m.id);
+      oldest ??= cursor;
       last = m;
     }
     controls();
+  }
+
+  older.onclick = async () => {
+    older.disabled = true;
+    try {
+      const page = await request(path + "/messages?before_id=" + oldest, abort.signal);
+      if (abort.signal.aborted) return;
+      history.prepend(...page.items.map(renderMessage));
+      if (page.items.length) oldest = numberText(page.items[0].id);
+      older.hidden = !page.has_more;
+      controls();
+    } catch (e) {
+      if (!abort.signal.aborted) error.textContent = e.message;
+    } finally {
+      older.disabled = false;
+    }
+  };
+
+  async function refreshBooking() {
+    const data = await request("/api/bookings/" + numberText(state.booking_id), abort.signal);
+    if (abort.signal.aborted || document.hidden) return;
+    onBooking(data.booking);
+    lastBooking = numberText(data.booking.revision) + "/" + data.booking.status;
+    return data.booking;
   }
 
   async function poll() {
@@ -106,10 +149,7 @@ export function openTradeRoom(root, detail, navigate, onBooking) {
         append(page.items);
         const version = numberText(state.booking_revision) + "/" + state.booking_status;
         if (lastBooking !== version) {
-          const data = await request("/api/bookings/" + numberText(state.booking_id), abort.signal);
-          if (abort.signal.aborted || document.hidden) break;
-          onBooking(data.booking);
-          lastBooking = numberText(data.booking.revision) + "/" + data.booking.status;
+          await refreshBooking();
         }
         more = page.has_more;
       } while (more && !document.hidden);

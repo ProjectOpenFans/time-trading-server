@@ -18,6 +18,9 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		if err != nil {
 			return nil, err
 		}
+		if scene == Negotiation {
+			return prepareNegotiation(ctx, runtime, actor, id, m, state, history)
+		}
 		identity := agent.Actor{UserID: actor.UserID}
 		var agentID string
 		var editor buyrequest.Editor

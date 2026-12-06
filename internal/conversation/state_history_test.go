@@ -28,7 +28,7 @@ type recordedEntry struct {
 
 func sendTurn(t *testing.T, s *Service, a Actor, id int64, key, text string) SendResult {
 	t.Helper()
-	got, err := s.Send(t.Context(), a, id, SendInput{key, text})
+	got, err := s.Send(t.Context(), a, id, SendInput{ClientMessageID: key, Text: text})
 	if err != nil || got.Reply == nil {
 		t.Fatalf("turn %q: reply=%v err=%v", text, got.Reply, err)
 	}
@@ -37,7 +37,7 @@ func sendTurn(t *testing.T, s *Service, a Actor, id int64, key, text string) Sen
 
 func nextHistory(t *testing.T, s *Service, a Actor, id int64) []json.RawMessage {
 	t.Helper()
-	input, err := s.saveUserMessage(t.Context(), a, id, SendInput{"inspect", "核对面板"})
+	input, err := s.saveUserMessage(t.Context(), a, id, SendInput{ClientMessageID: "inspect", Text: "核对面板"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestSlowReplyRecordsOnlyTheAppliedEdit(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := s.Send(t.Context(), a, id, SendInput{"slow", "改成八百，讨论作品集"})
+		result, err := s.Send(t.Context(), a, id, SendInput{ClientMessageID: "slow", Text: "改成八百，讨论作品集"})
 		done <- outcome{result, err}
 	}()
 	wait()

@@ -29,11 +29,11 @@ func TestActionHistoryAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range DefaultLimit + 1 {
-		if _, err := s.Send(ctx, actor, id, SendInput{fmt.Sprint(i), fmt.Sprintf("历史%d", i)}); err != nil {
+		if _, err := s.Send(ctx, actor, id, SendInput{ClientMessageID: fmt.Sprint(i), Text: fmt.Sprintf("历史%d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pending, err := s.Send(ctx, actor, id, SendInput{"chat", "请处理本轮"})
+	pending, err := s.Send(ctx, actor, id, SendInput{ClientMessageID: "chat", Text: "请处理本轮"})
 	if err != nil {
 		t.Fatal(err)
 	}

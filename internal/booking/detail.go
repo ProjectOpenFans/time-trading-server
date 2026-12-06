@@ -205,6 +205,14 @@ func (b *Booking) readVersions(ctx context.Context, q calendar.Executor) error {
 	return nil
 }
 
+func (s *Service) ReadDetail(ctx context.Context, tx *sql.Tx, actor, id int64, now time.Time) (Detail, error) {
+	b, err := s.load(ctx, tx, actor, id, now)
+	if err != nil {
+		return Detail{}, err
+	}
+	return b.Detail(actor), nil
+}
+
 func (s *Service) Get(ctx context.Context, actor, id int64) (Booking, error) {
 	now := s.now().UTC()
 	if err := ProcessDeadlines(ctx, s.db, now); err != nil {

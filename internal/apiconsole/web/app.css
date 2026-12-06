@@ -57,7 +57,7 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
   #fields { grid-template-columns: minmax(0, 1fr); }
   .identity { max-width: 55%; justify-content: flex-end; text-align: right; }
 }
-#conversation-result article, .conversation-card {
+#conversation-result article, #trade-room article, .conversation-card {
   margin-block: .65rem;
   padding: .75rem;
   border: 1px solid var(--line);
@@ -65,10 +65,10 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
   overflow-wrap: anywhere;
 }
 
-#conversation-result p { white-space: pre-wrap; }
+#conversation-result p, #trade-room p { white-space: pre-wrap; }
 .conversation-target-avatar { width: 1.5rem; height: 1.5rem; margin-inline-end: .4rem; border-radius: 50%; object-fit: cover; vertical-align: middle; }
 
 #conversation-result summary { cursor: pointer; font-weight: 600; }
 #conversation-result label { margin-block: .55rem; }
-#conversation-result button { margin: .25rem .35rem .25rem 0; }
+#conversation-result button, #trade-room button { margin: .25rem .35rem .25rem 0; }
 #conversation-result [role=alert], #conversation-result [aria-invalid=true] { color: var(--danger); border-color: var(--danger); }

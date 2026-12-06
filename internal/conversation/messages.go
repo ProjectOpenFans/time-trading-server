@@ -15,15 +15,20 @@ import (
 	"time-trading-server/internal/statechange"
 )
 
-const messageColumns = "id, sender_participant_id, coalesce(client_message_id, ''), coalesce(client_action_id, ''), text, cards, reply_to_id, created_at"
+const messageColumns = "id, sender_participant_id, coalesce(client_message_id, ''), coalesce(client_action_id, ''), text, cards, reply_to_id, created_at, draft_context"
 const visibleMessage = "(client_message_id IS NOT NULL OR client_action_id IS NOT NULL OR reply_to_id IS NOT NULL)"
 
 func scanMessage(row scanner) (Message, error) {
 	var m Message
-	var cards []byte
+	var cards, draft []byte
 	var created int64
-	if err := row.Scan(&m.ID, &m.SenderParticipantID, &m.ClientMessageID, &m.ClientActionID, &m.Text, &cards, &m.ReplyToID, &created); err != nil {
+	if err := row.Scan(&m.ID, &m.SenderParticipantID, &m.ClientMessageID, &m.ClientActionID, &m.Text, &cards, &m.ReplyToID, &created, &draft); err != nil {
 		return Message{}, err
+	}
+	if draft != nil {
+		if err := json.Unmarshal(draft, &m.draft); err != nil {
+			return Message{}, err
+		}
 	}
 	m.CreatedAt = time.UnixMicro(created).UTC()
 	if err := json.Unmarshal(cards, &m.Cards); err != nil {
@@ -78,7 +83,8 @@ func (s *Service) Messages(ctx context.Context, actor Actor, id int64, f Message
 	if f.BeforeID < 0 || (f.AfterID != nil && (*f.AfterID < 0 || f.BeforeID > 0)) || f.Limit < 1 || f.Limit > MaxLimit {
 		return MessagePage{}, ErrInvalid
 	}
-	if err := booking.ProcessDeadlines(ctx, s.db, s.now()); err != nil {
+	at := s.now()
+	if err := booking.ProcessDeadlines(ctx, s.db, at); err != nil {
 		return MessagePage{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -95,7 +101,7 @@ func (s *Service) Messages(ctx context.Context, actor Actor, id int64, f Message
 		return MessagePage{}, err
 	}
 	if tradeScene(scene) {
-		room, err := s.readRoom(ctx, tx, id)
+		room, err := s.readRoom(ctx, tx, id, at)
 		if err != nil {
 			return MessagePage{}, err
 		}
@@ -110,6 +116,7 @@ func lockConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 }
 
 type messageOrigin struct {
+	draft                              string
 	messageID, actionID, actionRequest string
 	replyTo                            *int64
 }
@@ -141,8 +148,8 @@ func insertMessage(ctx context.Context, tx *sql.Tx, id, sender int64, origin mes
 	}
 	now := time.Now().UnixMicro()
 	row := tx.QueryRowContext(ctx, `INSERT INTO conversation_messages
-		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at)
-		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now)
+		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at, draft_context)
+		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, '')) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now, origin.draft)
 	m, err := scanMessage(row)
 	if err != nil {
 		return Message{}, err
@@ -170,18 +177,38 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 	if err != nil {
 		return savedMessage{}, err
 	}
+	draft, err := input.DraftContext.canonical()
+	if err != nil {
+		return savedMessage{}, err
+	}
+	if input.DraftContext != nil && sceneID != Negotiation {
+		return savedMessage{}, ErrInvalid
+	}
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE sender_participant_id = ? AND client_message_id = ?", self.ID, input.ClientMessageID))
 	created := errors.Is(err, sql.ErrNoRows)
 	if created {
 		if err := s.requireWritable(ctx, tx, id); err != nil {
 			return savedMessage{}, err
 		}
-		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID}, ReplyContent{Text: input.Text})
+		if input.DraftContext != nil {
+			d, err := s.negotiationDetail(ctx, tx, actor, id, s.now())
+			if err != nil {
+				return savedMessage{}, err
+			}
+			if _, err = input.DraftContext.terms(d); err != nil {
+				return savedMessage{}, err
+			}
+		}
+		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID, draft: draft}, ReplyContent{Text: input.Text})
 	}
 	if err != nil {
 		return savedMessage{}, err
 	}
-	if m.Text != input.Text {
+	previous, err := m.draft.canonical()
+	if err != nil {
+		return savedMessage{}, err
+	}
+	if m.Text != input.Text || previous != draft {
 		return savedMessage{}, ErrMessageConflict
 	}
 	return commit(tx, savedMessage{message: m, scene: sceneID, created: created})
@@ -238,6 +265,17 @@ func checkRetryCurrent(ctx context.Context, tx *sql.Tx, id, messageID int64) err
 		return err
 	}
 	if latest > messageID || editedAfter >= messageID {
+		return ErrRetrySuperseded
+	}
+	var stale bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM conversation_messages m
+  JOIN booking_conversations link ON link.conversation_id=m.conversation_id JOIN bookings b ON b.id=link.booking_id
+  WHERE m.id=? AND m.draft_context IS NOT NULL AND (b.state!='negotiating' OR
+  json_extract(m.draft_context,'$.base_version_no')!=(SELECT max(version_no) FROM booking_contract_versions WHERE booking_id=b.id)))`, messageID).Scan(&stale)
+	if err != nil {
+		return err
+	}
+	if stale {
 		return ErrRetrySuperseded
 	}
 	return nil

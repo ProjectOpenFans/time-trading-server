@@ -78,7 +78,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 		}
 		return modelAnswer(`{"reply":"已更新时长","pricing":{"duration_minutes":90,"hourly_rate_cents":80000},"draft_changes":{"details":"聊作品集"}}`), nil
 	})
-	r, err := s.Send(ctx, actor, id, SendInput{"rate", "每小时八百"})
+	r, err := s.Send(ctx, actor, id, SendInput{ClientMessageID: "rate", Text: "每小时八百"})
 	if err != nil || r.Reply == nil || len(r.Reply.Cards) != 1 {
 		t.Fatal(r, err)
 	}
@@ -89,7 +89,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		r, err := s.Send(ctx, actor, id, SendInput{"duration", "再加九十分钟"})
+		r, err := s.Send(ctx, actor, id, SendInput{ClientMessageID: "duration", Text: "再加九十分钟"})
 		if err == nil && (r.Reply == nil || len(r.Reply.Cards) != 2) {
 			err = errors.New("missing multi-card reply")
 		}

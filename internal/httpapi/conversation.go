@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
@@ -271,6 +272,8 @@ func writeConversationError(c *gin.Context, err error) {
 	var field buyrequest.FieldError
 	var bound *calendar.BoundBookingsError
 	switch {
+	case errors.Is(err, booking.ErrInvalidBookingState), errors.Is(err, booking.ErrVersionConflict), errors.Is(err, booking.ErrInvalidRequest):
+		writeBookingError(c, err)
 	case errors.As(err, &bound):
 		writeBoundBookings(c, bound)
 	case errors.Is(err, profile.ErrNotFound):
@@ -310,7 +313,7 @@ func writeConversationError(c *gin.Context, err error) {
 	case errors.Is(err, conversation.ErrNotFound):
 		writeError(c, http.StatusNotFound, "conversation_not_found", "未找到这段会话")
 	case errors.Is(err, conversation.ErrMessageConflict):
-		writeError(c, http.StatusConflict, "message_id_conflict", "该消息 ID 已用于其他正文")
+		writeError(c, http.StatusConflict, "message_id_conflict", "该消息 ID 已用于不同的正文或草稿")
 	default:
 		log.Printf("conversation failed: %v", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "服务器内部错误")

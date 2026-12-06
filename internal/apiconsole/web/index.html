@@ -106,7 +106,7 @@
               <option data-route="GET /api/conversations/:conversationId">会话详情与常驻卡片</option>
               <option data-route="DELETE /api/conversations/:conversationId">删除买单会话或退出本次挂牌编辑</option>
               <option data-route="GET /api/conversations/:conversationId/messages" data-fields="before_id after_id limit">翻阅历史或拉取新消息</option>
-              <option data-route="POST /api/conversations/:conversationId/messages" data-fields="text client_message_id">发送消息</option>
+              <option data-route="POST /api/conversations/:conversationId/messages" data-fields="text client_message_id draft_context">发送消息</option>
               <option data-route="PUT /api/conversations/:conversationId/read" data-fields="last_read_message_id">确认聊天室已读位置</option>
               <option data-route="POST /api/conversations/:conversationId/messages/:messageId/retry">重试原消息的经纪人回复</option>
               <option data-route="POST /api/conversations/:conversationId/actions" data-fields="action_type action_data client_action_id">提交会话页面操作</option>
@@ -145,6 +145,7 @@
           <label>筛选场景<select name="scene_filter"><option value="">全部</option><option value="buy_request">发布求购</option><option value="booking_negotiation">我的谈判室</option><option value="discussion">双方讨论</option></select></label>
           <label>读取此消息之前的历史<input name="before_id" type="number" min="1" step="1" placeholder="与 after_id 二选一"></label>
           <label>读取此消息之后的新消息<input name="after_id" type="number" min="0" step="1" placeholder="与 before_id 二选一"></label>
+          <label class="wide">本次发给谈判经纪人的私有草稿（JSON，可留空）<textarea name="draft_context" rows="3" spellcheck="false"></textarea></label>
           <label class="wide">消息正文<textarea name="text" rows="2" required></textarea></label>
           <label class="wide">客户端消息 ID<input name="client_message_id" placeholder="留空自动生成，重试沿用同一 ID"></label>
           <label>来源委托 ID<input name="buy_request_id" type="number" min="1"></label>

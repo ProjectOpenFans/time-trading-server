@@ -2,7 +2,7 @@ import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
 import {clientID, showConversation} from "./conversation.js";
 
-import {rebaseTerms, showBooking} from "./booking.js";
+import {canApplySuggestion, draftContext, rebaseTerms, showBooking} from "./booking.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -44,10 +44,10 @@ function resetPreview(requestLabel, status, keepPanel) {
   responseBody.hidden = true;
   discoverySummary.hidden = true;
   tradeSummary.hidden = true;
-  document.getElementById("booking-detail").replaceChildren();
+  if (!tradeRoom) document.getElementById("booking-detail").replaceChildren();
   editAvailabilities.replaceChildren();
   boundBookings.replaceChildren();
-  buyRequestLinks.replaceChildren();
+  if (!tradeRoom) buyRequestLinks.replaceChildren();
   if (!keepPanel) document.getElementById("conversation-result").replaceChildren();
 }
 
@@ -57,8 +57,59 @@ function field(name) {
 
 let latestContract = null;
 let tradeRoom;
+const sentDrafts = new Map();
+
+function currentDraft(room) {
+  if (latestContract?.room !== room || latestContract.status !== "negotiating") return null;
+  return draftContext(parseExactJSON(field("terms").defaultValue), parseExactJSON(field("terms").value), Number(field("base_version_no").value));
+}
+
+function showSuggestion(article, room, inputKey, patch, refreshBooking) {
+  const section = document.createElement("section");
+  const title = document.createElement("strong");
+  title.textContent = "私有草稿建议 · 基于第 " + patch.base_version_no + " 版";
+  const comparison = document.createElement("pre");
+  comparison.textContent = JSON.stringify(patch.changes, null, 2);
+  const status = document.createElement("p");
+  section.append(title, comparison, status);
+  article.append(section);
+  const apply = actionButton(section, "核对并带入我的草稿", async () => {
+    try {
+      const booking = await refreshBooking();
+      if (!booking) return;
+      const current = currentDraft(room);
+      const sent = sentDrafts.get(room + "/" + inputKey());
+      if (!canApplySuggestion(patch, sent, current, booking.contract.current_version_no)) {
+        status.textContent = booking.status === "negotiating"
+          ? "请逐项核对。原提问时的草稿与当前草稿未能匹配。"
+          : "合同已定稿，建议仅供回看。";
+        const mine = parseExactJSON(field("terms").value);
+        comparison.textContent = JSON.stringify(Object.fromEntries(Object.entries(patch.changes).map(([key, proposed]) =>
+          [key, {"我的草稿": mine[key], "建议": proposed}])), null, 2);
+        if (booking.status === "negotiating") openDraftEditor();
+        return;
+      }
+      field("terms").value = JSON.stringify({...parseExactJSON(field("terms").value), ...patch.changes}, null, 2);
+      status.textContent = "已带入你的草稿。点击「发出新版」后对方可见。";
+      openDraftEditor();
+    } catch (error) {
+      if (error.name !== "AbortError") status.textContent = error.message;
+    }
+  });
+  apply.dataset.draftSuggestion = "";
+}
+
+function openDraftEditor() {
+  chooseRoute("POST /api/bookings/:bookingId/contract-versions");
+  field("terms").focus();
+}
+
+function clearRoomInput() {
+  for (const name of ["text", "client_message_id", "draft_context", "last_read_message_id"]) field(name).value = "";
+}
 
 function closeTradeRoom() {
+  if (tradeRoom) clearRoomInput();
   tradeRoom?.close();
   tradeRoom = null;
 }
@@ -73,6 +124,13 @@ function roomNavigate(action, id, message) {
   field("conversationId").value = id;
   if (action === "send") {
     field("client_message_id").value = field("text").value = "";
+    field("draft_context").value = "";
+    try {
+      const draft = currentDraft(id);
+      if (draft && draft.base_version_no === latestContract.version) field("draft_context").value = JSON.stringify(draft, null, 2);
+    } catch (error) {
+      statusOutput.textContent = "当前草稿无法随问题发送。" + error.message;
+    }
     chooseRoute("POST /api/conversations/:conversationId/messages");
     field("text").focus();
   } else if (action === "retry") {
@@ -84,7 +142,6 @@ function roomNavigate(action, id, message) {
     form.requestSubmit();
   }
 }
-
 
 function refreshDraftReview() {
   const section = document.getElementById("draft-review");
@@ -204,7 +261,8 @@ function resetRegistration(step) {
 
 function selectOperation() {
   const { method, path, names } = selectedRequest();
-  if (tradeRoom && (!path.startsWith("/api/conversations/:conversationId") || tradeRoom.id !== field("conversationId").value)) closeTradeRoom();
+  const editingRoomBooking = path === "/api/bookings/:bookingId/contract-versions" && latestContract?.room === tradeRoom?.id && latestContract?.id === field("bookingId").value;
+  if (tradeRoom && !editingRoomBooking && (!path.startsWith("/api/conversations/:conversationId") || tradeRoom.id !== field("conversationId").value)) closeTradeRoom();
   llmForm?.setActive(path === llmPath);
   const registering = path === registrationPath;
   if (registering && !registrationStep) {
@@ -224,7 +282,7 @@ function selectOperation() {
     input.closest("label").hidden = input.disabled;
   }
   document.getElementById("route").textContent = method + " " + path;
-  sendRequest.textContent = registering ? (collectingAccount ? "下一步" : "完成注册") : "发送请求";
+  sendRequest.textContent = registering ? (collectingAccount ? "下一步" : "完成注册") : path === "/api/bookings/:bookingId/contract-versions" ? "发出新版" : "发送请求";
   registrationBack.hidden = !registering || collectingAccount;
   registrationCancel.hidden = !registering;
   field("cursor").value = "";
@@ -245,6 +303,7 @@ function actionButton(container, text, click) {
   button.textContent = text;
   button.onclick = click;
   container.append(button);
+  return button;
 }
 
 registrationBack.addEventListener("click", () => {
@@ -280,7 +339,7 @@ form.addEventListener("input", ({ target }) => {
   }
   if (["terms", "base_version_no", "bookingId"].includes(target.name)) refreshDraftReview();
   if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
-  if (target.name === "text") field("client_message_id").value = "";
+  if (["text", "draft_context"].includes(target.name)) field("client_message_id").value = "";
   const { names } = selectedRequest();
   if (names.includes("cursor") && names.includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
@@ -328,6 +387,7 @@ examples.addEventListener("click", event => {
 });
 
 function readValue(name) {
+  if (name === "draft_context") return field(name).value.trim() ? parseExactJSON(field(name).value) : undefined;
   if (name === "stop_matching") return field(name).value === "true";
   if (["terms", "allocation", "cancel_booking_ids"].includes(name)) return parseExactJSON(field(name).value);
   const input = field(name);
@@ -463,15 +523,14 @@ function applyResponse(method, pattern, data) {
       tradeRoom = openTradeRoom(document.getElementById("trade-room"), data, roomNavigate, booking => {
         buyRequestLinks.replaceChildren();
         applyResponse("GET", "/api/bookings/:bookingId", {booking});
-      });
+      }, showSuggestion);
     } else if (tradeRoom) {
       void tradeRoom.poll();
     } else {
-    showConversation(root, method, pattern, data, field, (route, send) => {
-      operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
-      selectOperation();
-      if (send) form.requestSubmit();
-    }, Boolean(sellerSessionID));
+      showConversation(root, method, pattern, data, field, (route, send) => {
+        chooseRoute(route);
+        if (send) form.requestSubmit();
+      }, Boolean(sellerSessionID));
     }
     if (sellerSessionID && (method === "DELETE" || savingSeller)) {
       sellerSessionID = "";
@@ -509,6 +568,8 @@ function applyResponse(method, pattern, data) {
     identity.textContent = "当前未登录";
   }
   if ([registrationPath, "/api/auth/login", "/api/auth/logout"].includes(pattern)) {
+    sentDrafts.clear();
+    clearRoomInput();
     resetListingForms();
     clearBookingEditor();
   }
@@ -526,7 +587,9 @@ function applyResponse(method, pattern, data) {
     const version = b.contract.versions.at(-1);
     const {duration_minutes, total_price_cents, ...terms} = version.terms;
     const id = JSON.stringify(b.id);
-    latestContract = {id, version: version.version_no, text: JSON.stringify(terms, null, 2)};
+    if (latestContract?.id === id && latestContract.role === b.role &&
+        BigInt(JSON.stringify(b.revision)) < BigInt(JSON.stringify(latestContract.revision))) return;
+    latestContract = {id, role: b.role, revision: b.revision, room: JSON.stringify(b.negotiation_conversation_id), status: b.status, version: version.version_no, text: JSON.stringify(terms, null, 2)};
     const drafts = field("terms");
     const owner = [id, b.role].join("/");
     if (drafts.dataset.owner !== owner || drafts.value === drafts.defaultValue || drafts.dataset.published === "true") {
@@ -595,6 +658,12 @@ form.addEventListener("submit", async event => {
       request = buildRequest(method, pattern, names);
     }
     const { path, body } = request;
+    if (body?.client_message_id && latestContract?.room === field("conversationId").value) {
+      const key = latestContract.room + "/" + body.client_message_id;
+      if (!sentDrafts.has(key)) {
+        sentDrafts.set(key, body.draft_context ?? {base_version_no: latestContract.version, changes: {}});
+      }
+    }
     if (sellerSessionID && (!pattern.startsWith("/api/conversations/:conversationId") || field("conversationId").value !== sellerSessionID)) {
       await leaveSellerSession();
     }

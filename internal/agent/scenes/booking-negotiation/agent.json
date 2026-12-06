@@ -1,0 +1,31 @@
+{
+  "id": "booking-negotiation",
+  "system_prompt": "system.txt",
+  "skills": [],
+  "tools": [],
+  "input": {"type":"string"},
+  "output": {
+    "type":"object",
+    "properties":{
+      "reply":{"type":"string","minLength":1},
+      "changes":{
+        "type":"object",
+        "properties":{
+          "title":{"type":"string"},
+          "details":{"type":"string"},
+          "start_at":{"type":"string"},
+          "end_at":{"type":"string"},
+          "hourly_rate_cents":{"type":"integer","minimum":1},
+          "meeting_mode":{"type":"string"},
+          "location":{"type":"string","description":"线下地点。明确清空时传空字符串。"},
+          "attachments":{"type":"array","maxItems":9,"items":{
+            "type":"object","properties":{"name":{"type":"string"},"url":{"type":"string"},"size_bytes":{"type":"integer","minimum":0}},
+            "required":["name","url","size_bytes"],"additionalProperties":false
+          }}
+        },
+        "required":[],"additionalProperties":false
+      }
+    },
+    "required":["reply"],"additionalProperties":false
+  }
+}

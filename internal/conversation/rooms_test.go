@@ -151,3 +151,41 @@ func TestUnpaidRoomExpiresWithoutDiscussion(t *testing.T) {
 		t.Fatal(chats, err)
 	}
 }
+
+func TestRoomCreationRollsBackWithBookingAndPayment(t *testing.T) {
+	f := newTradeFixture(t)
+	ctx := t.Context()
+	db := f.chats.db
+	counts := func(rooms, bookings int) {
+		t.Helper()
+		var gotRooms, gotConversations, gotPeople, gotBookings int
+		err := db.QueryRow(`SELECT (SELECT count(*) FROM booking_conversations),(SELECT count(*) FROM conversations),(SELECT count(*) FROM conversation_participants),(SELECT count(*) FROM bookings)`).Scan(&gotRooms, &gotConversations, &gotPeople, &gotBookings)
+		if err != nil || gotRooms != rooms || gotConversations != rooms || gotPeople != rooms*2 || gotBookings != bookings {
+			t.Fatal(gotRooms, gotConversations, gotPeople, gotBookings, err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TRIGGER reject_room BEFORE INSERT ON booking_conversations WHEN NEW.room IN ('seller_agent','discussion') BEGIN SELECT RAISE(ABORT,'room unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	in := booking.Input{BuyRequestID: f.b.BuyRequestID, SellerID: f.seller.UserID, Terms: f.b.LatestOffer.Terms}
+	if _, err := f.bookings.Create(ctx, f.buyer.UserID, in); err == nil {
+		t.Fatal("created booking with a missing private room")
+	}
+	counts(2, 1)
+	f.finalize(t)
+	if _, err := f.bookings.ConfirmPayment(ctx, f.buyer.UserID, f.b.ID, f.b.Version); err == nil {
+		t.Fatal("payment committed without discussion")
+	}
+	held, err := f.bookings.Get(ctx, f.buyer.UserID, f.b.ID)
+	if err != nil || held.Status != booking.AwaitingPayment || held.Version != f.b.Version || held.ChatConversationID != nil {
+		t.Fatal(held, err)
+	}
+	counts(2, 1)
+	if _, err = db.Exec("DROP TRIGGER reject_room"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.bookings.ConfirmPayment(ctx, f.buyer.UserID, f.b.ID, f.b.Version); err != nil {
+		t.Fatal(err)
+	}
+	counts(3, 1)
+}

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
-	"time"
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/buyrequest"
@@ -73,10 +72,10 @@ func (s *Service) create(ctx context.Context, actor Actor, sceneID string) (Deta
 	}
 	defer tx.Rollback()
 	spec := scenes[sceneID]
-	now := time.Now().UnixMicro()
+	now := s.now()
 	var id int64
 	err = tx.QueryRowContext(ctx, "INSERT INTO conversations (scene, title, created_at, last_activity_at) VALUES (?, ?, ?, ?) RETURNING id",
-		sceneID, spec.title, now, now).Scan(&id)
+		sceneID, spec.title, now.UnixMicro(), now.UnixMicro()).Scan(&id)
 	if err != nil {
 		return Detail{}, "", err
 	}
@@ -102,7 +101,7 @@ func (s *Service) create(ctx context.Context, actor Actor, sceneID string) (Deta
 			return Detail{}, "", err
 		}
 	}
-	result, err := s.readDetail(ctx, tx, actor, id)
+	result, err := s.readDetail(ctx, tx, actor, id, now)
 	if err != nil {
 		return Detail{}, "", err
 	}

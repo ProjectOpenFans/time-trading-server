@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/statechange"
@@ -17,7 +18,7 @@ var (
 	ErrInvalid         = errors.New("invalid conversation request")
 	ErrNotFound        = errors.New("conversation not found")
 	ErrReadOnly        = errors.New("conversation is read only")
-	ErrMessageConflict = errors.New("client message ID already used for different text")
+	ErrMessageConflict = errors.New("client message ID already used for different input")
 )
 
 const DefaultLimit = 20
@@ -26,12 +27,14 @@ const MaxLimit = 50
 type Service struct {
 	db           *sql.DB
 	now          func() time.Time
+	bookings     *booking.Service
 	requests     *buyrequest.Service
 	PrepareReply func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
 }
 
 func NewService(db *sql.DB) *Service {
-	return &Service{db: db, now: time.Now, requests: buyrequest.NewService(db, calendar.NewService(db))}
+	calendars := calendar.NewService(db)
+	return &Service{db: db, now: time.Now, bookings: booking.NewService(db, calendars), requests: buyrequest.NewService(db, calendars)}
 }
 
 type Actor struct {
@@ -60,6 +63,7 @@ type Card struct {
 }
 
 type Message struct {
+	draft               *DraftContext
 	ID                  int64     `json:"id"`
 	SenderParticipantID int64     `json:"sender_participant_id"`
 	ClientMessageID     string    `json:"client_message_id,omitempty"`
@@ -111,9 +115,15 @@ type Detail struct {
 	Messages          MessagePage   `json:"messages"`
 }
 
+type DraftContext struct {
+	BaseVersionNo int                  `json:"base_version_no"`
+	Changes       booking.DraftChanges `json:"changes"`
+}
+
 type SendInput struct {
-	ClientMessageID string `json:"client_message_id"`
-	Text            string `json:"text"`
+	DraftContext    *DraftContext `json:"draft_context,omitempty"`
+	ClientMessageID string        `json:"client_message_id"`
+	Text            string        `json:"text"`
 }
 
 type SendResult struct {

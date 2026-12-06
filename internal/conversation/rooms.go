@@ -25,9 +25,9 @@ func (f roomFields) state() RoomState {
 	return state
 }
 
-func (s *Service) readRoom(ctx context.Context, tx *sql.Tx, id int64) (RoomState, error) {
+func (s *Service) readRoom(ctx context.Context, tx *sql.Tx, id int64, at time.Time) (RoomState, error) {
 	var f roomFields
-	err := tx.QueryRowContext(ctx, "SELECT "+roomColumns+roomJoins+" WHERE c.id=?", s.now().UnixMicro(), id).Scan(&f.closed, &f.id, &f.revision, &f.status, &f.closes)
+	err := tx.QueryRowContext(ctx, "SELECT "+roomColumns+roomJoins+" WHERE c.id=?", at.UnixMicro(), id).Scan(&f.closed, &f.id, &f.revision, &f.status, &f.closes)
 	if err != nil {
 		return RoomState{}, err
 	}

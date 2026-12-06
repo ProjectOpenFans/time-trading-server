@@ -59,7 +59,7 @@ func TestSlowReplyKeepsNewerBudget(t *testing.T) {
 			wait, release := holdFirstReply(t, s, `{"reply":"收到","draft_changes":{"details":"聊作品集"},"pricing":`+tc.patch+`}`)
 			done := make(chan error, 1)
 			go func() {
-				result, err := s.Send(ctx, a, id, SendInput{"chat", "先按八百算"})
+				result, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "chat", Text: "先按八百算"})
 				if err == nil && result.Reply == nil {
 					err = errors.New("missing reply")
 				}
@@ -90,7 +90,7 @@ func TestSlowReplyKeepsNewerBudget(t *testing.T) {
 			if tc.action != "patch" && e.Details != "聊作品集" {
 				t.Fatal("lost unrelated edit", e)
 			}
-			next, err := s.Send(ctx, a, id, SendInput{"next", "现在改成八百"})
+			next, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "next", Text: "现在改成八百"})
 			if err != nil || next.Reply == nil {
 				t.Fatal(next, err)
 			}
@@ -107,7 +107,7 @@ func TestRetryAfterDirectDraftEdit(t *testing.T) {
 	ctx := t.Context()
 	d := openChat(t, s, a, BuyRequest)
 	id := d.Conversation.ID
-	pending, err := s.Send(ctx, a, id, SendInput{"old", "改标题"})
+	pending, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "old", Text: "改标题"})
 	if err != nil || pending.Reply != nil {
 		t.Fatal(pending, err)
 	}
@@ -125,7 +125,7 @@ func TestRetryOnlyAppliesToCurrentUnansweredMessage(t *testing.T) {
 	ctx := t.Context()
 	d := openChat(t, s, a, BuyRequest)
 	id := d.Conversation.ID
-	old, err := s.Send(ctx, a, id, SendInput{"old", "改为旧标题"})
+	old, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "old", Text: "改为旧标题"})
 	if err != nil || old.Reply != nil {
 		t.Fatal(old, err)
 	}
@@ -134,7 +134,7 @@ func TestRetryOnlyAppliesToCurrentUnansweredMessage(t *testing.T) {
 		calls++
 		return modelAnswer(`{"reply":"收到","draft_changes":{"title":"新标题"}}`), nil
 	})
-	current, err := s.Send(ctx, a, id, SendInput{"new", "改为新标题"})
+	current, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "new", Text: "改为新标题"})
 	if err != nil || current.Reply == nil {
 		t.Fatal(current, err)
 	}
@@ -151,7 +151,7 @@ func TestRetryOnlyAppliesToCurrentUnansweredMessage(t *testing.T) {
 func TestRetryRechecksSellerPreviewAtCommit(t *testing.T) {
 	s, _, a, id := setupSeller(t)
 	ctx := t.Context()
-	old, err := s.Send(ctx, a, id, SendInput{"old", "加个音乐标签"})
+	old, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "old", Text: "加个音乐标签"})
 	if err != nil || old.Reply != nil {
 		t.Fatal(old, err)
 	}

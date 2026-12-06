@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/conversation"
 )
@@ -124,6 +125,68 @@ func TestConsoleConversationDeletionSamples(t *testing.T) {
 			if reloaded.Code != 200 || strings.Contains(reloaded.Body.String(), fmt.Sprintf(`data-example-conversation="%d"`, id)) || !strings.Contains(reloaded.Body.String(), "data-new-seller") {
 				t.Fatalf("incorrect shortcuts after deleting conversation %d", id)
 			}
+		}
+	})
+}
+
+func TestConsoleTradeRoomSamples(t *testing.T) {
+	withAPIConsoleSession(t, func(h http.Handler, buyer *http.Cookie) {
+		ctx := t.Context()
+		page := serverRequest(ctx, h, "GET", "/api-console", "", nil)
+		for _, part := range []string{"PUT /api/conversations/:conversationId/read", "街头摄影 · 买家的私有建议卡", "作品集点评 · 买家和设计师的聊天室"} {
+			if !strings.Contains(page.Body.String(), part) {
+				t.Error(part)
+			}
+		}
+		script := serverRequest(ctx, h, "GET", "/api-console/trade-room.js", "", nil)
+		if script.Code != 200 || !strings.Contains(script.Header().Get("Content-Type"), "javascript") {
+			t.Fatal(script.Code)
+		}
+		var list struct{ Items []booking.Summary }
+		r := serverRequest(ctx, h, "GET", "/api/bookings", "", buyer)
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &list) != nil {
+			t.Fatal(r.Body)
+		}
+		var checked int
+		for _, b := range list.Items {
+			if b.LatestOffer.Title != "街头摄影入门" && b.LatestOffer.Title != "设计面试练习" && b.LatestOffer.Title != "作品集点评" {
+				continue
+			}
+			var body struct{ Booking booking.Detail }
+			r = serverRequest(ctx, h, "GET", fmt.Sprintf("/api/bookings/%d", b.ID), "", buyer)
+			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &body) != nil {
+				t.Fatal(r.Body)
+			}
+			d := body.Booking
+			room := d.NegotiationConversationID
+			if d.ChatConversationID != nil {
+				room = *d.ChatConversationID
+			}
+			r = serverRequest(ctx, h, "GET", fmt.Sprintf("/api/conversations/%d", room), "", buyer)
+			var chat conversation.Detail
+			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &chat) != nil || len(chat.Messages.Items) != 2 || chat.Conversation.BookingID != d.ID {
+				t.Fatal(r.Body)
+			}
+			switch b.LatestOffer.Title {
+			case "街头摄影入门":
+				cards := chat.Messages.Items[1].Cards
+				var patch conversation.DraftContext
+				if len(cards) != 1 || cards[0].Type != "contract_draft_patch" || json.Unmarshal(cards[0].Data, &patch) != nil || patch.BaseVersionNo != 2 || len(patch.Changes) != 1 || d.Contract.Versions[1].Terms.Title == "街拍构图练习" {
+					t.Fatal(cards, d.Contract)
+				}
+			case "设计面试练习":
+				if chat.Conversation.ReadOnly || chat.Conversation.BookingStatus != "awaiting_payment" || len(chat.Messages.Items[1].Cards) != 0 {
+					t.Fatal(chat)
+				}
+			case "作品集点评":
+				if chat.Conversation.Scene != "discussion" || chat.Conversation.UnreadCount == nil || *chat.Conversation.UnreadCount != 1 {
+					t.Fatal(chat)
+				}
+			}
+			checked++
+		}
+		if checked != 3 {
+			t.Fatal(checked)
 		}
 	})
 }

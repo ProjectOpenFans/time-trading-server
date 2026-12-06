@@ -119,7 +119,7 @@ func TestStateUpdateWriteRollsBackBusinessChanges(t *testing.T) {
 	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) {
 		return modelAnswer(`{"reply":"已改标题","draft_changes":{"title":"对话"}}`), nil
 	})
-	pending, err := s.Send(ctx, a, id, SendInput{"turn", "改标题"})
+	pending, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "turn", Text: "改标题"})
 	if err != nil || pending.Reply != nil {
 		t.Fatal(pending, err)
 	}

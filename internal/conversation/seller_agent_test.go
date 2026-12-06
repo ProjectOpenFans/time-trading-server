@@ -68,7 +68,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	end := start.Add(2 * time.Hour)
 	payload := fmt.Sprintf(`{"reply":"网球和开放时段已暂存","tag_changes":{"add":["网球"]},"availability_changes":[{"op":"add","start_at":%q,"end_at":%q}]}`, start.Format(time.RFC3339), end.Format(time.RFC3339))
 	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) { return modelAnswer(payload), nil })
-	res, err := s.Send(ctx, a, id, SendInput{"two", "加个网球标签，后天下午有空"})
+	res, err := s.Send(ctx, a, id, SendInput{ClientMessageID: "two", Text: "加个网球标签，后天下午有空"})
 	if err != nil || res.Reply == nil || len(res.Reply.Cards) != 2 {
 		t.Fatal(res, err)
 	}
@@ -193,7 +193,7 @@ func TestSellerDatePreviewSavePreservesSeparatelyEditedDates(t *testing.T) {
 		return string(data)
 	}
 	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) { return modelAnswer(payload(closed, true)), nil })
-	res, err := s.Send(ctx, actor, id, SendInput{"one-date", "下周这个时段的前一小时关掉。"})
+	res, err := s.Send(ctx, actor, id, SendInput{ClientMessageID: "one-date", Text: "下周这个时段的前一小时关掉。"})
 	if err != nil || res.Reply == nil || len(res.Reply.Cards) != 1 || res.Reply.Cards[0].Type != "seller_availability" {
 		t.Fatal(res, err)
 	}

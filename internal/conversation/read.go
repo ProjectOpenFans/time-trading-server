@@ -37,7 +37,7 @@ const readOnly = `CASE c.scene
  ELSE 0 END`
 const roomColumns = readOnly + `,b.id,b.revision,
  CASE WHEN b.state='paid' THEN CASE WHEN clock.now_us<v.start_at*1000000 THEN 'scheduled' WHEN clock.now_us<v.end_at*1000000 THEN 'in_progress' ELSE 'awaiting_release' END ELSE b.state END,
- CASE WHEN b.paid_at IS NOT NULL THEN b.ended_at+86400000000 END`
+ CASE WHEN c.scene='discussion' THEN b.ended_at+86400000000 END`
 const unreadColumn = `CASE WHEN c.scene='discussion' THEN
  (SELECT count(*) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.sender_participant_id!=p.id AND m.client_message_id IS NOT NULL AND m.id>coalesce(p.last_read_message_id,0)) END`
 
@@ -90,7 +90,8 @@ func scanSummary(row scanner) (Summary, error) {
 
 func (s *Service) requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {
 	var closed bool
-	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+roomJoins+" WHERE c.id=? AND "+activeSession, s.now().UnixMicro(), id, sellerSessionCutoff(s.now())).Scan(&closed)
+	now := s.now()
+	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+roomJoins+" WHERE c.id=? AND "+activeSession, now.UnixMicro(), id, sellerSessionCutoff(now)).Scan(&closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -184,13 +185,13 @@ func participants(ctx context.Context, tx *sql.Tx, id int64) ([]Participant, err
 	return people, rows.Err()
 }
 
-func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Detail, error) {
+func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id int64, at time.Time) (Detail, error) {
 	self, sceneID, err := viewer(ctx, tx, actor, id)
 	if err != nil {
 		return Detail{}, err
 	}
 	d := Detail{SelfParticipantID: self.ID}
-	d.Conversation, err = scanSummary(tx.QueryRowContext(ctx, "SELECT "+summaryColumns+roomJoins+" JOIN conversation_participants p ON p.conversation_id=c.id WHERE c.id=? AND p.id=?", s.now().UnixMicro(), id, self.ID))
+	d.Conversation, err = scanSummary(tx.QueryRowContext(ctx, "SELECT "+summaryColumns+roomJoins+" JOIN conversation_participants p ON p.conversation_id=c.id WHERE c.id=? AND p.id=?", at.UnixMicro(), id, self.ID))
 	if err != nil {
 		return Detail{}, err
 	}
@@ -204,7 +205,7 @@ func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id in
 	if err != nil {
 		return Detail{}, err
 	}
-	d.PinnedCards, err = s.pinnedCards(ctx, tx, sceneID, id, self, time.Now())
+	d.PinnedCards, err = s.pinnedCards(ctx, tx, sceneID, id, self, at)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -213,7 +214,8 @@ func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id in
 }
 
 func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error) {
-	if err := booking.ProcessDeadlines(ctx, s.db, s.now()); err != nil {
+	at := s.now()
+	if err := booking.ProcessDeadlines(ctx, s.db, at); err != nil {
 		return Detail{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -221,7 +223,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error
 		return Detail{}, err
 	}
 	defer tx.Rollback()
-	d, err := s.readDetail(ctx, tx, actor, id)
+	d, err := s.readDetail(ctx, tx, actor, id, at)
 	if err != nil {
 		return Detail{}, err
 	}

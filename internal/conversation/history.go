@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"time"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/llm"
 )
 
 type replyState struct {
+	booking          *booking.Detail
 	service          *Service
 	at               time.Time
 	viewer           Participant
@@ -28,6 +30,13 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 		return state, err
 	}
 	state.viewer = self
+	if scene == Negotiation {
+		d, err := s.negotiationDetail(ctx, tx, actor, id, at)
+		if err != nil {
+			return state, err
+		}
+		state.booking = &d
+	}
 	state.cards, err = s.pinnedCards(ctx, tx, scene, id, self, at)
 	if err != nil {
 		return state, err
@@ -40,6 +49,17 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 }
 
 func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id int64) error {
+	if state.booking != nil {
+		var revision, latest int64
+		err := tx.QueryRowContext(ctx, `SELECT revision,(SELECT max(id) FROM conversation_messages WHERE conversation_id=?) FROM bookings WHERE id=?`, id, state.booking.ID).Scan(&revision, &latest)
+		if err != nil {
+			return err
+		}
+		if revision != state.booking.Revision || latest != state.latestID {
+			return ErrRetrySuperseded
+		}
+		return nil
+	}
 	current, err := state.service.readReplyState(ctx, tx, actor, id, state.at)
 	if err != nil {
 		return err
@@ -92,6 +112,7 @@ func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[s
 }
 
 type historyEntry struct {
+	Cards   json.RawMessage `json:"cards,omitempty"`
 	ID      int64           `json:"message_id"`
 	Text    string          `json:"text,omitempty"`
 	ReplyTo *int64          `json:"reply_to_id,omitempty"`
@@ -119,12 +140,20 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 		return replyState{}, nil, err
 	}
 	defer tx.Rollback()
-	state, err := s.readReplyState(ctx, tx, actor, id, time.Now())
+	state, err := s.readReplyState(ctx, tx, actor, id, s.now())
 	if err != nil {
 		return state, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update FROM conversation_messages
-		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL) ORDER BY id`, id, inputID)
+	if state.booking != nil {
+		if state.latestID != inputID {
+			return state, nil, ErrRetrySuperseded
+		}
+		if err := s.requireWritable(ctx, tx, id); err != nil {
+			return state, nil, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update,CASE WHEN ? AND cards!='[]' THEN cards END FROM conversation_messages
+		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL) ORDER BY id`, state.booking != nil, id, inputID)
 	if err != nil {
 		return state, nil, err
 	}
@@ -132,11 +161,12 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 	var history []json.RawMessage
 	for rows.Next() {
 		var entry historyEntry
-		var update []byte
-		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update); err != nil {
+		var update, cards []byte
+		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update, &cards); err != nil {
 			return state, nil, err
 		}
-		if entry.Text != "" {
+		entry.Cards = cards
+		if entry.Text != "" || len(cards) > 0 {
 			message, err := entry.message()
 			if err != nil {
 				return state, nil, err
@@ -153,6 +183,9 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 	}
 	if err := rows.Err(); err != nil {
 		return state, nil, err
+	}
+	if state.booking != nil {
+		return state, history, tx.Commit()
 	}
 	var delayedID int64
 	if state.latestID > inputID {

@@ -466,6 +466,7 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     client_message_id TEXT,
     client_action_id TEXT,
     action_request TEXT,
+    draft_context TEXT CHECK (draft_context IS NULL OR (client_message_id IS NOT NULL AND json_type(draft_context) = 'object')),
     text TEXT NOT NULL,
     cards TEXT NOT NULL CHECK (json_type(cards) = 'array'),
     state_update TEXT CHECK (state_update IS NULL OR json_type(state_update) = 'object'),

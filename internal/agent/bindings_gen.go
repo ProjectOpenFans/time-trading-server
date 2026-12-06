@@ -4,6 +4,30 @@ package agent
 
 import "context"
 
+type BookingNegotiationInput = string
+
+type BookingNegotiationOutput struct {
+	Changes *struct {
+		Attachments *[]struct {
+			Name      string `json:"name"`
+			SizeBytes int64  `json:"size_bytes"`
+			URL       string `json:"url"`
+		} `json:"attachments,omitempty"`
+		Details         *string `json:"details,omitempty"`
+		EndAt           *string `json:"end_at,omitempty"`
+		HourlyRateCents *int64  `json:"hourly_rate_cents,omitempty"`
+		Location        *string `json:"location,omitempty"`
+		MeetingMode     *string `json:"meeting_mode,omitempty"`
+		StartAt         *string `json:"start_at,omitempty"`
+		Title           *string `json:"title,omitempty"`
+	} `json:"changes,omitempty"`
+	Reply string `json:"reply"`
+}
+
+func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiationInput) (BookingNegotiationOutput, error) {
+	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "5059dd43ad5cf219b3cd5fbf3106f4fc4f3ced096d6033068e300afcf7845ee7", input)
+}
+
 type BuyRequestEditorInput = string
 
 type BuyRequestEditorOutput struct {

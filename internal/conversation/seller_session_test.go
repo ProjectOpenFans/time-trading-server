@@ -57,7 +57,7 @@ func TestSellerSessionExpiryDropsDraftAndBoundsSaveRetries(t *testing.T) {
 	saved := openChat(t, s, actor, TimeListing).Conversation.ID
 	active := openChat(t, s, actor, TimeListing).Conversation.ID
 	act(t, s, actor, abandoned, "stage", "edit_seller_preview", `{"tag_changes":{"add":["待确认"]}}`)
-	sent, err := s.Send(ctx, actor, abandoned, SendInput{"question", "再聊一次"})
+	sent, err := s.Send(ctx, actor, abandoned, SendInput{ClientMessageID: "question", Text: "再聊一次"})
 	if err != nil {
 		t.Fatal(err)
 	}
