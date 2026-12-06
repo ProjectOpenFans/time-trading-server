@@ -187,17 +187,17 @@ func TestDiscoveryMinutesFollowBookingOnBothCalendars(t *testing.T) {
 			}
 		}
 	}
-	hold := func() booking.Booking {
+	hold := func() httpBooking {
 		t.Helper()
-		b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(t, router, buyer, sellerID, slot), buyer, ""), 201, booking.Pending)
+		b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(t, router, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
 		check(60)
 		b = signFirst(t, router, buyer, b)
-		path := fmt.Sprintf("%s/%d/accept", bookingsPath, b.ID)
+		path := fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, b.ID)
 		held := expectHTTPBooking(t, profileRequest(router, "POST", path, versionBody(b.Version), seller, ""), 200, booking.AwaitingPayment)
 		check(30)
 		return held
 	}
-	cancel := func(b booking.Booking) {
+	cancel := func(b httpBooking) {
 		t.Helper()
 		path := fmt.Sprintf("%s/%d/cancel", bookingsPath, b.ID)
 		expectHTTPCancellation(t, profileRequest(router, "POST", path, versionBody(b.Version), buyer, ""), b)
@@ -208,7 +208,7 @@ func TestDiscoveryMinutesFollowBookingOnBothCalendars(t *testing.T) {
 	check(30)
 	cancel(paid)
 	expiring := hold()
-	if _, err := db.ExecContext(t.Context(), "UPDATE bookings SET payment_due_at = ? WHERE id = ?", time.Now().UnixMicro(), expiring.ID); err != nil {
+	if _, err := db.ExecContext(t.Context(), "UPDATE bookings SET next_deadline_at = ? WHERE id = ?", time.Now().UnixMicro(), expiring.ID); err != nil {
 		t.Fatal(err)
 	}
 	check(60)

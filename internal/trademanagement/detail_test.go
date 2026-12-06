@@ -93,7 +93,7 @@ func TestSlotReleaseAndStoppedMatchingWithPaidBooking(t *testing.T) {
 	f.create(t, id, 2, booking.ErrSourceFull)
 	for _, who := range []int64{1, 2} {
 		var err error
-		a, err = f.bookings.Accept(ctx, who, a.ID, a.Version)
+		a, err = f.bookings.Sign(ctx, who, a.ID, a.Version, a.LatestOffer.OfferNo)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func TestSlotReleaseAndStoppedMatchingWithPaidBooking(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.create(t, id, 2, booking.ErrSourceFull)
-	if _, err := f.bookings.Reject(ctx, 3, b.ID, b.Version); err != nil {
+	if _, err := f.bookings.Cancel(ctx, 3, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}
 	replacement := f.create(t, id, 3, nil)
@@ -119,7 +119,7 @@ func TestSlotReleaseAndStoppedMatchingWithPaidBooking(t *testing.T) {
 	}
 	f.now = f.now.Add(time.Minute)
 	for _, pending := range []booking.Booking{c, replacement} {
-		if _, err := f.bookings.Reject(ctx, 1, pending.ID, pending.Version); err != nil {
+		if _, err := f.bookings.Cancel(ctx, 1, pending.ID, pending.Version); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -148,7 +148,7 @@ func TestMatchingDeadlineAndDirectedCancellation(t *testing.T) {
 	f.create(t, directed, 3, booking.ErrInvalidRequest)
 	b := f.create(t, directed, 2, nil)
 	f.create(t, directed, 2, booking.ErrSourceClosed)
-	if _, err := f.bookings.Reject(ctx, 2, b.ID, b.Version); err != nil {
+	if _, err := f.bookings.Cancel(ctx, 2, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}
 	d = f.detail(t, directed)
@@ -169,7 +169,7 @@ func TestMatchingDeadlineAndDirectedCancellation(t *testing.T) {
 	if d.Matching.Open || !d.Matching.ClosedAt.Equal(w.EndAt) || *d.Matching.CloseReason != "deadline" || d.BuyRequest.Status != "in_progress" || d.Actions.CanStopMatching || d.Bookings[0].MyAction == nil {
 		t.Fatal(d)
 	}
-	if _, err := f.bookings.Reject(ctx, 1, b.ID, b.Version); err != nil {
+	if _, err := f.bookings.Cancel(ctx, 1, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}
 	if d = f.detail(t, negotiating); d.Outcome == nil || d.Outcome.Reason != "no_deal" || d.Progress.Stage != "negotiating" {
@@ -217,7 +217,7 @@ func TestPaidContractsCountIndividuallyUnderOneRequest(t *testing.T) {
 		}
 		b := f.create(t, id, seller, nil)
 		for _, who := range []int64{seller, 1} {
-			agreed, err := f.bookings.Accept(ctx, who, b.ID, b.Version)
+			agreed, err := f.bookings.Sign(ctx, who, b.ID, b.Version, b.LatestOffer.OfferNo)
 			if err != nil {
 				t.Fatal(err)
 			}

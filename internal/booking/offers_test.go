@@ -2,7 +2,7 @@ package booking
 
 import (
 	"errors"
-	"reflect"
+
 	"slices"
 	"testing"
 	"time"
@@ -26,11 +26,11 @@ func (f *bookingFixture) propose(t *testing.T, b Booking, actor int64, terms Ter
 	} else {
 		used.Buyer++
 	}
-	want := Offer{OfferNo: len(b.Offers) + 1, ProposerRole: author, ProposerNo: ordinal, Terms: terms, CreatedAt: f.clock.UTC().Truncate(time.Second)}
-	if got.ID != b.ID || got.BuyerID != b.BuyerID || got.SellerID != b.SellerID || got.Status != Pending ||
+	want := Offer{OfferNo: len(offerHistory(b)) + 1, ProposerRole: author, ProposerNo: ordinal, Terms: terms, CreatedAt: f.clock.UTC().Truncate(time.Microsecond)}
+	if got.ID != b.ID || got.BuyerID != b.BuyerID || got.SellerID != b.SellerID || got.Status != Negotiating ||
 		got.Version != b.Version+1 || got.CreatedAt != b.CreatedAt || got.UpdatedAt != want.CreatedAt ||
 		got.AwaitingRole == nil || *got.AwaitingRole != recipient || got.OffersUsed != used || got.LatestOffer != want ||
-		!slices.Equal(got.Offers, append(slices.Clone(b.Offers), want)) {
+		!slices.Equal(offerHistory(got), append(slices.Clone(offerHistory(b)), want)) {
 		t.Fatalf("offer from %d: got %+v, wanted %+v after %+v", actor, got, want, b)
 	}
 	return got
@@ -39,7 +39,7 @@ func (f *bookingFixture) propose(t *testing.T, b Booking, actor int64, terms Ter
 func (f *bookingFixture) assertStored(t *testing.T, want Booking) {
 	t.Helper()
 	got, err := f.Get(t.Context(), want.BuyerID, want.ID)
-	if err != nil || !reflect.DeepEqual(got, want) {
+	if err != nil || !sameBookingFacts(got, want) {
 		t.Fatalf("stored booking = %+v, %v; want %+v", got, err, want)
 	}
 	f.state(t, want, want.Status)
@@ -52,8 +52,8 @@ func TestBookingSixOffers(t *testing.T) {
 		decision Status
 	}{
 		{"consecutive offers then buyer accepts", []int64{1, 2, 2, 1, 2}, AwaitingPayment},
-		{"seller ends after their third offer", []int64{2, 1, 2, 1, 2}, Rejected},
-		{"buyer ends after their third offer", []int64{2, 2, 2, 1, 1}, Rejected},
+		{"seller ends after their third offer", []int64{2, 1, 2, 1, 2}, Cancelled},
+		{"buyer ends after their third offer", []int64{2, 2, 2, 1, 1}, Cancelled},
 		{"seller's three offers then seller accepts", []int64{2, 2, 2, 1, 1}, AwaitingPayment},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,7 +67,7 @@ func TestBookingSixOffers(t *testing.T) {
 				terms.PriceCents += 100
 				b = f.propose(t, b, actor, terms)
 			}
-			if b.OffersUsed != (OfferCounts{Buyer: 3, Seller: 3}) || len(b.Offers) != 7 {
+			if b.OffersUsed != (OfferCounts{Buyer: 3, Seller: 3}) || len(offerHistory(b)) != 7 {
 				t.Fatalf("exhausted booking = %+v", b)
 			}
 			for _, actor := range []int64{1, 2} {
@@ -87,13 +87,13 @@ func TestBookingSixOffers(t *testing.T) {
 			}
 			f.assertStored(t, b)
 			decide := f.Accept
-			if tc.decision == Rejected {
-				decide = f.Reject
+			if tc.decision == Cancelled {
+				decide = f.Cancel
 				recipient = lastAuthor
 			}
 			done, err := decide(ctx, recipient, b.ID, b.Version)
 			if err != nil || done.Status != tc.decision || done.Version != b.Version+1 || done.AwaitingRole != nil ||
-				done.LatestOffer != b.LatestOffer || done.OffersUsed != b.OffersUsed || !slices.Equal(done.Offers, b.Offers) {
+				done.LatestOffer != b.LatestOffer || done.OffersUsed != b.OffersUsed || !slices.Equal(offerHistory(done), offerHistory(b)) {
 				t.Fatalf("decision = %+v, %v", done, err)
 			}
 			if _, err := f.AddOffer(ctx, recipient, done.ID, done.Version, b.LatestOffer.Terms); !errors.Is(err, ErrInvalidBookingState) {
@@ -132,7 +132,7 @@ func TestBookingNormalizedAndRepeatedTerms(t *testing.T) {
 	if _, err := f.AddOffer(t.Context(), 1, b.ID, b.Version, revision); !errors.Is(err, ErrOfferLimitReached) {
 		t.Fatalf("buyer quota: %v", err)
 	}
-	if _, err := f.Reject(t.Context(), 2, b.ID, b.Version-1); !errors.Is(err, ErrVersionConflict) {
+	if _, err := f.Cancel(t.Context(), 2, b.ID, b.Version-1); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("stale rejection: %v", err)
 	}
 	f.assertStored(t, b)
@@ -150,7 +150,7 @@ func TestBookingOnlyLatestPendingSlot(t *testing.T) {
 	b = f.propose(t, b, 2, terms)
 	sameSlot := f.create(t, 1, 2, later)
 	rebooked := f.create(t, 1, 2, f.slot)
-	b = f.propose(t, b, 1, b.Offers[0].Terms)
+	b = f.propose(t, b, 1, offerHistory(b)[0].Terms)
 	b = f.propose(t, b, 2, terms)
 	f.assertStored(t, sameSlot)
 	f.assertStored(t, b)
@@ -170,17 +170,17 @@ func TestBookingOnlyLatestPendingSlot(t *testing.T) {
 	}
 	cancelled, err := f.Cancel(ctx, 2, b.ID, paid.Version)
 	if err != nil || cancelled.Status != Cancelled || cancelled.Version != paid.Version+1 || cancelled.AwaitingRole != nil ||
-		cancelled.LatestOffer != b.LatestOffer || !slices.Equal(cancelled.Offers, b.Offers) {
+		cancelled.LatestOffer != b.LatestOffer || !slices.Equal(offerHistory(cancelled), offerHistory(b)) {
 		t.Fatalf("cancel at negotiated cutoff = %+v, %v", cancelled, err)
 	}
-	if _, err := f.AddOffer(ctx, 1, b.ID, cancelled.Version, b.Offers[0].Terms); !errors.Is(err, ErrInvalidBookingState) {
+	if _, err := f.AddOffer(ctx, 1, b.ID, cancelled.Version, offerHistory(b)[0].Terms); !errors.Is(err, ErrInvalidBookingState) {
 		t.Fatalf("offer after cancellation: %v", err)
 	}
 	f.assertStored(t, cancelled)
 	f.assertStored(t, other)
 }
 
-func TestBookingExpiredOfferCanBeReplaced(t *testing.T) {
+func TestBookingExpiredOfferCannotBeReplaced(t *testing.T) {
 	f := newBookingFixture(t)
 	ctx := t.Context()
 	later := calendar.Slot{StartAt: f.slot.EndAt, EndAt: f.slot.EndAt.Add(time.Hour)}
@@ -190,22 +190,18 @@ func TestBookingExpiredOfferCanBeReplaced(t *testing.T) {
 	terms.PriceCents++
 	b = f.propose(t, b, 2, terms)
 	f.clock = f.slot.StartAt.Add(time.Nanosecond)
-	if _, err := f.Accept(ctx, 1, b.ID, b.Version); !errors.Is(err, ErrBookingExpired) {
-		t.Fatalf("accept expired counteroffer: %v", err)
+	if _, err := f.Accept(ctx, 1, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
+		t.Fatal(err)
 	}
-	terms.Title = "改约"
-	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("new quote for expired time: %v", err)
-	}
-	f.assertStored(t, b)
 	terms.Slot = later
-	b = f.propose(t, b, 2, terms)
-	f.clock = later.StartAt.Add(-time.Nanosecond)
-	accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
-	if err != nil || accepted.LatestOffer.Terms != terms || accepted.Status != AwaitingPayment {
-		t.Fatalf("accept before new start = %+v, %v", accepted, err)
+	expired, err := f.Get(ctx, 1, b.ID)
+	if err != nil || expired.Status != Cancelled || expired.cancellation.Reason != "negotiation_expired" {
+		t.Fatal(expired, err)
 	}
-	f.assertStored(t, accepted)
+	if _, err := f.AddOffer(ctx, 2, b.ID, expired.Version, terms); !errors.Is(err, ErrInvalidBookingState) {
+		t.Fatal(err)
+	}
+	f.state(t, b, Cancelled)
 }
 
 func TestBookingChecksOccupancyOnDecision(t *testing.T) {
@@ -262,8 +258,8 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 				return
 			}
 			f.assertStored(t, b)
-			rejected, err := f.Reject(ctx, 1, b.ID, b.Version)
-			if err != nil || rejected.Status != Rejected || !slices.Equal(rejected.Offers, b.Offers) {
+			rejected, err := f.Cancel(ctx, 1, b.ID, b.Version)
+			if err != nil || rejected.Status != Cancelled || !slices.Equal(offerHistory(rejected), offerHistory(b)) {
 				t.Fatalf("reject unavailable time = %+v, %v", rejected, err)
 			}
 		})
@@ -293,7 +289,7 @@ func TestBookingBuyerNegotiatesBoundSellerSlot(t *testing.T) {
 			}
 			expectBoundBookings(t, f.calendars.Delete(ctx, 2, listed[0].ID), b)
 			if tc.switchSlot {
-				b = f.propose(t, b, 1, b.Offers[0].Terms)
+				b = f.propose(t, b, 1, offerHistory(b)[0].Terms)
 				if err := f.calendars.Delete(ctx, 2, listed[0].ID); err != nil {
 					t.Fatal(err)
 				}

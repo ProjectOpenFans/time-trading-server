@@ -115,7 +115,7 @@ func TestDiscoverySortsAllMatchesBeforePaging(t *testing.T) {
 	if err := testfixture.AcceptBoth(ctx, s.db, id, now); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.db.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,status='awaiting_payment',version=3,payment_due_at=? WHERE id=?", due.UnixMicro(), id)
+	_, err = s.db.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,state='awaiting_payment',revision=3,next_deadline_at=? WHERE id=?", due.UnixMicro(), id)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,20 +9,20 @@ const bookingFacts = `WITH visible_bookings AS (
  SELECT b.id, 'seller' AS role, r.buyer_id AS other_id
  FROM bookings b JOIN buy_requests r ON r.id = b.buy_request_id WHERE b.seller_id = :viewer
 ), booking_facts AS (
- SELECT b.id,b.buy_request_id,b.created_at,b.updated_at,b.paid_at,b.final_version_no,
+ SELECT b.id,b.buy_request_id,b.created_at/1000000 AS created_at,b.updated_at/1000000 AS updated_at,b.paid_at/1000000 AS paid_at,b.final_version_no,
         o.version_no,o.title,o.start_at,o.end_at,(o.end_at-o.start_at)/60 AS minutes,o.hourly_rate_cents,o.total_price_cents,
         o.meeting_mode,nullif(o.location,'') AS location,
         v.role, v.other_id,
-        CASE b.status WHEN 'pending' THEN 'negotiating' WHEN 'accepted' THEN
+        CASE b.state WHEN 'paid' THEN
             CASE WHEN :now<o.start_at THEN 'scheduled' WHEN :now<o.end_at THEN 'in_progress' ELSE 'awaiting_release' END
-            WHEN 'rejected' THEN 'cancelled' ELSE b.status END AS status,
-        CASE WHEN b.status IN ('pending','awaiting_payment') THEN 'negotiating'
-             WHEN b.status IN ('accepted','disputed') THEN 'booked' ELSE 'ended' END AS grp,
-        CASE WHEN b.status='pending' AND NOT EXISTS (SELECT 1 FROM booking_contract_acceptances a WHERE a.booking_id=b.id
+            ELSE b.state END AS status,
+        CASE WHEN b.state IN ('negotiating','awaiting_payment') THEN 'negotiating'
+             WHEN b.state IN ('paid','disputed') THEN 'booked' ELSE 'ended' END AS grp,
+        CASE WHEN b.state='negotiating' AND NOT EXISTS (SELECT 1 FROM booking_contract_acceptances a WHERE a.booking_id=b.id
                     AND a.version_no=o.version_no AND a.role=v.role)
                 THEN 'respond'
-             WHEN b.status='awaiting_payment' AND v.role='buyer' THEN 'pay'
-             WHEN b.status='disputed' AND b.dispute_awaiting_role=v.role
+             WHEN b.state='awaiting_payment' AND v.role='buyer' THEN 'pay'
+             WHEN b.state='disputed' AND b.dispute_awaiting_role=v.role
                 THEN 'respond_to_dispute' END AS action,
         (SELECT count(*) FROM conversation_participants me JOIN conversation_participants peer
              ON peer.conversation_id=me.conversation_id AND peer.id<>me.id AND peer.kind='user'
@@ -38,10 +38,10 @@ const bookingFields = `f.id,f.buy_request_id,f.role,f.other_id,coalesce(person.h
 
 const requestFacts = `WITH activity AS (
  SELECT b.buy_request_id,
-    count(*) FILTER (WHERE b.status NOT IN ('cancelled','rejected')) AS used,
-    count(*) FILTER (WHERE b.status IN ('pending','awaiting_payment')) AS negotiating,
-    count(*) FILTER (WHERE b.paid_at IS NOT NULL AND b.status NOT IN ('cancelled','rejected')) AS paid_remaining,
-    min(b.created_at) AS first_version,min(b.paid_at) AS first_paid,max(CASE WHEN b.status IN ('cancelled','rejected') THEN b.ended_at ELSE b.paid_at END) AS last_decision
+    count(*) FILTER (WHERE b.state != 'cancelled') AS used,
+    count(*) FILTER (WHERE b.state IN ('negotiating','awaiting_payment')) AS negotiating,
+    count(*) FILTER (WHERE b.paid_at IS NOT NULL AND b.state != 'cancelled') AS paid_remaining,
+    min(b.created_at)/1000000 AS first_version,min(b.paid_at)/1000000 AS first_paid,max(CASE WHEN b.state = 'cancelled' THEN b.ended_at ELSE b.paid_at END)/1000000 AS last_decision
  FROM bookings b JOIN buy_requests owner ON owner.id=b.buy_request_id WHERE owner.buyer_id=:viewer GROUP BY b.buy_request_id
 ), requests AS (
  SELECT r.id,r.target_user_id,r.title,r.details,r.attachments,r.duration_minutes,r.hourly_rate_cents,r.expected_total_price_cents,
@@ -80,4 +80,4 @@ const requestFields = `f.id,f.target_user_id,coalesce(person.handle,''),coalesce
 const counterparties = `(SELECT json_group_array(json_object('user_id',seller_id,'handle',handle,'nickname',nickname,'avatar',avatar))
  FROM (SELECT b.seller_id,coalesce(p.handle,'') AS handle,coalesce(p.nickname,'') AS nickname,nullif(p.avatar,'') AS avatar
        FROM bookings b LEFT JOIN profiles p ON p.user_id=b.seller_id WHERE b.buy_request_id=f.id
-       AND (f.grp='ended' OR b.status NOT IN ('cancelled','rejected')) GROUP BY b.seller_id ORDER BY min(b.created_at),min(b.id)))`
+       AND (f.grp='ended' OR b.state != 'cancelled') GROUP BY b.seller_id ORDER BY min(b.created_at),min(b.id)))`

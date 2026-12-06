@@ -201,10 +201,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id) ON DELETE RESTRICT,
     seller_id INTEGER NOT NULL REFERENCES users(id),
-    status TEXT NOT NULL CHECK (status IN ('pending','awaiting_payment','accepted','rejected','cancelled','disputed','completed','settled')),
-    version INTEGER NOT NULL CHECK (version >= 1),
+    state TEXT NOT NULL CHECK (state IN ('negotiating','awaiting_payment','paid','cancelled','disputed','completed','settled')),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
     final_version_no INTEGER,
-    payment_due_at INTEGER,
+    next_deadline_at INTEGER,
     paid_at INTEGER,
     dispute_awaiting_role TEXT CHECK (dispute_awaiting_role IN ('buyer','seller')),
     ended_at INTEGER,
@@ -214,17 +214,17 @@ CREATE TABLE IF NOT EXISTS bookings (
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     FOREIGN KEY (id, final_version_no) REFERENCES booking_contract_versions(booking_id, version_no),
-    CHECK ((status = 'awaiting_payment') = (payment_due_at IS NOT NULL)),
+    CHECK ((state IN ('negotiating','awaiting_payment','paid','disputed')) = (next_deadline_at IS NOT NULL)),
     CHECK (paid_at IS NULL OR final_version_no IS NOT NULL),
-    CHECK (status != 'awaiting_payment' OR final_version_no IS NOT NULL),
-    CHECK (status NOT IN ('accepted','disputed','completed','settled') OR paid_at IS NOT NULL),
-    CHECK ((status IN ('completed','settled','cancelled','rejected')) = (ended_at IS NOT NULL)),
-    CHECK ((status IN ('cancelled','rejected')) = (cancelled_by IS NOT NULL AND cancel_reason IS NOT NULL))
+    CHECK (state != 'awaiting_payment' OR final_version_no IS NOT NULL),
+    CHECK (state NOT IN ('paid','disputed','completed','settled') OR paid_at IS NOT NULL),
+    CHECK ((state IN ('completed','settled','cancelled')) = (ended_at IS NOT NULL)),
+    CHECK ((state = 'cancelled') = (cancelled_by IS NOT NULL AND cancel_reason IS NOT NULL))
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_bookings_request ON bookings(buy_request_id, updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_bookings_seller ON bookings(seller_id, updated_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_bookings_payment_due ON bookings(payment_due_at) WHERE status = 'awaiting_payment';
+CREATE INDEX IF NOT EXISTS idx_bookings_deadline ON bookings(next_deadline_at) WHERE next_deadline_at IS NOT NULL;
 
 CREATE TRIGGER IF NOT EXISTS booking_requires_matching
 BEFORE INSERT ON bookings
@@ -232,8 +232,8 @@ WHEN NOT EXISTS (
     SELECT 1 FROM buy_request_publications p JOIN buy_requests r ON r.id = p.buy_request_id
     WHERE r.id = NEW.buy_request_id AND r.buyer_id != NEW.seller_id
         AND (r.target_user_id IS NULL OR r.target_user_id = NEW.seller_id)
-        AND p.ended_at IS NULL AND p.matching_closed_at IS NULL AND NEW.created_at >= p.published_at AND NEW.created_at < p.matching_deadline_at
-        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id = r.id AND b.status NOT IN ('cancelled','rejected')) < 3
+        AND p.ended_at IS NULL AND p.matching_closed_at IS NULL AND NEW.created_at >= p.published_at*1000000 AND NEW.created_at < p.matching_deadline_at*1000000
+        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id = r.id AND b.state != 'cancelled') < 3
 )
 BEGIN
     SELECT RAISE(ABORT, 'booking source not available');
@@ -275,11 +275,11 @@ CREATE TABLE IF NOT EXISTS booking_contract_versions (
 ) STRICT;
 
 CREATE TRIGGER IF NOT EXISTS booking_version_sequence BEFORE INSERT ON booking_contract_versions
-WHEN NOT EXISTS (SELECT 1 FROM bookings WHERE id=NEW.booking_id AND status='pending' AND final_version_no IS NULL)
+WHEN NOT EXISTS (SELECT 1 FROM bookings WHERE id=NEW.booking_id AND state='negotiating' AND final_version_no IS NULL)
     OR NEW.version_no != (SELECT coalesce(max(version_no), 0) + 1 FROM booking_contract_versions WHERE booking_id = NEW.booking_id)
     OR (SELECT count(*) FROM booking_contract_versions WHERE booking_id = NEW.booking_id AND proposed_by = NEW.proposed_by) >= 3
 BEGIN
-    SELECT RAISE(ABORT, 'invalid contract version sequence or proposal limit');
+    SELECT RAISE(ABORT, 'invalid contract revision sequence or proposal limit');
 END;
 
 CREATE TRIGGER IF NOT EXISTS booking_versions_immutable BEFORE UPDATE ON booking_contract_versions
@@ -319,20 +319,20 @@ END;
 CREATE TRIGGER IF NOT EXISTS acceptance_keep_history BEFORE DELETE ON booking_contract_acceptances
 WHEN EXISTS (SELECT 1 FROM booking_contract_versions WHERE booking_id=OLD.booking_id AND version_no=OLD.version_no)
 BEGIN
-    SELECT RAISE(ABORT, 'contract signatures belong to the version history');
+    SELECT RAISE(ABORT, 'contract signatures belong to the revision history');
 END;
 
 CREATE TRIGGER IF NOT EXISTS booking_created_publication AFTER INSERT ON bookings
 BEGIN
-    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.created_at),
-        matching_closed_at = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN NEW.created_at ELSE matching_closed_at END,
+    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.created_at/1000000),
+        matching_closed_at = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN NEW.created_at/1000000 ELSE matching_closed_at END,
         matching_close_reason = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN 'target_matched' ELSE matching_close_reason END
     WHERE buy_request_id = NEW.buy_request_id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS booking_changed_publication AFTER UPDATE OF version ON bookings
+CREATE TRIGGER IF NOT EXISTS booking_changed_publication AFTER UPDATE OF revision ON bookings
 BEGIN
-    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.updated_at)
+    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.updated_at/1000000)
     WHERE buy_request_id = NEW.buy_request_id;
 END;
 

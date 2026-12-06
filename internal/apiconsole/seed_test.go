@@ -131,29 +131,33 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 			if !strings.Contains(html, fmt.Sprintf(`data-example-booking="%d"`, id)) {
 				t.Fatalf("missing UI shortcut for booking %d", id)
 			}
-			var detail struct{ Booking booking.Booking }
+			var detail struct{ Booking booking.Detail }
 			requestSeedJSON(t, h, http.MethodGet, fmt.Sprintf("/api/bookings/%d", id), cookies[sample.Seller], nil, &detail)
-			b := detail.Booking
-			if len(b.Offers) == 0 || !b.LatestOffer.StartAt.After(time.Now()) {
+			b := list.Items[i]
+			versions := detail.Booking.Contract.Versions
+			if detail.Booking.ID != b.ID || detail.Booking.Revision != b.Version {
+				t.Fatal(detail)
+			}
+			if len(versions) == 0 || !b.LatestOffer.StartAt.After(time.Now()) {
 				t.Fatalf("missing future offer for %q", sample.Title)
 			}
-			if sample.Rejected {
-				if b.Status != booking.Rejected || b.AwaitingRole != nil {
+			if sample.Cancelled {
+				if b.Status != booking.Cancelled || b.AwaitingRole != nil {
 					t.Fatal(b)
 				}
 				continue
 			}
-			if !sample.Accepted {
+			if !sample.Finalized {
 				var recipient *booking.Role
 				if sample.SellerOfferSlot != nil {
 					recipient = new(booking.Buyer)
-					oldOpen, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.Offers[0].Slot)
-					if err != nil || len(b.Offers) != 2 || b.Offers[0].Slot == b.LatestOffer.Slot || oldOpen {
-						t.Fatalf("expected a rescheduled offer with its original slot closed: %+v, %v", b.Offers, err)
+					oldOpen, err := calendars.CoversAvailability(ctx, db, b.SellerID, versions[0].Terms.Slot)
+					if err != nil || len(versions) != 2 || versions[0].Terms.Slot == b.LatestOffer.Slot || oldOpen {
+						t.Fatalf("expected a rescheduled offer with its original slot closed: %+v, %v", versions, err)
 					}
 					rescheduled = true
 				}
-				if b.Status != booking.Pending || !reflect.DeepEqual(b.AwaitingRole, recipient) || b.PaymentDueAt != nil {
+				if b.Status != booking.Negotiating || !reflect.DeepEqual(b.AwaitingRole, recipient) || b.PaymentDueAt != nil {
 					t.Fatalf("incorrect negotiation state for %q", sample.Title)
 				}
 				covered, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.LatestOffer.Slot)
@@ -169,13 +173,13 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 				continue
 			}
 			if sample.Paid {
-				if b.Status != booking.Accepted || b.PaymentDueAt != nil {
-					t.Fatalf("paid sample %q: %+v", sample.Title, b.Summary)
+				if b.Status != booking.Paid || b.PaymentDueAt != nil {
+					t.Fatalf("paid sample %q: %+v", sample.Title, b)
 				}
 				paid = true
 			} else {
 				if b.Status != booking.AwaitingPayment || b.PaymentDueAt == nil || !b.PaymentDueAt.After(time.Now()) {
-					t.Fatalf("unpaid sample %q: %+v", sample.Title, b.Summary)
+					t.Fatalf("unpaid sample %q: %+v", sample.Title, b)
 				}
 				awaitingPayment = true
 			}

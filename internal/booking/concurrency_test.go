@@ -61,7 +61,7 @@ func TestBookingConcurrentCreates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.state(t, detail, Pending)
+	f.state(t, detail, Negotiating)
 }
 
 func TestBookingConcurrentSellerOffersPublishOnce(t *testing.T) {
@@ -81,11 +81,11 @@ func TestBookingConcurrentSellerOffersPublishOnce(t *testing.T) {
 			t.Fatal(results[i])
 		}
 		b, err := f.Get(ctx, original.BuyerID, original.ID)
-		if err != nil || b.Version != original.Version+1 || b.Status != Pending || len(b.Offers) != 2 || b.LatestOffer.Terms != terms ||
+		if err != nil || b.Version != original.Version+1 || b.Status != Negotiating || len(offerHistory(b)) != 2 || b.LatestOffer.Terms != terms ||
 			b.OffersUsed != (OfferCounts{Buyer: 0, Seller: 1}) {
 			t.Fatalf("booking %d = %+v, %v", original.ID, b, err)
 		}
-		f.state(t, b, Pending)
+		f.state(t, b, Negotiating)
 	}
 	listed, err := f.calendars.List(ctx, 2, calendar.Window{From: terms.StartAt, To: terms.EndAt})
 	if err != nil || len(listed) != 1 || listed[0].Slot != terms.Slot {
@@ -127,7 +127,7 @@ func TestBookingConcurrentAccept(t *testing.T) {
 			}
 			f.state(t, first, AwaitingPayment)
 			if first.ID != second.ID {
-				f.state(t, second, Pending)
+				f.state(t, second, Negotiating)
 			}
 		})
 	}
@@ -154,13 +154,13 @@ func TestBookingConcurrentAcceptAndOffer(t *testing.T) {
 	switch {
 	case results[0] == nil && errors.Is(results[1], ErrVersionConflict):
 		f.state(t, b, AwaitingPayment)
-		if got.OffersUsed != b.OffersUsed || !slices.Equal(got.Offers, b.Offers) || got.LatestOffer != b.LatestOffer || got.AwaitingRole != nil {
+		if got.OffersUsed != b.OffersUsed || !slices.Equal(offerHistory(got), offerHistory(b)) || got.LatestOffer != b.LatestOffer || got.AwaitingRole != nil {
 			t.Fatalf("accepted wrong offer: %+v", got)
 		}
 	case results[1] == nil && errors.Is(results[0], ErrVersionConflict):
-		f.state(t, b, Pending)
-		if got.OffersUsed != (OfferCounts{Buyer: 0, Seller: 2}) || len(got.Offers) != 3 ||
-			!slices.Equal(got.Offers[:2], b.Offers) || got.LatestOffer.Terms != terms || got.AwaitingRole == nil || *got.AwaitingRole != Buyer {
+		f.state(t, b, Negotiating)
+		if got.OffersUsed != (OfferCounts{Buyer: 0, Seller: 2}) || len(offerHistory(got)) != 3 ||
+			!slices.Equal(offerHistory(got)[:2], offerHistory(b)) || got.LatestOffer.Terms != terms || got.AwaitingRole == nil || *got.AwaitingRole != Buyer {
 			t.Fatalf("new offer = %+v", got)
 		}
 	default:
@@ -221,10 +221,10 @@ func TestBookingConcurrentOffers(t *testing.T) {
 			} else {
 				counts.Buyer++
 			}
-			if got.Version != b.Version+1 || got.Status != Pending || got.OffersUsed != counts || got.AwaitingRole == nil || *got.AwaitingRole != awaiting ||
-				len(got.Offers) != len(b.Offers)+1 || !slices.Equal(got.Offers[:len(b.Offers)], b.Offers) ||
+			if got.Version != b.Version+1 || got.Status != Negotiating || got.OffersUsed != counts || got.AwaitingRole == nil || *got.AwaitingRole != awaiting ||
+				len(offerHistory(got)) != len(offerHistory(b))+1 || !slices.Equal(offerHistory(got)[:len(offerHistory(b))], offerHistory(b)) ||
 				got.LatestOffer.Terms != terms[winner] || got.LatestOffer.ProposerRole != author || got.LatestOffer.ProposerNo != ordinal ||
-				got.LatestOffer.OfferNo != len(got.Offers) || got.Offers[len(b.Offers)] != got.LatestOffer {
+				got.LatestOffer.OfferNo != len(offerHistory(got)) || offerHistory(got)[len(offerHistory(b))] != got.LatestOffer {
 				t.Fatalf("winner %d: %+v", winner, got)
 			}
 			if tc.finalBuyerOffer {
@@ -259,7 +259,7 @@ func TestBookingWriterTimeout(t *testing.T) {
 	if !errors.As(err, &busy) || busy.Code()&0xff != sqlite3.SQLITE_BUSY {
 		t.Fatalf("waiting writer: %v", err)
 	}
-	f.state(t, b, Pending)
+	f.state(t, b, Negotiating)
 	if err := writer.Rollback(); err != nil {
 		t.Fatal(err)
 	}
@@ -305,8 +305,8 @@ func TestBookingClockAfterWriteLock(t *testing.T) {
 	if err := writer.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; !errors.Is(err, ErrBookingExpired) || calls.Load() != 1 {
+	if err := <-done; !errors.Is(err, ErrVersionConflict) || calls.Load() != 2 {
 		t.Fatalf("accept = %v, clock calls = %d", err, calls.Load())
 	}
-	f.state(t, b, Pending)
+	f.state(t, b, Cancelled)
 }

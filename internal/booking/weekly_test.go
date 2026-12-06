@@ -124,7 +124,7 @@ func TestSellerOfferFillsOnlyMissingMinutesOfOneWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectBoundBookings(t, f.calendars.Delete(ctx, 2, rule.ID), competing)
-	if _, err := f.Reject(ctx, 3, competing.ID, competing.Version); err != nil {
+	if _, err := f.Cancel(ctx, 3, competing.ID, competing.Version); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.calendars.Delete(ctx, 2, rule.ID); err != nil {

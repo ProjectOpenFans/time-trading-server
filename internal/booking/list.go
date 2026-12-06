@@ -46,8 +46,8 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	}
 	switch filter.Status {
 	case "":
-	case Pending, AwaitingPayment, Accepted, Rejected, Cancelled, Disputed, Completed, Settled:
-		query += " AND b.status=?"
+	case Negotiating, AwaitingPayment, Paid, Cancelled, Disputed, Completed, Settled:
+		query += " AND b.state=?"
 		args = append(args, filter.Status)
 	default:
 		return ListPage{}, ErrInvalidRequest
@@ -61,7 +61,7 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	}
 	query += " ORDER BY b.created_at DESC,b.id DESC LIMIT ?"
 	args = append(args, filter.Limit+1)
-	if err := ExpirePayments(ctx, s.db, s.now()); err != nil {
+	if err := ProcessDeadlines(ctx, s.db, s.now()); err != nil {
 		return ListPage{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -73,7 +73,7 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	for rows.Next() {
 		if len(page.Items) == filter.Limit {
 			last := page.Items[len(page.Items)-1]
-			page.Next = &ListCursor{CreatedAt: last.CreatedAt.Unix(), ID: last.ID}
+			page.Next = &ListCursor{CreatedAt: last.CreatedAt.UnixMicro(), ID: last.ID}
 			break
 		}
 		b, err := scanSummary(rows)

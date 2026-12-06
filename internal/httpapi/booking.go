@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"time-trading-server/internal/contract"
 
 	"github.com/gin-gonic/gin"
 
@@ -72,7 +74,7 @@ func (h bookingHandlers) create(c *gin.Context) {
 		writeBookingError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"booking": b})
+	c.JSON(http.StatusCreated, gin.H{"booking": b.Detail(actor.ID)})
 }
 
 func parseBookingList(raw string) (booking.ListFilter, error) {
@@ -149,63 +151,7 @@ func (h bookingHandlers) get(c *gin.Context) {
 		writeBookingError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"booking": b})
-}
-
-type versionField struct {
-	ExpectedVersion *int64 `json:"expected_version"`
-}
-
-func (v versionField) valid() bool {
-	return v.ExpectedVersion != nil && *v.ExpectedVersion > 0
-}
-
-func (h bookingHandlers) addOffer(c *gin.Context) {
-	id, ok := bookingID(c)
-	if !ok {
-		return
-	}
-	var request struct {
-		versionField
-		offerFields
-	}
-	if !decodeJSONBody(c.Request.Body, &request) || !request.valid() {
-		writeBookingError(c, booking.ErrInvalidRequest)
-		return
-	}
-	terms, err := request.terms()
-	if err != nil {
-		writeBookingError(c, err)
-		return
-	}
-	actor := c.MustGet(authenticatedUser).(auth.User)
-	b, err := h.service.AddOffer(c.Request.Context(), actor.ID, id, *request.ExpectedVersion, terms)
-	if err != nil {
-		writeBookingError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"booking": b})
-}
-
-func bookingDecision(run func(context.Context, int64, int64, int64) (booking.Booking, error)) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		id, ok := bookingID(c)
-		if !ok {
-			return
-		}
-		var request versionField
-		if !decodeJSONBody(c.Request.Body, &request) || !request.valid() {
-			writeBookingError(c, booking.ErrInvalidRequest)
-			return
-		}
-		actor := c.MustGet(authenticatedUser).(auth.User)
-		b, err := run(c.Request.Context(), actor.ID, id, *request.ExpectedVersion)
-		if err != nil {
-			writeBookingError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{"booking": b})
-	}
+	c.JSON(http.StatusOK, gin.H{"booking": b.Detail(actor.ID)})
 }
 
 func writeBookingError(c *gin.Context, err error) {
@@ -242,4 +188,87 @@ func writeBookingError(c *gin.Context, err error) {
 		log.Printf("booking request failed: %v", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "服务器内部错误")
 	}
+}
+
+type revisionField struct {
+	Revision int64 `json:"expected_revision"`
+}
+
+type versionFields struct {
+	Title       string                `json:"title"`
+	Details     string                `json:"details"`
+	StartAt     string                `json:"start_at"`
+	EndAt       string                `json:"end_at"`
+	Rate        int64                 `json:"hourly_rate_cents"`
+	MeetingMode string                `json:"meeting_mode"`
+	Location    json.RawMessage       `json:"location"`
+	Attachments []contract.Attachment `json:"attachments"`
+}
+
+func (h bookingHandlers) propose(c *gin.Context) {
+	id, ok := bookingID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		revisionField
+		Base  int           `json:"base_version_no"`
+		Terms versionFields `json:"terms"`
+	}
+	if !decodeJSONBody(c.Request.Body, &req) || req.Revision < 1 || req.Base < 1 {
+		writeBookingError(c, booking.ErrInvalidRequest)
+		return
+	}
+	f := req.Terms
+	start, startOK := parseCalendarTime(f.StartAt)
+	end, endOK := parseCalendarTime(f.EndAt)
+	var location *string
+	if !startOK || !endOK || json.Unmarshal(f.Location, &location) != nil {
+		writeBookingError(c, booking.ErrInvalidRequest)
+		return
+	}
+	terms := booking.VersionInput{Slot: calendar.Slot{StartAt: start, EndAt: end}, Title: f.Title, Details: f.Details, HourlyRateCents: f.Rate, MeetingMode: f.MeetingMode, Location: location, Attachments: f.Attachments}
+	if _, err := terms.ContractTerms(); err != nil {
+		writeBookingError(c, err)
+		return
+	}
+	actor := c.MustGet(authenticatedUser).(auth.User)
+	b, err := h.service.Propose(c.Request.Context(), actor.ID, id, req.Revision, req.Base, terms)
+	bookingResult(c, b, actor.ID, http.StatusCreated, err)
+}
+
+func bookingResult(c *gin.Context, b booking.Booking, actor int64, status int, err error) {
+	if err != nil {
+		writeBookingError(c, err)
+		return
+	}
+	c.JSON(status, gin.H{"booking": b.Detail(actor)})
+}
+
+func bookingDecision(run func(context.Context, int64, int64, int64) (booking.Booking, error)) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := bookingID(c)
+		if !ok {
+			return
+		}
+		var req revisionField
+		if !decodeJSONBody(c.Request.Body, &req) || req.Revision < 1 {
+			writeBookingError(c, booking.ErrInvalidRequest)
+			return
+		}
+		actor := c.MustGet(authenticatedUser).(auth.User)
+		b, err := run(c.Request.Context(), actor.ID, id, req.Revision)
+		bookingResult(c, b, actor.ID, http.StatusOK, err)
+	}
+}
+
+func (h bookingHandlers) sign(c *gin.Context) {
+	version, ok := parsePositiveID(c.Param("versionNo"))
+	if !ok {
+		writeBookingError(c, booking.ErrInvalidRequest)
+		return
+	}
+	bookingDecision(func(ctx context.Context, actor, id, revision int64) (booking.Booking, error) {
+		return h.service.Sign(ctx, actor, id, revision, int(version))
+	})(c)
 }

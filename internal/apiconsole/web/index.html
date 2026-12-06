@@ -87,12 +87,11 @@
             <optgroup label="预约与报价">
               <option data-route="POST /api/bookings" data-fields="buy_request_id seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
-              <option data-route="GET /api/bookings/:bookingId">预约详情与报价历史</option>
-              <option data-route="POST /api/bookings/:bookingId/offers" data-fields="expected_version start_at end_at price_cents title">追加报价</option>
-              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受当前版本（双方同意后锁定时段）</option>
-              <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_version">买家模拟付款成功</option>
-              <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">结束进行中的谈判（买卖双方均可）</option>
-              <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消等付款或已成交的预约</option>
+              <option data-route="GET /api/bookings/:bookingId">交易详情、合同版本与操作</option>
+              <option data-route="POST /api/bookings/:bookingId/contract-versions" data-fields="expected_revision base_version_no terms">发出合同新版</option>
+              <option data-route="POST /api/bookings/:bookingId/contract-versions/:versionNo/accept" data-fields="expected_revision">接受当前版本（双方同意后锁定时段）</option>
+              <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_revision">买家模拟付款成功</option>
+              <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_revision">取消交易</option>
             </optgroup>
             <optgroup label="对话管理">
               <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
@@ -149,14 +148,17 @@
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
           <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
           <label class="wide">要更新的上架字段（JSON，时价单位为分。用 null 清除简介、附件或交易倾向，省略字段会保留原值）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":null}'></textarea></label>
-          <label>预期版本号<input name="expected_version" type="number" step="any" placeholder="可从预约详情回填"></label>
+          <label>签署合同版号<input name="versionNo" type="number" min="1" required></label>
+          <label>草稿基于第几版<input name="base_version_no" type="number" min="1" required></label>
+          <label class="wide">合同条款（JSON）<textarea name="terms" rows="10" spellcheck="false" required></textarea></label>
+          <label>交易修订号<input name="expected_revision" type="number" step="any" placeholder="可从预约详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
           <label>城市<select name="city" required>{{range .Cities}}<option value="{{.}}"{{if eq . "上海"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
-          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="awaiting_payment">等付款</option><option value="accepted">已成交</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option><option value="completed">已完成</option><option value="disputed">争议中</option><option value="settled">已结算</option></select></label>
+          <label>状态<select name="status"><option value="">全部</option><option value="negotiating">谈判中</option><option value="awaiting_payment">等付款</option><option value="paid">已成交</option><option value="cancelled">已取消</option><option value="completed">已完成</option><option value="disputed">争议中</option><option value="settled">已结算</option></select></label>
           <label>发现页排序<select name="sort"><option value="default">综合</option><option value="available_today">今天有空</option><option value="newly_listed">刚上架</option><option value="minutes_7d_desc">时间最多</option><option value="hourly_rate_asc">价格最低</option><option value="hourly_rate_desc">价格最高</option></select></label>
           <label>最低时价（分）<input name="min_hourly_rate_cents" type="number" min="0" step="1"></label>
           <label>最高时价（分）<input name="max_hourly_rate_cents" type="number" min="0" step="1"></label>

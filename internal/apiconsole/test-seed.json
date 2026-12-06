@@ -263,32 +263,32 @@
   "bookings": [
     {
       "request":"creative","buyer":"buyer","seller":"photographer","title":"街拍外景 · 已取消","price_cents":18000,
-      "slot":{"days_ahead":2,"start_hour":12,"end_hour":13},"rejected":true
+      "slot":{"days_ahead":2,"start_hour":12,"end_hour":13},"cancelled":true
     },
     {
       "request": "creative", "buyer": "buyer", "seller": "photographer",
       "title": "街头摄影入门", "price_cents": 20000,
       "slot": {"days_ahead": 2, "start_hour": 10, "end_hour": 11},
       "seller_offer_slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
-      "accepted": false
+      "finalized": false
     },
     {
       "request": "creative", "buyer": "buyer", "seller": "photographer",
       "title": "街拍选片交流", "price_cents": 15000,
       "slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
-      "accepted": false
+      "finalized": false
     },
     {
       "request": "creative", "buyer": "buyer", "seller": "designer",
       "title": "作品集点评", "price_cents": 30000,
       "slot": {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 14, "end_minute": 8},
-      "accepted": true, "paid": true
+      "finalized": true, "paid": true
     },
     {
       "request": "interview", "buyer": "buyer", "seller": "designer",
       "title": "设计面试练习", "price_cents": 30000,
       "slot": {"days_ahead": 5, "start_hour": 10, "end_hour": 11},
-      "accepted": true
+      "finalized": true
     }
   ]
 }

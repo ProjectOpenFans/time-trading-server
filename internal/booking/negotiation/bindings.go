@@ -23,11 +23,11 @@ type reader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func SellerBindings(ctx context.Context, db reader, sellerID int64) ([]Binding, error) {
+func SellerBindings(ctx context.Context, db reader, sellerID int64, now time.Time) ([]Binding, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT b.id, r.buyer_id, o.title, o.start_at, o.end_at FROM bookings b JOIN buy_requests r ON r.id=b.buy_request_id`+LatestOfferJoin+`
-		WHERE b.seller_id = ? AND b.status = 'pending'
-		ORDER BY o.start_at, b.id`, sellerID)
+		WHERE b.seller_id = ? AND b.state = 'negotiating' AND b.next_deadline_at > ?
+		ORDER BY o.start_at, b.id`, sellerID, now.UnixMicro())
 	if err != nil {
 		return nil, err
 	}

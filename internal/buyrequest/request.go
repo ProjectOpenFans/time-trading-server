@@ -4,10 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"time-trading-server/internal/contract"
 
 	"time-trading-server/internal/calendar"
 )
@@ -61,19 +61,7 @@ func (c Change[T]) apply(dst *T) {
 	}
 }
 
-type Attachment struct {
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	SizeBytes *int64 `json:"size_bytes"`
-}
-
-func (a Attachment) valid() bool {
-	if strings.TrimSpace(a.Name) == "" || a.SizeBytes == nil || *a.SizeBytes < 0 {
-		return false
-	}
-	u, err := url.Parse(a.URL)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
-}
+type Attachment = contract.Attachment
 
 type Patch struct {
 	Attachments              Change[[]Attachment]    `json:"attachments"`
@@ -132,7 +120,7 @@ func (p Patch) apply(r *BuyRequest) error {
 			return ErrAttachments
 		}
 		for _, a := range p.Attachments.Value {
-			if !a.valid() {
+			if !a.Valid() {
 				return ErrAttachments
 			}
 		}

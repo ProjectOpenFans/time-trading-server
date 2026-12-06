@@ -4,45 +4,74 @@ import (
 	"context"
 	"database/sql"
 	"time"
-
-	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
 )
 
-const overdue = `status = 'awaiting_payment' AND payment_due_at <= ?`
+const dueBookings = `next_deadline_at <= ? AND state IN ('negotiating','awaiting_payment')`
 
-func ExpirePayments(ctx context.Context, db *sql.DB, now time.Time) error {
-	var anyDue bool
-	err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM bookings WHERE "+overdue+")", now.UnixMicro()).Scan(&anyDue)
-	if err != nil || !anyDue {
+func ProcessDeadlines(ctx context.Context, db *sql.DB, now time.Time) error {
+	var due bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM bookings WHERE "+dueBookings+")", now.UnixMicro()).Scan(&due)
+	if err != nil || !due {
 		return err
 	}
-	return sqlite.WithWrite(ctx, db, func(conn *sql.Conn) error { return expireDuePayments(ctx, conn, now) })
+	return sqlite.WithWrite(ctx, db, func(conn *sql.Conn) error {
+		_, err := advanceDeadlines(ctx, conn, now)
+		return err
+	})
 }
 
-func expireDuePayments(ctx context.Context, conn *sql.Conn, now time.Time) error {
-	rows, err := conn.QueryContext(ctx, `UPDATE bookings
-			SET status = 'cancelled', payment_due_at = NULL, version = version + 1, cancelled_by='system',cancel_reason='payment_expired',ended_at=?,updated_at=?
-			WHERE `+overdue+` RETURNING id`, now.Unix(), now.Unix(), now.UnixMicro())
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+func WithCurrent(ctx context.Context, db *sql.DB, clock func() time.Time, apply func(*sql.Conn, time.Time) error) error {
+	for {
+		var advanced bool
+		err := sqlite.WithWrite(ctx, db, func(conn *sql.Conn) error {
+			now := clock().UTC()
+			var err error
+			advanced, err = advanceDeadlines(ctx, conn, now)
+			if err != nil || advanced {
+				return err
+			}
+			return apply(conn, now)
+		})
+		if err != nil || !advanced {
 			return err
 		}
-		ids = append(ids, id)
+	}
+}
+
+func advanceDeadlines(ctx context.Context, conn *sql.Conn, now time.Time) (bool, error) {
+	rows, err := conn.QueryContext(ctx, "SELECT id,state,next_deadline_at FROM bookings WHERE "+dueBookings+" ORDER BY next_deadline_at,id", now.UnixMicro())
+	if err != nil {
+		return false, err
+	}
+	type due struct {
+		id    int64
+		state Status
+		at    int64
+	}
+	var items []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.id, &d.state, &d.at); err != nil {
+			rows.Close()
+			return false, err
+		}
+		items = append(items, d)
+	}
+	if err := rows.Close(); err != nil {
+		return false, err
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return false, err
 	}
-	for _, id := range ids {
-		if err := calendar.DeleteBookingEvents(ctx, conn, id); err != nil {
-			return err
+	for _, d := range items {
+		reason := "negotiation_expired"
+		if d.state == AwaitingPayment {
+			reason = "payment_expired"
+		}
+		if err := cancelBooking(ctx, conn, d.id, d.state == AwaitingPayment, "system", reason, time.UnixMicro(d.at)); err != nil {
+			return false, err
 		}
 	}
-	return nil
+	return len(items) > 0, nil
 }

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"time-trading-server/internal/contract"
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
@@ -66,7 +67,7 @@ func (f *bookingFixture) neutral(t *testing.T, buyer, seller int64, slot calenda
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.LatestOffer.ProposerRole != Broker || b.BuyerAccepted || b.SellerAccepted || b.Status != Pending || b.ID <= 0 || b.LatestOffer.Title != "咨询" || b.Version != 1 || len(b.Offers) != 1 || b.CreatedAt != f.clock.UTC().Truncate(time.Second) || b.UpdatedAt != b.CreatedAt {
+	if b.LatestOffer.ProposerRole != Broker || b.BuyerAccepted || b.SellerAccepted || b.Status != Negotiating || b.ID <= 0 || b.LatestOffer.Title != "咨询" || b.Version != 1 || len(offerHistory(b)) != 1 || b.CreatedAt != f.clock.UTC().Truncate(time.Microsecond) || b.UpdatedAt != b.CreatedAt {
 		t.Fatalf("created = %+v", b)
 	}
 	return b
@@ -76,7 +77,7 @@ func (f *bookingFixture) create(t *testing.T, buyer, seller int64, slot calendar
 	t.Helper()
 	b := f.neutral(t, buyer, seller, slot)
 	got, err := f.Accept(t.Context(), buyer, b.ID, b.Version)
-	if err != nil || got.Status != Pending || !got.BuyerAccepted || got.SellerAccepted {
+	if err != nil || got.Status != Negotiating || !got.BuyerAccepted || got.SellerAccepted {
 		t.Fatalf("buyer signature: %+v, %v", got, err)
 	}
 	return got
@@ -108,7 +109,7 @@ func (f *bookingFixture) state(t *testing.T, b Booking, want Status) {
 		t.Fatal(err)
 	}
 	var expected []int64
-	if want == AwaitingPayment || want == Accepted {
+	if want == AwaitingPayment || want == Paid {
 		expected = []int64{b.BuyerID, b.SellerID}
 		slices.Sort(expected)
 	}
@@ -120,7 +121,7 @@ func (f *bookingFixture) state(t *testing.T, b Booking, want Status) {
 func (f *bookingFixture) pay(t *testing.T, held Booking) Booking {
 	t.Helper()
 	paid, err := f.ConfirmPayment(t.Context(), held.BuyerID, held.ID, held.Version)
-	if err != nil || paid.Status != Accepted || paid.Version != held.Version+1 {
+	if err != nil || paid.Status != Paid || paid.Version != held.Version+1 {
 		t.Fatalf("confirm payment for booking %d: %+v, %v", held.ID, paid, err)
 	}
 	return paid
@@ -146,22 +147,16 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	if _, err := f.Create(ctx, 1, f.offer(t, 1, 2, f.slot)); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatal(err)
 	}
-	if _, err := f.Accept(ctx, 2, old.ID, old.Version); !errors.Is(err, ErrBookingExpired) {
+	if _, err := f.Accept(ctx, 2, old.ID, old.Version); !errors.Is(err, ErrVersionConflict) {
 		t.Fatal(err)
 	}
 	rebooked := f.create(t, 1, 2, later)
-	f.state(t, old, Pending)
-	if _, err := f.Cancel(ctx, 2, old.ID, old.Version); !errors.Is(err, ErrInvalidBookingState) {
-		t.Fatal(err)
+	for _, expired := range []Booking{old, other} {
+		f.state(t, expired, Cancelled)
+		if _, err := f.Cancel(ctx, expired.BuyerID, expired.ID, expired.Version); !errors.Is(err, ErrVersionConflict) {
+			t.Fatal(err)
+		}
 	}
-	if _, err := f.Cancel(ctx, 1, old.ID, old.Version); !errors.Is(err, ErrInvalidBookingState) {
-		t.Fatal(err)
-	}
-	if _, err := f.Reject(ctx, 2, other.ID, other.Version); err != nil {
-		t.Fatal(err)
-	}
-	f.state(t, old, Pending)
-	f.state(t, other, Rejected)
 	f.clock = later.StartAt.Add(-time.Nanosecond)
 	f.create(t, 4, 2, later)
 	if _, err := f.Accept(ctx, 2, rebooked.ID, rebooked.Version); err != nil {
@@ -178,10 +173,10 @@ func TestBookingAtNextWholeMinute(t *testing.T) {
 	f.clock = start.Add(-time.Second)
 	b := f.create(t, 1, 2, slot)
 	f.clock = start
-	if _, err := f.Accept(t.Context(), 2, b.ID, b.Version); !errors.Is(err, ErrBookingExpired) {
+	if _, err := f.Accept(t.Context(), 2, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
 		t.Fatalf("accept at start: %v", err)
 	}
-	f.assertStored(t, b)
+	f.state(t, b, Cancelled)
 }
 
 func TestBookingAndEventStorageMinuteBounds(t *testing.T) {
@@ -246,7 +241,7 @@ func TestBookingUpgradeUsesExistingAvailability(t *testing.T) {
 	service.now = clock
 	f := &bookingFixture{Service: service, clock: now}
 	b := f.create(t, 1, 2, slot)
-	b, err = service.Accept(ctx, 2, b.ID, b.Version)
+	b, err = service.Sign(ctx, 2, b.ID, b.Version, b.LatestOffer.OfferNo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,8 +301,8 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	}
 	f.assertStored(t, busyBuyer)
 	f.state(t, first, AwaitingPayment)
-	f.state(t, sameBuyer, Pending)
-	f.state(t, sameSeller, Pending)
+	f.state(t, sameBuyer, Negotiating)
+	f.state(t, sameSeller, Negotiating)
 	if _, err := f.Cancel(ctx, 1, first.ID, accepted.Version); err != nil {
 		t.Fatal(err)
 	}
@@ -325,8 +320,8 @@ func TestBookingCancellationDeadline(t *testing.T) {
 		want  Status
 	}{
 		{"buyer at deadline", 1, 0, Cancelled}, {"seller at deadline", 2, 0, Cancelled},
-		{"buyer one nanosecond late", 1, time.Nanosecond, Accepted}, {"seller one nanosecond late", 2, time.Nanosecond, Accepted},
-		{"already ended", 1, 26 * time.Hour, Accepted},
+		{"buyer one nanosecond late", 1, time.Nanosecond, Paid}, {"seller one nanosecond late", 2, time.Nanosecond, Cancelled},
+		{"already ended", 1, 26 * time.Hour, Paid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBookingFixture(t)
@@ -340,7 +335,7 @@ func TestBookingCancellationDeadline(t *testing.T) {
 			f.clock = f.slot.StartAt.Add(-24*time.Hour + tc.late)
 			got, err := f.Cancel(t.Context(), tc.actor, b.ID, paid.Version)
 			if tc.want == Cancelled {
-				if err != nil || got.UpdatedAt != f.clock || got.Version != paid.Version+1 {
+				if err != nil || got.UpdatedAt != f.clock.Truncate(time.Microsecond) || got.Version != paid.Version+1 {
 					t.Fatalf("cancel = %+v, %v", got, err)
 				}
 			} else if !errors.Is(err, ErrCancelDeadlinePassed) {
@@ -366,10 +361,10 @@ func TestBookingEventFailureRollsBack(t *testing.T) {
 	if _, err := f.Accept(ctx, 2, b.ID, b.Version); err == nil {
 		t.Fatal("accepted without both events")
 	}
-	f.state(t, b, Pending)
+	f.state(t, b, Negotiating)
 	assertSellerSlots(t, f, f.slot, f.slot)
 	stored, err := f.Get(ctx, 1, b.ID)
-	if err != nil || !reflect.DeepEqual(stored, b) {
+	if err != nil || !sameBookingFacts(stored, b) {
 		t.Fatalf("partially updated: %+v, %v", stored, err)
 	}
 	if _, err := f.db.ExecContext(ctx, "DROP TRIGGER stop_second"); err != nil {
@@ -389,7 +384,7 @@ func TestBookingEventFailureRollsBack(t *testing.T) {
 	}
 	f.state(t, b, AwaitingPayment)
 	stored, err = f.Get(ctx, 2, b.ID)
-	if err != nil || !reflect.DeepEqual(stored, accepted) {
+	if err != nil || !sameBookingFacts(stored, accepted) {
 		t.Fatalf("failed cancellation altered booking: %+v, %v", stored, err)
 	}
 }
@@ -399,12 +394,12 @@ func TestBookingWriteCleansUpConnection(t *testing.T) {
 	f.db.SetMaxOpenConns(1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	_, err := f.write(ctx, func(conn *sql.Conn, _ time.Time) (Booking, error) {
+	err := WithCurrent(ctx, f.db, f.now, func(conn *sql.Conn, _ time.Time) error {
 		if _, err := conn.ExecContext(ctx, "DELETE FROM users WHERE id=1"); err != nil {
-			return Booking{}, err
+			return err
 		}
 		cancel()
-		return Booking{}, nil
+		return nil
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled write = %v", err)
@@ -418,11 +413,11 @@ func TestBookingWriteCleansUpConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("forced rollback")
-	_, err = f.write(t.Context(), func(conn *sql.Conn, _ time.Time) (Booking, error) {
+	err = WithCurrent(t.Context(), f.db, f.now, func(conn *sql.Conn, _ time.Time) error {
 		if _, err := conn.ExecContext(t.Context(), "ROLLBACK"); err != nil {
-			return Booking{}, err
+			return err
 		}
-		return Booking{}, failure
+		return failure
 	})
 	if !errors.Is(err, failure) {
 		t.Fatal(err)
@@ -447,7 +442,7 @@ func TestBookingListAndParticipantRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.pay(t, held)
-	if _, err := f.Reject(ctx, 1, second.ID, second.Version); err != nil {
+	if _, err := f.Cancel(ctx, 1, second.ID, second.Version); err != nil {
 		t.Fatal(err)
 	}
 	page, err := f.List(ctx, 1, ListFilter{Limit: 1})
@@ -463,7 +458,7 @@ func TestBookingListAndParticipantRetention(t *testing.T) {
 		status Status
 		id     int64
 	}{
-		{"buyer", Accepted, first.ID}, {"buyer", AwaitingPayment, 0}, {"seller", Rejected, second.ID}, {"", Rejected, second.ID}, {"buyer", Rejected, 0},
+		{"buyer", Paid, first.ID}, {"buyer", AwaitingPayment, 0}, {"seller", Cancelled, second.ID}, {"", Cancelled, second.ID}, {"buyer", Cancelled, 0},
 	} {
 		page, err := f.List(ctx, 1, ListFilter{Limit: 20, Role: tc.role, Status: tc.status})
 		if err != nil || page.Items == nil || page.Next != nil {
@@ -476,7 +471,47 @@ func TestBookingListAndParticipantRetention(t *testing.T) {
 	if _, err := f.db.ExecContext(ctx, "DELETE FROM users WHERE id=1"); err == nil {
 		t.Fatal("deleted a participant in a published trade")
 	}
-	f.state(t, first, Accepted)
-	f.state(t, second, Rejected)
-	f.state(t, unrelated, Pending)
+	f.state(t, first, Paid)
+	f.state(t, second, Cancelled)
+	f.state(t, unrelated, Negotiating)
+}
+
+func offerHistory(b Booking) []Offer {
+	result := make([]Offer, 0, len(b.Versions))
+	counts := map[Role]int{}
+	for _, v := range b.Versions {
+		if v.ProposedBy != Broker {
+			counts[v.ProposedBy]++
+		}
+		t := v.Terms
+		result = append(result, Offer{OfferNo: v.VersionNo, ProposerRole: v.ProposedBy, ProposerNo: counts[v.ProposedBy], CreatedAt: v.CreatedAt, Terms: Terms{t.Slot, t.TotalPriceCents, t.Title}})
+	}
+	return result
+}
+
+func (f *bookingFixture) Accept(ctx context.Context, actor, id, revision int64) (Booking, error) {
+	var version int
+	if err := f.db.QueryRowContext(ctx, "SELECT coalesce(max(version_no),0) FROM booking_contract_versions WHERE booking_id=?", id).Scan(&version); err != nil {
+		return Booking{}, err
+	}
+	return f.Sign(ctx, actor, id, revision, version)
+}
+
+func (f *bookingFixture) AddOffer(ctx context.Context, actor, id, revision int64, terms Terms) (Booking, error) {
+	var version int
+	if err := f.db.QueryRowContext(ctx, "SELECT max(version_no) FROM booking_contract_versions WHERE booking_id=?", id).Scan(&version); err != nil {
+		return Booking{}, err
+	}
+	minutes := int64(terms.EndAt.Sub(terms.StartAt) / time.Minute)
+	var rate int64
+	if minutes > 0 {
+		rate = terms.PriceCents * 60 / minutes
+	}
+	return f.Propose(ctx, actor, id, revision, version, VersionInput{Slot: terms.Slot, Title: terms.Title, Details: "讨论约定主题", MeetingMode: "online", HourlyRateCents: rate, Attachments: []contract.Attachment{}})
+}
+
+func sameBookingFacts(a, b Booking) bool {
+	a.asOf = b.asOf
+	a.sellerBusy, a.buyerBusy = b.sellerBusy, b.buyerBusy
+	return reflect.DeepEqual(a, b)
 }

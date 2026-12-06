@@ -56,7 +56,7 @@ func seedCalendarBooking(ctx context.Context, tx *sql.Tx, id int64, slot Slot, n
 	if err := testfixture.AcceptBoth(ctx, tx, id, now); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,paid_at=?,status='accepted',version=4 WHERE id=?", now.Unix(), id)
+	_, err = tx.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,paid_at=?,state='paid',revision=4,next_deadline_at=? WHERE id=?", now.UnixMicro(), now.Add(7*24*time.Hour).UnixMicro(), id)
 	return err
 }
 

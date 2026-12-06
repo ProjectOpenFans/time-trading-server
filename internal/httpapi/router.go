@@ -86,9 +86,8 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	bookingRoutes.GET("/:bookingId", authenticated, bookingAPI.get)
 	bookingWrites := bookingRoutes.Group("", checkOrigin(), authenticated)
 	bookingWrites.POST("", bookingAPI.create)
-	bookingWrites.POST("/:bookingId/offers", bookingAPI.addOffer)
-	bookingWrites.POST("/:bookingId/accept", bookingDecision(bookings.Accept))
-	bookingWrites.POST("/:bookingId/reject", bookingDecision(bookings.Reject))
+	bookingWrites.POST("/:bookingId/contract-versions", bookingAPI.propose)
+	bookingWrites.POST("/:bookingId/contract-versions/:versionNo/accept", bookingAPI.sign)
 	bookingWrites.POST("/:bookingId/cancel", bookingDecision(bookings.Cancel))
 	return router
 }

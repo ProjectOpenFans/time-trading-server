@@ -51,7 +51,7 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 		}
 	}
 	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, outsider, ""), 404, "booking_not_found")
-	first := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 201, booking.Pending)
+	first := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 201, booking.Negotiating)
 	checkCard := func(who *http.Cookie, role string, peer int64, status, action string) tm.BookingCard {
 		t.Helper()
 		page := tradeGet[tm.Page[tm.BookingCard]](t, h, who, "/bookings?role="+role)
@@ -73,7 +73,7 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 	signed := signFirst(t, h, seller, first)
 	checkCard(seller, "seller", buyerID, "negotiating", "")
 	checkCard(buyer, "buyer", sellerID, "negotiating", "respond")
-	held := expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/accept", bookingsPath, first.ID), versionBody(signed.Version), buyer, ""), 200, booking.AwaitingPayment)
+	held := expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, first.ID), versionBody(signed.Version), buyer, ""), 200, booking.AwaitingPayment)
 	checkCard(buyer, "buyer", sellerID, "awaiting_payment", "pay")
 	checkCard(seller, "seller", buyerID, "awaiting_payment", "")
 	paid := simulateBookingPayment(t, h, buyer, held)
@@ -142,7 +142,7 @@ func TestTradeManagementFiltersAndCursor(t *testing.T) {
 		r := readBuyRequest(t, callBuyRequest(h, "POST", "", contractBody(title, slot), buyer), 201)
 		readBuyRequest(t, callBuyRequest(h, "POST", fmt.Sprintf("/%d/publish", r.ID), "", buyer), 200)
 		in := fmt.Sprintf(`{"buy_request_id":%d,"seller_id":%d,"title":%q,"price_cents":5000,"start_at":%q,"end_at":%q}`, r.ID, sellerID, title, from.Format(time.RFC3339), slot.EndAt.Format(time.RFC3339))
-		expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, in, buyer, ""), 201, booking.Pending)
+		expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, in, buyer, ""), 201, booking.Negotiating)
 		ids = append(ids, r.ID)
 	}
 	for _, path := range []string{"/bookings", "/buy-requests"} {

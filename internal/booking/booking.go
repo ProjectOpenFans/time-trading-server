@@ -30,14 +30,14 @@ var (
 type Status string
 
 const (
-	Pending         Status = "pending"
+	Negotiating     Status = "negotiating"
 	AwaitingPayment Status = "awaiting_payment"
-	Accepted        Status = "accepted"
-	Rejected        Status = "rejected"
-	Disputed        Status = "disputed"
-	Completed       Status = "completed"
-	Settled         Status = "settled"
-	Cancelled       Status = "cancelled"
+	Paid            Status = "paid"
+
+	Disputed  Status = "disputed"
+	Completed Status = "completed"
+	Settled   Status = "settled"
+	Cancelled Status = "cancelled"
 )
 
 type Role string
@@ -92,11 +92,6 @@ type Summary struct {
 	UpdatedAt          time.Time   `json:"updated_at"`
 }
 
-type Booking struct {
-	Summary
-	Offers []Offer `json:"offers"`
-}
-
 func (in Input) normalize(buyerID int64) (Input, error) {
 	if in.BuyRequestID <= 0 || buyerID <= 0 || in.SellerID <= 0 || in.SellerID == buyerID {
 		return Input{}, ErrInvalidRequest
@@ -132,39 +127,4 @@ func (b Summary) roleOf(actorID int64) Role {
 		return Buyer
 	}
 	return Seller
-}
-
-func (b Summary) allowTransition(role Role, next Status, now time.Time) error {
-	switch next {
-	case AwaitingPayment, Rejected:
-		if b.Status != Pending {
-			return ErrInvalidBookingState
-		}
-		if next == AwaitingPayment && (role == Buyer && b.BuyerAccepted || role == Seller && b.SellerAccepted) {
-			return ErrForbidden
-		}
-		if next == AwaitingPayment && !now.Before(b.LatestOffer.StartAt) {
-			return ErrBookingExpired
-		}
-	case Accepted:
-		if role != Buyer {
-			return ErrForbidden
-		}
-		if b.Status != AwaitingPayment || !now.Before(*b.PaymentDueAt) {
-			return ErrInvalidBookingState
-		}
-	case Cancelled:
-		if b.Status == AwaitingPayment {
-			return nil
-		}
-		if b.Status != Accepted {
-			return ErrInvalidBookingState
-		}
-		if b.LatestOffer.StartAt.Sub(now) < 24*time.Hour {
-			return ErrCancelDeadlinePassed
-		}
-	default:
-		return ErrInvalidBookingState
-	}
-	return nil
 }

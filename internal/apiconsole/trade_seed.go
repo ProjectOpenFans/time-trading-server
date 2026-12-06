@@ -63,7 +63,7 @@ func (h tradeHistory) create(ctx context.Context, db *sql.DB, users map[string]i
 		return err
 	}
 	for _, who := range []int64{buyer, seller} {
-		b, err = bookings.Accept(ctx, who, b.ID, b.Version)
+		b, err = bookings.Sign(ctx, who, b.ID, b.Version, b.LatestOffer.OfferNo)
 		if err != nil {
 			return err
 		}
@@ -80,9 +80,9 @@ func (h tradeHistory) create(ctx context.Context, db *sql.DB, users map[string]i
 	when = slot.EndAt.Add(time.Hour)
 	switch h.Result {
 	case "completed", "settled":
-		_, err = db.ExecContext(ctx, `UPDATE bookings SET status=?, ended_at=?,updated_at=?,version=version+1 WHERE id=?`, h.Result, when.Unix(), when.Unix(), b.ID)
+		_, err = db.ExecContext(ctx, `UPDATE bookings SET state=?, next_deadline_at=NULL,ended_at=?,updated_at=?,revision=revision+1 WHERE id=?`, h.Result, when.UnixMicro(), when.UnixMicro(), b.ID)
 	case "disputed":
-		_, err = db.ExecContext(ctx, `UPDATE bookings SET status='disputed',dispute_awaiting_role='seller',updated_at=?,version=version+1 WHERE id=?`, when.Unix(), b.ID)
+		_, err = db.ExecContext(ctx, `UPDATE bookings SET state='disputed',dispute_awaiting_role='seller',updated_at=?,revision=revision+1 WHERE id=?`, when.UnixMicro(), b.ID)
 	default:
 		return fmt.Errorf("unknown historical result %q", h.Result)
 	}

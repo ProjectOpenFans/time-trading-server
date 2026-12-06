@@ -66,7 +66,7 @@ func buildList(view string, f Filter) (listQuery, error) {
 }
 
 func (s *Service) snapshot(ctx context.Context, now time.Time) (*sql.Tx, error) {
-	if err := booking.ExpirePayments(ctx, s.db, now); err != nil {
+	if err := booking.ProcessDeadlines(ctx, s.db, now); err != nil {
 		return nil, err
 	}
 	return s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

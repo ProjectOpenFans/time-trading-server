@@ -85,9 +85,9 @@ type testSeed struct {
 		PriceCents      int64     `json:"price_cents"`
 		Slot            seedSlot  `json:"slot"`
 		SellerOfferSlot *seedSlot `json:"seller_offer_slot"`
-		Accepted        bool      `json:"accepted"`
+		Finalized       bool      `json:"finalized"`
 		Paid            bool      `json:"paid"`
-		Rejected        bool      `json:"rejected"`
+		Cancelled       bool      `json:"cancelled"`
 	} `json:"bookings"`
 	BuyRequests []struct {
 		Key         string           `json:"key"`
@@ -190,30 +190,30 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		if err != nil {
 			return pageData{}, fmt.Errorf("create test booking %q: %w", sample.Title, err)
 		}
-		if sample.Rejected {
-			b, err = bookings.Reject(ctx, seller, b.ID, b.Version)
+		if sample.Cancelled {
+			b, err = bookings.Cancel(ctx, seller, b.ID, b.Version)
 			if err != nil {
 				return pageData{}, err
 			}
 		}
 		recipient := seller
 		if sample.SellerOfferSlot != nil {
-			terms := b.LatestOffer.Terms
+			terms := b.Versions[len(b.Versions)-1].Terms.VersionInput
 			terms.Slot = sample.SellerOfferSlot.relativeTo(now)
-			b, err = bookings.AddOffer(ctx, seller, b.ID, b.Version, terms)
+			b, err = bookings.Propose(ctx, seller, b.ID, b.Version, b.LatestOffer.OfferNo, terms)
 			if err != nil {
 				return pageData{}, fmt.Errorf("reschedule test booking %q: %w", sample.Title, err)
 			}
 			recipient = buyer
 		}
-		if sample.Accepted {
+		if sample.Finalized {
 			if sample.SellerOfferSlot == nil {
-				b, err = bookings.Accept(ctx, buyer, b.ID, b.Version)
+				b, err = bookings.Sign(ctx, buyer, b.ID, b.Version, b.LatestOffer.OfferNo)
 				if err != nil {
 					return pageData{}, fmt.Errorf("buyer accepts %q: %w", sample.Title, err)
 				}
 			}
-			b, err = bookings.Accept(ctx, recipient, b.ID, b.Version)
+			b, err = bookings.Sign(ctx, recipient, b.ID, b.Version, b.LatestOffer.OfferNo)
 			if err != nil {
 				return pageData{}, fmt.Errorf("accept test booking %q: %w", sample.Title, err)
 			}

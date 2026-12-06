@@ -21,7 +21,7 @@ func TestSimulatedPaymentIsConsoleOnlyAndBuyerOnly(t *testing.T) {
 			return err
 		}
 		const action = "/api-console/bookings/%d/simulate-payment"
-		r := serverRequest(ctx, normal, http.MethodPost, fmt.Sprintf(action, 1), `{"expected_version":2}`, nil)
+		r := serverRequest(ctx, normal, http.MethodPost, fmt.Sprintf(action, 1), `{"expected_revision":2}`, nil)
 		if r.Code != http.StatusNotFound {
 			t.Fatalf("simulation outside console: HTTP %d", r.Code)
 		}
@@ -51,7 +51,7 @@ func TestSimulatedPaymentIsConsoleOnlyAndBuyerOnly(t *testing.T) {
 			t.Fatal("missing payment deadline")
 		}
 		path := fmt.Sprintf(action, hold.ID)
-		body := fmt.Sprintf(`{"expected_version":%d}`, hold.Version)
+		body := fmt.Sprintf(`{"expected_revision":%d}`, hold.Version)
 		for _, tc := range []struct {
 			who    *http.Cookie
 			status int
@@ -63,9 +63,9 @@ func TestSimulatedPaymentIsConsoleOnlyAndBuyerOnly(t *testing.T) {
 		}
 		for range 2 {
 			r = serverRequest(ctx, console, http.MethodPost, path, body, buyer)
-			var response struct{ Booking booking.Booking }
+			var response struct{ Booking booking.Detail }
 			if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != http.StatusOK ||
-				response.Booking.Status != booking.Accepted || response.Booking.Version != hold.Version+1 || response.Booking.PaymentDueAt != nil {
+				response.Booking.Status != "scheduled" || response.Booking.Revision != hold.Version+1 || response.Booking.Payment == nil || response.Booking.Payment.PaidAt == nil {
 				t.Fatalf("confirm payment: HTTP %d %s", r.Code, r.Body)
 			}
 		}
@@ -85,7 +85,7 @@ func TestServerExpiresUnpaidBookingWithoutRequests(t *testing.T) {
 		}
 		var id int64
 		due := time.Now().Add(1200 * time.Millisecond)
-		if err := db.QueryRowContext(ctx, "UPDATE bookings SET payment_due_at=? WHERE status='awaiting_payment' RETURNING id", due.UnixMicro()).Scan(&id); err != nil {
+		if err := db.QueryRowContext(ctx, "UPDATE bookings SET next_deadline_at=? WHERE state='awaiting_payment' RETURNING id", due.UnixMicro()).Scan(&id); err != nil {
 			return err
 		}
 		done := make(chan error, 1)
@@ -99,7 +99,7 @@ func TestServerExpiresUnpaidBookingWithoutRequests(t *testing.T) {
 		for cutoff := due.Add(5 * time.Second); time.Now().Before(cutoff); {
 			var status booking.Status
 			var events int
-			err := db.QueryRowContext(ctx, `SELECT status, (SELECT count(*) FROM calendar_events WHERE booking_id=b.id)
+			err := db.QueryRowContext(ctx, `SELECT state, (SELECT count(*) FROM calendar_events WHERE booking_id=b.id)
 				FROM bookings b WHERE id=?`, id).Scan(&status, &events)
 			if err != nil {
 				return err

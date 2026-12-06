@@ -109,8 +109,8 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 }
 
 func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsole bool) error {
-	if err := booking.ExpirePayments(ctx, db, time.Now()); err != nil {
-		return fmt.Errorf("expire unpaid bookings: %w", err)
+	if err := booking.ProcessDeadlines(ctx, db, time.Now()); err != nil {
+		return fmt.Errorf("process booking deadlines: %w", err)
 	}
 	if err := conversation.PruneSellerSessions(ctx, db, time.Now()); err != nil {
 		return fmt.Errorf("prune seller sessions: %w", err)
@@ -142,8 +142,8 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 	for {
 		select {
 		case now := <-payments.C:
-			if err := booking.ExpirePayments(ctx, db, now); err != nil && ctx.Err() == nil {
-				log.Printf("expire unpaid bookings: %v", err)
+			if err := booking.ProcessDeadlines(ctx, db, now); err != nil && ctx.Err() == nil {
+				log.Printf("process booking deadlines: %v", err)
 			}
 		case now := <-ticker.C:
 			if err := conversation.PruneSellerSessions(ctx, db, now); err != nil && ctx.Err() == nil {

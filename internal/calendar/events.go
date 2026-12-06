@@ -32,7 +32,7 @@ type Schedule struct {
 
 const bookingEventsFrom = ` FROM calendar_events e JOIN bookings b ON b.id = e.booking_id`
 const occupiedInWindow = `e.start_at < ? AND e.end_at > ?
-	AND (b.payment_due_at IS NULL OR b.payment_due_at > ?)`
+	AND (b.state != 'awaiting_payment' OR b.next_deadline_at > ?)`
 const occupiedEvents = bookingEventsFrom + ` WHERE e.user_id = ? AND ` + occupiedInWindow
 const eventWindowFilter = occupiedEvents + ` ORDER BY e.start_at, e.id`
 
@@ -70,7 +70,7 @@ func (s *Service) OwnerCalendar(ctx context.Context, userID int64, window Window
 }
 
 func listEvents(ctx context.Context, exec Executor, userID int64, window Window, now time.Time) ([]Event, error) {
-	rows, err := exec.QueryContext(ctx, "SELECT e.id, e.booking_id, b.status, e.title, e.start_at, e.end_at, e.created_at"+eventWindowFilter,
+	rows, err := exec.QueryContext(ctx, "SELECT e.id, e.booking_id, b.state, e.title, e.start_at, e.end_at, e.created_at"+eventWindowFilter,
 		userID, ceilUnix(window.To), window.From.Unix(), now.UnixMicro())
 	if err != nil {
 		return nil, err

@@ -2,7 +2,7 @@ package booking
 
 import (
 	"errors"
-	"reflect"
+
 	"slices"
 	"testing"
 	"time"
@@ -52,18 +52,18 @@ func TestPaymentConfirmsExistingCalendarEventsOnce(t *testing.T) {
 	}
 	f.clock = held.PaymentDueAt.Add(-time.Microsecond)
 	paid, err := f.ConfirmPayment(ctx, held.BuyerID, held.ID, held.Version)
-	if err != nil || paid.Status != Accepted || paid.Version != held.Version+1 || paid.PaymentDueAt != nil {
+	if err != nil || paid.Status != Paid || paid.Version != held.Version+1 || paid.PaymentDueAt != nil {
 		t.Fatalf("payment = %+v, %v", paid, err)
 	}
 	f.clock = *held.PaymentDueAt
-	if err := ExpirePayments(ctx, f.db, f.clock); err != nil {
+	if err := ProcessDeadlines(ctx, f.db, f.clock); err != nil {
 		t.Fatal(err)
 	}
 	retry, err := f.ConfirmPayment(ctx, held.BuyerID, held.ID, held.Version)
-	if err != nil || !reflect.DeepEqual(retry, paid) {
+	if err != nil || !sameBookingFacts(retry, paid) {
 		t.Fatalf("retried payment = %+v, %v", retry, err)
 	}
-	for i, event := range readEvents(Accepted) {
+	for i, event := range readEvents(Paid) {
 		if event.ID != before[i].ID || event.CreatedAt != before[i].CreatedAt {
 			t.Fatalf("payment replaced event %+v with %+v", before[i], event)
 		}
@@ -90,7 +90,7 @@ func TestPaymentDeadlineReleasesBothCalendars(t *testing.T) {
 			f.clock = held.PaymentDueAt.Add(-time.Microsecond)
 			assertSellerSlots(t, f, slot)
 			f.clock = *held.PaymentDueAt
-			if _, err := f.ConfirmPayment(ctx, held.BuyerID, held.ID, held.Version); !errors.Is(err, ErrInvalidBookingState) {
+			if _, err := f.ConfirmPayment(ctx, held.BuyerID, held.ID, held.Version); !errors.Is(err, ErrVersionConflict) {
 				t.Fatalf("payment at deadline = %v", err)
 			}
 			window := calendar.Window{From: slot.StartAt, To: slot.EndAt}
@@ -142,7 +142,7 @@ func TestUnpaidCancellationAndPaymentCompete(t *testing.T) {
 		func() (Booking, error) { return f.ConfirmPayment(ctx, 1, b.ID, b.Version) },
 		func() (Booking, error) { return f.Cancel(ctx, 1, b.ID, b.Version) },
 	)
-	want := Accepted
+	want := Paid
 	if results[0] != nil {
 		want = Cancelled
 		results[0], results[1] = results[1], results[0]
@@ -160,7 +160,7 @@ func TestPaymentRacingExpiryCannotReviveBooking(t *testing.T) {
 	f.clock = *held.PaymentDueAt
 	results := concurrentWrites(
 		func() (Booking, error) { return f.ConfirmPayment(ctx, held.BuyerID, held.ID, held.Version) },
-		func() (Booking, error) { return Booking{}, ExpirePayments(ctx, f.db, f.clock) },
+		func() (Booking, error) { return Booking{}, ProcessDeadlines(ctx, f.db, f.clock) },
 	)
 	if results[1] != nil || !(errors.Is(results[0], ErrInvalidBookingState) || errors.Is(results[0], ErrVersionConflict)) {
 		t.Fatalf("payment and timeout: %v", results)

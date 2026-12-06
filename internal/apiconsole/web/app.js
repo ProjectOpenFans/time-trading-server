@@ -179,7 +179,7 @@ window.addEventListener("pageshow", event => {
   if (event.persisted && leftSellerPage) location.reload();
 });
 form.addEventListener("input", ({ target }) => {
-  if (target.name === "bookingId") field("expected_version").value = "";
+  if (target.name === "bookingId") field("expected_revision").value = "";
   if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
   if (target.name === "text") field("client_message_id").value = "";
   const { names } = selectedRequest();
@@ -221,7 +221,7 @@ examples.addEventListener("click", event => {
   } else {
     route = "GET /api/bookings/:bookingId";
     field("bookingId").value = button.dataset.exampleBooking;
-    field("expected_version").value = "";
+    field("expected_revision").value = "";
   }
   operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
   selectOperation();
@@ -229,6 +229,7 @@ examples.addEventListener("click", event => {
 });
 
 function readValue(name) {
+  if (name === "terms") return parseExactJSON(field(name).value);
   const input = field(name);
   if (name === "repeat" && input.value === "") return undefined;
   if (name === "buy_request_id" && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
@@ -393,14 +394,25 @@ function applyResponse(method, pattern, data) {
   }
   if (pattern.startsWith("/api/users/:userId/")) field("seller_id").value = field("userId").value;
   if (data?.booking) {
-    const { id, version, seller_id, latest_offer } = data.booking;
-    field("bookingId").value = id;
-    field("expected_version").value = version;
-    field("seller_id").value = seller_id;
-    field("start_at").value = beijingDateTime(new Date(latest_offer.start_at));
-    field("end_at").value = beijingDateTime(new Date(latest_offer.end_at));
-    field("price_cents").value = latest_offer.price_cents;
-    field("title").value = latest_offer.title;
+    const b = data.booking;
+    const version = b.contract.versions.at(-1);
+    const {duration_minutes, total_price_cents, ...terms} = version.terms;
+    const drafts = field("terms");
+    const owner = [b.id, b.role].join("/");
+    if (drafts.dataset.owner !== owner || drafts.value === drafts.defaultValue || drafts.dataset.published === "true") {
+      drafts.value = drafts.defaultValue = JSON.stringify(terms, null, 2);
+      field("base_version_no").value = version.version_no;
+    }
+    drafts.dataset.owner = owner;
+    drafts.dataset.published = "";
+    field("bookingId").value = b.id;
+    field("expected_revision").value = b.revision;
+    field("versionNo").value = version.version_no;
+    field("seller_id").value = b.seller.user_id;
+    field("start_at").value = beijingDateTime(new Date(terms.start_at));
+    field("end_at").value = beijingDateTime(new Date(terms.end_at));
+    field("price_cents").value = total_price_cents;
+    field("title").value = terms.title;
   }
   if (data && "next_cursor" in data) setNextCursor(data.next_cursor);
 }
@@ -469,6 +481,7 @@ form.addEventListener("submit", async event => {
       responseBody.textContent = JSON.stringify(data, null, 2);
     }
     if (response.ok) {
+      if (pattern.endsWith("/contract-versions") && method === "POST") field("terms").dataset.published = "true";
       if (pattern === llmPath) llmForm.receive(body, data);
       else applyResponse(method, pattern, data);
       if (deletingConversation) conversationExamples.querySelector('[data-example-conversation="' + path.split("/").at(-1) + '"]')?.remove();

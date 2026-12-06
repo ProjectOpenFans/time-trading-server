@@ -219,11 +219,11 @@ func TestTargetPublishUsesCurrentWeeklyCalendarWithoutReserving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err = bookings.Accept(ctx, 3, b.ID, b.Version)
+	b, err = bookings.Sign(ctx, 3, b.ID, b.Version, b.LatestOffer.OfferNo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bookings.Accept(ctx, 2, b.ID, b.Version); err != nil {
+	if _, err := bookings.Sign(ctx, 2, b.ID, b.Version, b.LatestOffer.OfferNo); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {

@@ -44,7 +44,7 @@ func TestCloseTimeListsOnlyOverlappingLatestOffers(t *testing.T) {
 	first = f.propose(t, first, 2, terms)
 	expectBoundBookings(t, closeTime(f.slot), second)
 	expectBoundBookings(t, closeTime(terms.Slot), first)
-	if _, err := f.Reject(ctx, second.BuyerID, second.ID, second.Version); err != nil {
+	if _, err := f.Cancel(ctx, second.BuyerID, second.ID, second.Version); err != nil {
 		t.Fatal(err)
 	}
 	if err := closeTime(f.slot); err != nil {
@@ -80,19 +80,16 @@ func TestBookingBoundToTimeAcrossCalendarRules(t *testing.T) {
 	assertSellerSlots(t, f, f.slot)
 }
 
-func TestStartedOfferStaysBoundUntilNegotiationEnds(t *testing.T) {
+func TestStartedOfferReleasesCalendarBinding(t *testing.T) {
 	f := newBookingFixture(t)
 	ctx := t.Context()
 	rule := f.open(t, 2, f.slot)
 	b := f.create(t, 1, 2, f.slot)
 	f.clock = f.slot.StartAt.Add(time.Minute)
-	if _, err := f.Accept(ctx, b.SellerID, b.ID, b.Version); !errors.Is(err, ErrBookingExpired) {
+	if _, err := f.Accept(ctx, b.SellerID, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
 		t.Fatal(err)
 	}
-	expectBoundBookings(t, f.calendars.Delete(ctx, 2, rule.ID), b)
-	if _, err := f.Reject(ctx, b.BuyerID, b.ID, b.Version); err != nil {
-		t.Fatal(err)
-	}
+	f.state(t, b, Cancelled)
 	if err := f.calendars.Delete(ctx, 2, rule.ID); err != nil {
 		t.Fatal(err)
 	}

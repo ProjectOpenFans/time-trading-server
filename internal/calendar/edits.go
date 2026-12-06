@@ -36,7 +36,7 @@ func ApplyEdits(ctx context.Context, tx *sql.Tx, userID int64, edits []Edit, dat
 	if len(edits) == 0 && len(dates) == 0 {
 		return nil
 	}
-	return protectBookingSlots(ctx, tx, userID, func() error {
+	return protectBookingSlots(ctx, tx, userID, now, func() error {
 		if err := writeEdits(ctx, tx, userID, edits, now); err != nil {
 			return err
 		}

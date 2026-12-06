@@ -35,8 +35,8 @@ func Booking(ctx context.Context, db Writer, buyer, seller int64, id *int64, sta
 	if err != nil {
 		return 0, err
 	}
-	res, err := db.ExecContext(ctx, `INSERT INTO bookings(id,buy_request_id,seller_id,status,version,created_at,updated_at)
-        VALUES(?,?,?,'pending',1,?,?)`, id, source, seller, created.Unix(), created.Unix())
+	res, err := db.ExecContext(ctx, `INSERT INTO bookings(id,buy_request_id,seller_id,state,revision,next_deadline_at,created_at,updated_at)
+        VALUES(?,?,?,'negotiating',1,?,?,?)`, id, source, seller, start.UnixMicro(), created.UnixMicro(), created.UnixMicro())
 	if err != nil {
 		return 0, err
 	}
@@ -45,7 +45,7 @@ func Booking(ctx context.Context, db Writer, buyer, seller int64, id *int64, sta
 		return 0, err
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO booking_contract_versions(booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,details,meeting_mode,created_at)
-        VALUES(?,1,'broker',?,?,?,6000,?,'讨论约定主题','online',?)`, bookingID, start.Unix(), end.Unix(), int64(end.Sub(start)/time.Minute)*100, title, created.Unix())
+        VALUES(?,1,'broker',?,?,?,6000,?,'讨论约定主题','online',?)`, bookingID, start.Unix(), end.Unix(), int64(end.Sub(start)/time.Minute)*100, title, created.UnixMicro())
 	return bookingID, err
 }
 
