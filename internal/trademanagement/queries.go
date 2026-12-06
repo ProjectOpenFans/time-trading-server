@@ -22,7 +22,7 @@ const bookingFacts = `WITH visible_bookings AS (
                     AND a.version_no=o.version_no AND a.role=v.role)
                 THEN 'respond'
              WHEN b.state='awaiting_payment' AND v.role='buyer' THEN 'pay'
-             WHEN b.state='disputed' AND b.dispute_awaiting_role=v.role
+             WHEN b.state='disputed' AND v.role=(CASE WHEN EXISTS(SELECT 1 FROM booking_dispute_proposals p WHERE p.booking_id=b.id AND p.round_no=2) THEN 'buyer' ELSE 'seller' END)
                 THEN 'respond_to_dispute' END AS action,
         (SELECT count(*) FROM conversation_participants me JOIN conversation_participants peer
              ON peer.conversation_id=me.conversation_id AND peer.id<>me.id AND peer.kind='user'

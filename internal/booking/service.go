@@ -227,9 +227,26 @@ func (s *Service) Cancel(ctx context.Context, actor, id, revision int64) (Bookin
 
 func cancelBooking(ctx context.Context, conn *sql.Conn, id int64, hasEvents bool, by Role, reason string, at time.Time) error {
 	if hasEvents {
+		_, err := conn.ExecContext(ctx, `INSERT INTO booking_settlements(booking_id,basis,buyer_refund_cents)
+          SELECT b.id,'cancel_refund',v.total_price_cents FROM bookings b JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no WHERE b.id=? AND b.paid_at IS NOT NULL`, id)
+		if err != nil {
+			return err
+		}
 		if err := calendar.DeleteBookingEvents(ctx, conn, id); err != nil {
 			return err
 		}
 	}
 	return oneRow(conn.ExecContext(ctx, `UPDATE bookings SET state='cancelled',next_deadline_at=NULL,ended_at=?1,updated_at=?1,cancelled_by=?2,cancel_reason=?3,revision=revision+1 WHERE id=?4`, at.UnixMicro(), by, reason, id))
+}
+
+func CancelUnpaid(ctx context.Context, conn *sql.Conn, requestID, bookingID int64, now time.Time) error {
+	var finalized bool
+	err := conn.QueryRowContext(ctx, `SELECT final_version_no IS NOT NULL FROM bookings WHERE id=? AND buy_request_id=? AND state IN ('negotiating','awaiting_payment')`, bookingID, requestID).Scan(&finalized)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrInvalidBookingState
+	}
+	if err != nil {
+		return err
+	}
+	return cancelBooking(ctx, conn, bookingID, finalized, Buyer, "party_cancelled", now)
 }

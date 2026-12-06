@@ -3,8 +3,10 @@ package apiconsole
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 
+	"time-trading-server/internal/booking"
 	tm "time-trading-server/internal/trademanagement"
 )
 
@@ -13,7 +15,7 @@ func verifySeededTradeManagement(t *testing.T, h http.Handler, cookies map[strin
 	detail := func(owner, query string) tm.Detail {
 		t.Helper()
 		var p tm.Page[tm.RequestCard]
-		requestSeedJSON(t, h, "GET", "/api/trade-management/buy-requests?q="+query, cookies[owner], nil, &p)
+		requestSeedJSON(t, h, "GET", "/api/trade-management/buy-requests?q="+url.QueryEscape(query), cookies[owner], nil, &p)
 		if p.TotalCount != 1 || len(p.Items) != 1 {
 			t.Fatalf("seed lookup %s: %+v", query, p)
 		}
@@ -32,6 +34,35 @@ func verifySeededTradeManagement(t *testing.T, h http.Handler, cookies map[strin
 		done := detail("guide", title)
 		if done.Matching.SlotsUsed != 1 || done.BuyRequest.Status != "booked" || done.Bookings[0].Status != status {
 			t.Fatal(done)
+		}
+	}
+	for _, sample := range []struct {
+		owner, title, status, basis string
+		rounds                      int
+		waiting                     booking.Role
+	}{
+		{"guide", "晨跑训练", "completed", "buyer_confirmed", 0, ""},
+		{"guide", "跑步计划", "settled", "equal_split", 2, ""},
+		{"runner", "旧城走读", "cancelled", "cancel_refund", 0, ""},
+		{"guide", "跑姿练习", "disputed", "", 1, booking.Seller},
+		{"designer", "等买家回应", "disputed", "", 2, booking.Buyer},
+		{"photographer", "设计交流 · 待放款", "awaiting_release", "", 0, ""},
+	} {
+		card := detail(sample.owner, sample.title).Bookings[0]
+		var response struct{ Booking booking.Detail }
+		requestSeedJSON(t, h, "GET", fmt.Sprintf("/api/bookings/%d", card.ID), cookies[sample.owner], nil, &response)
+		d := response.Booking
+		if d.Status != booking.Status(sample.status) || string(d.Status) != card.Status || d.Contract.FinalVersionNo == nil || d.Payment == nil || d.Payment.PaidAt == nil {
+			t.Fatal(d)
+		}
+		if sample.basis != "" && (d.Settlement == nil || d.Settlement.Basis != sample.basis || d.Settlement.BuyerRefundCents+d.Settlement.SellerPayoutCents != d.Payment.AmountCents) {
+			t.Fatal(d)
+		}
+		if sample.rounds != 0 && (d.Dispute == nil || len(d.Dispute.Proposals) != sample.rounds) {
+			t.Fatal(d)
+		}
+		if sample.waiting != "" && (len(d.WaitingFor) != 1 || d.WaitingFor[0] != sample.waiting) {
+			t.Fatal(d)
 		}
 	}
 	directed := detail("buyer", "一起练习街头摄影")

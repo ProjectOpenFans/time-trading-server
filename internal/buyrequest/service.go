@@ -317,3 +317,9 @@ func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
 	}
 	return tx.Commit()
 }
+
+func StopMatching(ctx context.Context, conn *sql.Conn, id int64, now time.Time) error {
+	_, err := conn.ExecContext(ctx, `UPDATE buy_request_publications SET matching_closed_at=?,matching_close_reason='stopped',revision=revision+1,updated_at=max(updated_at,?)
+        WHERE buy_request_id=? AND matching_closed_at IS NULL AND matching_deadline_at>?`, now.Unix(), now.Unix(), id, now.Unix())
+	return err
+}

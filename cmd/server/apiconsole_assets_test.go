@@ -19,10 +19,11 @@ func TestAPIConsoleAssetsAreOptIn(t *testing.T) {
 				return err
 			}
 			for path, media := range map[string]string{
-				"/api-console/app.js":    "javascript",
-				"/api-console/llm.js":    "javascript",
-				"/api-console/theme.css": "text/css",
-				"/api-console/app.css":   "text/css",
+				"/api-console/booking.js": "javascript",
+				"/api-console/app.js":     "javascript",
+				"/api-console/llm.js":     "javascript",
+				"/api-console/theme.css":  "text/css",
+				"/api-console/app.css":    "text/css",
 			} {
 				response := serverRequest(t.Context(), router, http.MethodGet, path, "", nil)
 				if !enabled {

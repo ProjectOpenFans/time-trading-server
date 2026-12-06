@@ -206,7 +206,6 @@ CREATE TABLE IF NOT EXISTS bookings (
     final_version_no INTEGER,
     next_deadline_at INTEGER,
     paid_at INTEGER,
-    dispute_awaiting_role TEXT CHECK (dispute_awaiting_role IN ('buyer','seller')),
     ended_at INTEGER,
     cancelled_by TEXT CHECK (cancelled_by IN ('buyer','seller','system')),
     cancel_reason TEXT,
@@ -335,6 +334,78 @@ BEGIN
     UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.updated_at/1000000)
     WHERE buy_request_id = NEW.buy_request_id;
 END;
+
+CREATE TABLE IF NOT EXISTS booking_dispute_proposals (
+    booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    round_no INTEGER NOT NULL CHECK (round_no IN (1,2)),
+    reason TEXT,
+    buyer_refund_cents INTEGER NOT NULL CHECK (buyer_refund_cents >= 0),
+    proposed_at INTEGER NOT NULL,
+    PRIMARY KEY (booking_id, round_no),
+    CHECK ((round_no = 1 AND reason IS NOT NULL AND trim(reason) != '') OR (round_no = 2 AND reason IS NULL))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS booking_dispute_sequence BEFORE INSERT ON booking_dispute_proposals
+WHEN NOT EXISTS (
+    SELECT 1 FROM bookings b JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no
+    WHERE b.id=NEW.booking_id AND b.paid_at IS NOT NULL AND NEW.buyer_refund_cents <= v.total_price_cents
+        AND NEW.proposed_at >= v.start_at*1000000 AND NEW.proposed_at < b.next_deadline_at
+        AND ((NEW.round_no=1 AND b.state='paid') OR (NEW.round_no=2 AND b.state='disputed'
+            AND EXISTS (SELECT 1 FROM booking_dispute_proposals p WHERE p.booking_id=b.id AND p.round_no=1 AND p.proposed_at<=NEW.proposed_at)))
+)
+BEGIN
+    SELECT RAISE(ABORT, 'invalid dispute proposal');
+END;
+
+CREATE TABLE IF NOT EXISTS booking_settlements (
+    booking_id INTEGER PRIMARY KEY REFERENCES bookings(id),
+    basis TEXT NOT NULL CHECK (basis IN ('buyer_confirmed','auto_release','cancel_refund','proposal_accepted','response_timeout','equal_split')),
+    proposal_round_no INTEGER,
+    buyer_refund_cents INTEGER NOT NULL CHECK (buyer_refund_cents >= 0),
+    FOREIGN KEY (booking_id,proposal_round_no) REFERENCES booking_dispute_proposals(booking_id,round_no),
+    CHECK ((basis IN ('proposal_accepted','response_timeout','equal_split')) = (proposal_round_no IS NOT NULL)),
+    CHECK (basis != 'equal_split' OR proposal_round_no=2)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS booking_settlement_amount BEFORE INSERT ON booking_settlements
+WHEN NOT EXISTS (
+    SELECT 1 FROM bookings b JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no
+    WHERE b.id=NEW.booking_id AND b.paid_at IS NOT NULL AND
+      ((NEW.basis IN ('buyer_confirmed','auto_release') AND b.state='paid' AND NEW.buyer_refund_cents=0)
+       OR (NEW.basis='cancel_refund' AND b.state IN ('paid','disputed') AND NEW.buyer_refund_cents=v.total_price_cents)
+       OR (b.state='disputed' AND NEW.proposal_round_no=(SELECT max(round_no) FROM booking_dispute_proposals WHERE booking_id=b.id)
+           AND NEW.buyer_refund_cents=CASE WHEN NEW.basis='equal_split' THEN (v.total_price_cents+1)/2
+                 ELSE (SELECT buyer_refund_cents FROM booking_dispute_proposals WHERE booking_id=b.id AND round_no=NEW.proposal_round_no) END))
+)
+BEGIN
+    SELECT RAISE(ABORT, 'invalid booking settlement');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_paid_outcome BEFORE UPDATE OF state ON bookings
+WHEN NEW.paid_at IS NOT NULL AND NEW.state IN ('completed','cancelled','settled') AND NOT EXISTS (
+    SELECT 1 FROM booking_settlements s WHERE s.booking_id=NEW.id AND
+        ((NEW.state='completed' AND s.basis IN ('buyer_confirmed','auto_release'))
+         OR (NEW.state='cancelled' AND s.basis='cancel_refund') OR (NEW.state='settled' AND s.proposal_round_no IS NOT NULL))
+)
+BEGIN
+    SELECT RAISE(ABORT, 'paid terminal booking requires settlement');
+END;
+
+CREATE TRIGGER IF NOT EXISTS dispute_no_update BEFORE UPDATE ON booking_dispute_proposals
+BEGIN SELECT RAISE(ABORT, 'dispute proposals are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS dispute_no_delete BEFORE DELETE ON booking_dispute_proposals
+BEGIN SELECT RAISE(ABORT, 'dispute proposals are permanent'); END;
+CREATE TRIGGER IF NOT EXISTS settlement_no_update BEFORE UPDATE ON booking_settlements
+BEGIN SELECT RAISE(ABORT, 'settlements are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS settlement_no_delete BEFORE DELETE ON booking_settlements
+BEGIN SELECT RAISE(ABORT, 'settlements are permanent'); END;
+
+CREATE TABLE IF NOT EXISTS buy_request_rebook_receipts (
+    source_booking_id INTEGER NOT NULL REFERENCES bookings(id),
+    client_request_id TEXT NOT NULL CHECK (trim(client_request_id) != ''),
+    buy_request_id INTEGER UNIQUE REFERENCES buy_requests(id) ON DELETE SET NULL,
+    PRIMARY KEY (source_booking_id,client_request_id)
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS calendar_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
 	"time-trading-server/internal/sqlite"
 )
 
-const dueBookings = `next_deadline_at <= ? AND state IN ('negotiating','awaiting_payment')`
+const dueBookings = `next_deadline_at <= ?`
 
 func ProcessDeadlines(ctx context.Context, db *sql.DB, now time.Time) error {
 	var due bool
@@ -65,11 +66,25 @@ func advanceDeadlines(ctx context.Context, conn *sql.Conn, now time.Time) (bool,
 		return false, err
 	}
 	for _, d := range items {
-		reason := "negotiation_expired"
-		if d.state == AwaitingPayment {
-			reason = "payment_expired"
+		at := time.UnixMicro(d.at).UTC()
+		switch d.state {
+		case Negotiating:
+			err = cancelBooking(ctx, conn, d.id, false, "system", "negotiation_expired", at)
+		case AwaitingPayment:
+			err = cancelBooking(ctx, conn, d.id, true, "system", "payment_expired", at)
+		case Paid:
+			err = settle(ctx, conn, d.id, "auto_release", nil, 0, at)
+		case Disputed:
+			var round int
+			var refund int64
+			err = conn.QueryRowContext(ctx, `SELECT round_no,buyer_refund_cents FROM booking_dispute_proposals WHERE booking_id=? ORDER BY round_no DESC LIMIT 1`, d.id).Scan(&round, &refund)
+			if err == nil {
+				err = settle(ctx, conn, d.id, "response_timeout", &round, refund, at)
+			}
+		default:
+			return false, ErrInvalidBookingState
 		}
-		if err := cancelBooking(ctx, conn, d.id, d.state == AwaitingPayment, "system", reason, time.UnixMicro(d.at)); err != nil {
+		if err != nil {
 			return false, err
 		}
 	}

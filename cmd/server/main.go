@@ -137,11 +137,11 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
-	payments := time.NewTicker(time.Second)
-	defer payments.Stop()
+	bookingDeadlines := time.NewTicker(time.Second)
+	defer bookingDeadlines.Stop()
 	for {
 		select {
-		case now := <-payments.C:
+		case now := <-bookingDeadlines.C:
 			if err := booking.ProcessDeadlines(ctx, db, now); err != nil && ctx.Err() == nil {
 				log.Printf("process booking deadlines: %v", err)
 			}

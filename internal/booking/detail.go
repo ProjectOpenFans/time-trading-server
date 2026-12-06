@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"time"
+
 	"time-trading-server/internal/calendar"
 )
 
@@ -139,6 +140,9 @@ func (s *Service) load(ctx context.Context, q calendar.Executor, actor, id int64
 		if err == nil {
 			b.buyerBusy, err = s.calendars.HasEventConflict(ctx, q, b.BuyerID, b.LatestOffer.Slot, now)
 		}
+	}
+	if err == nil {
+		err = b.readOutcome(ctx, q)
 	}
 	return b, err
 }
@@ -278,6 +282,22 @@ func (b Booking) Detail(actor int64) Detail {
 		default:
 			d.Status = "awaiting_release"
 		}
+		if b.canComplete(d.Role, b.asOf) == nil {
+			d.action("complete", "")
+			d.action("open_dispute", "")
+		}
+	case Disputed:
+		d.NextDeadline = &Deadline{"dispute_response", *b.due}
+		responder := b.dispute.waitingFor()
+		d.WaitingFor = []Role{responder}
+		if d.Role == responder {
+			d.action("accept_proposal", "")
+			if responder == Seller {
+				d.action("counter_proposal", "")
+			} else {
+				d.action("settle_equally", "")
+			}
+		}
 	}
 	if b.endedAt == nil {
 		reason := ""
@@ -285,6 +305,9 @@ func (b Booking) Detail(actor int64) Detail {
 			reason = "cancel_deadline_passed"
 		}
 		d.action("cancel", reason)
+	}
+	if b.endedAt != nil && b.paidAt != nil && d.Role == Buyer {
+		d.action("rebook", "")
 	}
 	d.Timeline = b.timeline(d)
 	return d
@@ -325,8 +348,20 @@ func (b Booking) timeline(d Detail) []Event {
 			events = append(events, Event{Kind: "service_ended", Actor: "system", At: b.LatestOffer.EndAt})
 		}
 	}
+	if b.dispute != nil {
+		for _, p := range b.dispute.Proposals {
+			events = append(events, Event{Kind: "dispute_proposed", Actor: p.ProposedBy, At: p.ProposedAt, RoundNo: p.RoundNo})
+		}
+	}
 	if b.cancellation != nil {
 		events = append(events, Event{Kind: "cancelled", Actor: b.cancellation.By, At: b.cancellation.At})
+	}
+	if b.settlement != nil {
+		e := Event{Kind: "settled", Actor: b.settlementActor(), At: b.settlement.SettledAt}
+		if b.settlement.ProposalRoundNo != nil {
+			e.RoundNo = *b.settlement.ProposalRoundNo
+		}
+		events = append(events, e)
 	}
 	slices.SortStableFunc(events, func(a, b Event) int { return a.At.Compare(b.At) })
 	return events

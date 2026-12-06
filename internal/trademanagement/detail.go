@@ -5,16 +5,27 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
+
+	"time-trading-server/internal/calendar"
 )
 
 func (s *Service) Detail(ctx context.Context, viewer, id int64) (Detail, error) {
-	d := Detail{Bookings: []BookingCard{}, Actions: Actions{CancelableBookingIDs: []int64{}}}
 	now := s.now()
 	tx, err := s.snapshot(ctx, now)
 	if err != nil {
-		return d, err
+		return Detail{}, err
 	}
 	defer tx.Rollback()
+	d, err := readRequestDetail(ctx, tx, viewer, id, now)
+	if err != nil {
+		return Detail{}, err
+	}
+	return d, tx.Commit()
+}
+
+func readRequestDetail(ctx context.Context, tx calendar.Executor, viewer, id int64, now time.Time) (Detail, error) {
+	d := Detail{Bookings: []BookingCard{}, Actions: Actions{CancelableBookingIDs: []int64{}}}
 	args := []any{sql.Named("viewer", viewer), sql.Named("now", now.Unix()), sql.Named("id", id)}
 	var published, deadline int64
 	var closed, first, paid, ended *int64
@@ -100,5 +111,5 @@ func (s *Service) Detail(ctx context.Context, viewer, id int64) (Detail, error) 
 		}
 		d.Actions.Primary = &primary
 	}
-	return d, tx.Commit()
+	return d, nil
 }

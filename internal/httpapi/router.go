@@ -37,7 +37,8 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 
 	handlers := authHandlers{service: service, secureCookie: secureCookie}
 	authenticated := requireAuth(service, writeAuthError)
-	registerTradeManagement(router.Group("/api/trade-management", authenticated), trademanagement.New(db))
+	trades := trademanagement.New(db)
+	registerTradeManagement(router.Group("/api/trade-management", authenticated), trades)
 	routes := router.Group("/api/auth")
 	writes := routes.Group("", checkOrigin())
 	writes.POST("/register", startSession(handlers, http.StatusCreated, service.RegisterWithClaim))
@@ -77,6 +78,7 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	requestWrites.PATCH("/:id", requestAPI.update)
 	requestWrites.POST("/:id/publish", requestAPI.publish)
 	requestWrites.DELETE("/:id", requestAPI.delete)
+	router.PATCH("/api/buy-requests/:id/matching", checkOrigin(), authenticated, updateMatching(trades))
 
 	registerConversations(router, service, conversations, secureCookie)
 
@@ -89,6 +91,12 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	bookingWrites.POST("/:bookingId/contract-versions", bookingAPI.propose)
 	bookingWrites.POST("/:bookingId/contract-versions/:versionNo/accept", bookingAPI.sign)
 	bookingWrites.POST("/:bookingId/cancel", bookingDecision(bookings.Cancel))
+	bookingWrites.POST("/:bookingId/complete", bookingDecision(bookings.Complete))
+	bookingWrites.POST("/:bookingId/dispute", bookingAPI.openDispute)
+	bookingWrites.POST("/:bookingId/dispute/proposals", bookingAPI.counter)
+	bookingWrites.POST("/:bookingId/dispute/proposals/:roundNo/accept", bookingAPI.acceptProposal)
+	bookingWrites.POST("/:bookingId/dispute/settle-equally", bookingDecision(bookings.SettleEqually))
+	bookingWrites.POST("/:bookingId/rebook", rebook(requests))
 	return router
 }
 

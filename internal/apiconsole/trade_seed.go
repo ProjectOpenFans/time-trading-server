@@ -77,14 +77,29 @@ func (h tradeHistory) create(ctx context.Context, db *sql.DB, users map[string]i
 		_, err := bookings.Cancel(ctx, buyer, b.ID, b.Version)
 		return err
 	}
-	when = slot.EndAt.Add(time.Hour)
+	when = slot.EndAt.Add(time.Minute)
 	switch h.Result {
-	case "completed", "settled":
-		_, err = db.ExecContext(ctx, `UPDATE bookings SET state=?, next_deadline_at=NULL,ended_at=?,updated_at=?,revision=revision+1 WHERE id=?`, h.Result, when.UnixMicro(), when.UnixMicro(), b.ID)
-	case "disputed":
-		_, err = db.ExecContext(ctx, `UPDATE bookings SET state='disputed',dispute_awaiting_role='seller',updated_at=?,revision=revision+1 WHERE id=?`, when.UnixMicro(), b.ID)
+	case "awaiting_release":
+		return nil
+	case "completed":
+		_, err = bookings.Complete(ctx, buyer, b.ID, b.Version)
+		return err
+	case "disputed", "countered":
+		when = today.Add(-time.Hour)
+	case "settled":
 	default:
 		return fmt.Errorf("unknown historical result %q", h.Result)
 	}
+	b, err = bookings.OpenDispute(ctx, buyer, b.ID, b.Version, "实际服务时长与约定不同", booking.Allocation{BuyerRefundBPS: new(int64(3500))})
+	if err != nil || h.Result == "disputed" {
+		return err
+	}
+	when = when.Add(time.Minute)
+	b, err = bookings.Counter(ctx, seller, b.ID, b.Version, booking.Allocation{BuyerRefundCents: new(h.PriceCents / 4)})
+	if err != nil || h.Result == "countered" {
+		return err
+	}
+	when = when.Add(time.Minute)
+	_, err = bookings.SettleEqually(ctx, buyer, b.ID, b.Version)
 	return err
 }

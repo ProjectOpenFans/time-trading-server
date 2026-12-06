@@ -18,7 +18,6 @@ var (
 	ErrSellerCalendarConflict = errors.New("seller calendar conflict")
 	ErrBuyerCalendarConflict  = errors.New("buyer calendar conflict")
 	ErrInvalidBookingState    = errors.New("invalid booking state")
-	ErrBookingExpired         = errors.New("booking expired")
 	ErrCancelDeadlinePassed   = errors.New("booking cancellation deadline passed")
 	ErrVersionConflict        = errors.New("booking version conflict")
 	ErrOfferLimitReached      = errors.New("offer limit reached")

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/contract"
 )
@@ -40,7 +41,7 @@ type ContractVersion struct {
 	Terms      ContractTerms `json:"terms"`
 }
 
-func (in VersionInput) ContractTerms() (ContractTerms, error) {
+func (in VersionInput) normalize() (ContractTerms, error) {
 	if !in.Slot.Valid(24*time.Hour) || in.HourlyRateCents <= 0 || in.HourlyRateCents > 100_000_000*12 {
 		return ContractTerms{}, ErrInvalidRequest
 	}
@@ -80,6 +81,10 @@ func (in VersionInput) ContractTerms() (ContractTerms, error) {
 }
 
 func (s *Service) Propose(ctx context.Context, actor, id, revision int64, base int, in VersionInput) (Booking, error) {
+	terms, err := in.normalize()
+	if err != nil {
+		return Booking{}, err
+	}
 	return s.change(ctx, actor, id, revision, func(conn *sql.Conn, b Booking, role Role, now time.Time) error {
 		if b.Status != Negotiating {
 			return ErrInvalidBookingState
@@ -91,14 +96,10 @@ func (s *Service) Propose(ctx context.Context, actor, id, revision int64, base i
 		if (role == Buyer && remaining.Buyer == 0) || (role == Seller && remaining.Seller == 0) {
 			return ErrOfferLimitReached
 		}
-		terms, err := in.ContractTerms()
-		if err != nil {
-			return err
-		}
 		if reflect.DeepEqual(terms, b.current().Terms) {
 			return ErrOfferUnchanged
 		}
-		if err = s.prepareOfferSlot(ctx, conn, b, role, terms.Slot, now); err != nil {
+		if err := s.prepareOfferSlot(ctx, conn, b, role, terms.Slot, now); err != nil {
 			return err
 		}
 		attachments, err := json.Marshal(terms.Attachments)

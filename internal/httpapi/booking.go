@@ -8,13 +8,13 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"time-trading-server/internal/contract"
 
 	"github.com/gin-gonic/gin"
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/contract"
 )
 
 type bookingHandlers struct {
@@ -163,7 +163,7 @@ func writeBookingError(c *gin.Context, err error) {
 	case errors.Is(err, booking.ErrNotFound):
 		writeError(c, http.StatusNotFound, "booking_not_found", "预约不存在")
 	case errors.Is(err, booking.ErrVersionConflict):
-		writeError(c, http.StatusConflict, "booking_version_conflict", "预约已更新，请查看最新报价")
+		writeError(c, http.StatusConflict, "booking_version_conflict", "交易已更新，请刷新详情后重试")
 	case errors.Is(err, booking.ErrOfferLimitReached):
 		writeError(c, http.StatusConflict, "offer_limit_reached", "你的三次出价机会已用完")
 	case errors.Is(err, booking.ErrSourceClosed):
@@ -180,8 +180,6 @@ func writeBookingError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "buyer_calendar_conflict", "买方日程冲突")
 	case errors.Is(err, booking.ErrInvalidBookingState):
 		writeError(c, http.StatusConflict, "invalid_booking_state", "当前预约状态不允许该操作")
-	case errors.Is(err, booking.ErrBookingExpired):
-		writeError(c, http.StatusConflict, "booking_expired", "预约已过开始时间")
 	case errors.Is(err, booking.ErrCancelDeadlinePassed):
 		writeError(c, http.StatusConflict, "cancel_deadline_passed", "已超过取消时限")
 	default:
@@ -228,10 +226,6 @@ func (h bookingHandlers) propose(c *gin.Context) {
 		return
 	}
 	terms := booking.VersionInput{Slot: calendar.Slot{StartAt: start, EndAt: end}, Title: f.Title, Details: f.Details, HourlyRateCents: f.Rate, MeetingMode: f.MeetingMode, Location: location, Attachments: f.Attachments}
-	if _, err := terms.ContractTerms(); err != nil {
-		writeBookingError(c, err)
-		return
-	}
 	actor := c.MustGet(authenticatedUser).(auth.User)
 	b, err := h.service.Propose(c.Request.Context(), actor.ID, id, req.Revision, req.Base, terms)
 	bookingResult(c, b, actor.ID, http.StatusCreated, err)

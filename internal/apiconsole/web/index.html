@@ -31,7 +31,7 @@
             <p class="hint">共用测试密码 <code id="example-password">{{.Password}}</code></p>
             <h3>以参与者身份查看预约</h3>
             <div class="example-buttons" role="group" aria-label="示例预约">
-              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "accepted"}}已成交{{else if eq .Status "rejected"}}已取消{{else}}待回应{{end}}）</button>{{end}}
+              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "paid"}}已成交{{else if eq .Status "cancelled"}}已取消{{else}}待回应{{end}}）</button>{{end}}
             </div>
             <h3>以参与者身份查看会话</h3>
             <div class="example-buttons" id="conversation-examples" role="group" aria-label="示例会话">
@@ -84,7 +84,7 @@
               <option data-route="GET /api/trade-management/buy-requests" data-fields="request_group q request_sort limit cursor">委托列表</option>
               <option data-route="GET /api/trade-management/buy-requests/:id">委托详情</option>
             </optgroup>
-            <optgroup label="预约与报价">
+            <optgroup label="交易详情与合同">
               <option data-route="POST /api/bookings" data-fields="buy_request_id seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">交易详情、合同版本与操作</option>
@@ -92,6 +92,13 @@
               <option data-route="POST /api/bookings/:bookingId/contract-versions/:versionNo/accept" data-fields="expected_revision">接受当前版本（双方同意后锁定时段）</option>
               <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_revision">买家模拟付款成功</option>
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_revision">取消交易</option>
+              <option data-route="POST /api/bookings/:bookingId/complete" data-fields="expected_revision">买家确认完成并放款</option>
+              <option data-route="POST /api/bookings/:bookingId/dispute" data-fields="expected_revision reason allocation">买家发起争议</option>
+              <option data-route="POST /api/bookings/:bookingId/dispute/proposals" data-fields="expected_revision allocation">卖家提出另一种分法</option>
+              <option data-route="POST /api/bookings/:bookingId/dispute/proposals/:roundNo/accept" data-fields="expected_revision">接受指定轮次的分法</option>
+              <option data-route="POST /api/bookings/:bookingId/dispute/settle-equally" data-fields="expected_revision">买家选择五五分</option>
+              <option data-route="POST /api/bookings/:bookingId/rebook" data-fields="client_request_id">再约一次，创建定向委托草稿</option>
+              <option data-route="PATCH /api/buy-requests/:id/matching" data-fields="matching_revision stop_matching cancel_booking_ids">调整委托匹配与其他谈判</option>
             </optgroup>
             <optgroup label="对话管理">
               <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
@@ -148,10 +155,22 @@
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
           <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
           <label class="wide">要更新的上架字段（JSON，时价单位为分。用 null 清除简介、附件或交易倾向，省略字段会保留原值）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":null}'></textarea></label>
+          <label>提案轮次<input name="roundNo" type="number" min="1" max="2" required></label>
+          <label class="wide">争议原因<textarea name="reason" rows="2" required></textarea></label>
+          <label class="wide">买家退款（金额分或比例基点二选一）<textarea name="allocation" rows="2" required>{"buyer_refund_bps":5000}</textarea></label>
+          <label>再约请求 ID<input name="client_request_id" placeholder="自动生成，重试沿用同一 ID"></label>
+          <label>委托修订号<input name="matching_revision" type="number" min="1" required></label>
+          <label>继续匹配<select name="stop_matching"><option value="false">保留匹配</option><option value="true">停止匹配</option></select></label>
+          <label>选中取消的交易 ID（JSON 数组）<textarea name="cancel_booking_ids" rows="1" required>[]</textarea></label>
           <label>签署合同版号<input name="versionNo" type="number" min="1" required></label>
           <label>草稿基于第几版<input name="base_version_no" type="number" min="1" required></label>
           <label class="wide">合同条款（JSON）<textarea name="terms" rows="10" spellcheck="false" required></textarea></label>
-          <label>交易修订号<input name="expected_revision" type="number" step="any" placeholder="可从预约详情回填"></label>
+          <div id="draft-review" class="wide" hidden>
+            <p id="draft-state"></p>
+            <button type="button" id="draft-restore">放弃改动，恢复最新版</button>
+            <button type="button" id="draft-rebase">用最新版更新未改动的字段</button>
+          </div>
+          <label>交易修订号<input name="expected_revision" type="number" min="1" required placeholder="可从交易详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>
           <label>城市<select name="city" required>{{range .Cities}}<option value="{{.}}"{{if eq . "上海"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
@@ -234,6 +253,7 @@
       </details>
       <div id="conversation-result" aria-live="polite"></div>
       <p id="discovery-summary" hidden></p>
+      <section id="booking-detail" aria-label="交易详情"></section>
       <p id="trade-summary" hidden></p>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
