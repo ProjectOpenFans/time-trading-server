@@ -96,7 +96,7 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 		}
 		httpapi.RegisterConsoleLLM(router, accounts, client)
 		httpapi.RegisterConsolePayment(router, accounts, bookings)
-		if err := apiconsole.Enable(ctx, router, accounts, profiles, calendars, bookings, requests, conversations); err != nil {
+		if err := apiconsole.Enable(ctx, db, router, accounts, profiles, calendars, bookings, requests, conversations); err != nil {
 			return nil, err
 		}
 	}

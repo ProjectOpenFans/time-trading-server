@@ -36,7 +36,7 @@ func TestBrokerToolReadsOnlyCurrentBuyersPublishedMaterials(t *testing.T) {
 	owner := buyrequest.Owner{UserID: 1}
 	start := time.Now().UTC().Truncate(time.Minute).Add(24 * time.Hour)
 	r, _, err := requests.Create(ctx, owner, buyrequest.Patch{
-		Title: buyrequest.Set("聊设计"), PrivateNotes: buyrequest.Set("倾向上午"), MeetingMode: buyrequest.Set("online"),
+		Title: buyrequest.Set("聊设计"), Details: buyrequest.Set("讨论设计决策"), PrivateNotes: buyrequest.Set("倾向上午"), MeetingMode: buyrequest.Set("online"),
 		ExpectedTotalPriceCents: buyrequest.Set(new(int64(25000))),
 		TimeWindows:             buyrequest.Set([]calendar.Slot{{StartAt: start, EndAt: start.Add(3 * time.Hour)}}),
 	})
@@ -89,10 +89,10 @@ func TestBrokerToolReadsOnlyCurrentBuyersPublishedMaterials(t *testing.T) {
 	if lookup(2) != nil {
 		t.Fatal("another buyer's material was returned")
 	}
-	if err := requests.Delete(ctx, owner, r.ID); err != nil {
+	if err := requests.Delete(ctx, owner, r.ID); !errors.Is(err, buyrequest.ErrPublished) {
 		t.Fatal(err)
 	}
-	if lookup(1) != nil {
-		t.Fatal("deleted material visible to broker")
+	if lookup(1) == nil {
+		t.Fatal("published material disappeared after refused deletion")
 	}
 }

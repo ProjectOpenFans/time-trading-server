@@ -21,7 +21,7 @@ func TestConsoleBuyRequestSamples(t *testing.T) {
 		}
 		resp := serverRequest(t.Context(), h, "GET", path, "", buyer)
 		var list struct{ Items []buyrequest.BuyRequest }
-		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &list) != nil || len(list.Items) != 2 {
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &list) != nil || len(list.Items) != 4 {
 			t.Fatal(resp.Body)
 		}
 		seller := serverRequest(t.Context(), h, "POST", "/api/auth/login", `{"email":"photo-seller@example.test","password":"time-trading-demo"}`, nil)
@@ -36,9 +36,9 @@ func TestConsoleBuyRequestSamples(t *testing.T) {
 				open = r.TargetUserID == nil && r.ExpectedTotalPriceCents != nil && *r.ExpectedTotalPriceCents == 49999 &&
 					r.DurationMinutes == nil && len(r.TimeWindows) == 0 && r.MeetingMode == "" && r.Location == "" && r.PrivateNotes == ""
 			case buyrequest.Published:
-				targeted = r.TargetUserID != nil && r.ExpectedTotalPriceCents == nil && r.DurationMinutes != nil && len(r.TimeWindows) == 1 &&
+				targeted = targeted || r.TargetUserID != nil && r.ExpectedTotalPriceCents != nil && r.DurationMinutes != nil && len(r.TimeWindows) == 1 &&
 					r.MeetingMode == "offline" && r.Location == "西湖附近" && r.PrivateNotes != ""
-				if strings.Contains(page.Body.String(), r.PrivateNotes) {
+				if r.PrivateNotes != "" && strings.Contains(page.Body.String(), r.PrivateNotes) {
 					t.Fatal("private notes in public console page")
 				}
 				private := serverRequest(t.Context(), h, "GET", fmt.Sprintf("%s/%d", path, r.ID), "", cookies[0])

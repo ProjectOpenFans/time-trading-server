@@ -6,18 +6,21 @@ import (
 	"time"
 )
 
-const bookingColumns = "id, buyer_id, seller_id, status, version, created_at, updated_at, payment_due_at"
-
-const summaryColumns = `b.id, b.buyer_id, b.seller_id, b.status, b.version, b.created_at, b.updated_at, b.payment_due_at,
-	o.offer_no, o.proposer_role, o.proposer_no, o.start_at, o.end_at, o.price_cents, o.title, o.created_at`
+const participantsJoin = " FROM bookings b JOIN buy_requests r ON r.id = b.buy_request_id "
+const summaryColumns = `b.id,b.buy_request_id,r.buyer_id,b.seller_id,b.status,b.version,b.created_at,b.updated_at,b.payment_due_at,b.chat_conversation_id,
+    o.version_no,o.proposed_by,o.start_at,o.end_at,o.total_price_cents,o.title,o.created_at,
+    (SELECT count(*) FROM booking_contract_versions v WHERE v.booking_id=b.id AND v.version_no<=o.version_no AND v.proposed_by='buyer'),
+    (SELECT count(*) FROM booking_contract_versions v WHERE v.booking_id=b.id AND v.version_no<=o.version_no AND v.proposed_by='seller'),
+    EXISTS(SELECT 1 FROM booking_contract_acceptances a WHERE a.booking_id=b.id AND a.version_no=o.version_no AND a.role='buyer'),
+    EXISTS(SELECT 1 FROM booking_contract_acceptances a WHERE a.booking_id=b.id AND a.version_no=o.version_no AND a.role='seller')`
 
 func scanSummary(row *sql.Rows) (Summary, error) {
 	var b Summary
 	o := &b.LatestOffer
 	var created, updated, start, end, submitted int64
 	var due *int64
-	if err := row.Scan(&b.ID, &b.BuyerID, &b.SellerID, &b.Status, &b.Version, &created, &updated, &due,
-		&o.OfferNo, &o.ProposerRole, &o.ProposerNo, &start, &end, &o.PriceCents, &o.Title, &submitted); err != nil {
+	if err := row.Scan(&b.ID, &b.BuyRequestID, &b.BuyerID, &b.SellerID, &b.Status, &b.Version, &created, &updated, &due, &b.ChatConversationID,
+		&o.OfferNo, &o.ProposerRole, &start, &end, &o.PriceCents, &o.Title, &submitted, &b.OffersUsed.Buyer, &b.OffersUsed.Seller, &b.BuyerAccepted, &b.SellerAccepted); err != nil {
 		return Summary{}, err
 	}
 	b.CreatedAt = time.Unix(created, 0).UTC()
@@ -28,16 +31,17 @@ func scanSummary(row *sql.Rows) (Summary, error) {
 	o.StartAt = time.Unix(start, 0).UTC()
 	o.EndAt = time.Unix(end, 0).UTC()
 	o.CreatedAt = time.Unix(submitted, 0).UTC()
-	otherCount := o.OfferNo - o.ProposerNo
-	var recipient Role
-	if o.ProposerRole == Buyer {
-		b.OffersUsed = OfferCounts{Buyer: o.ProposerNo, Seller: otherCount}
-		recipient = Seller
-	} else {
-		b.OffersUsed = OfferCounts{Buyer: otherCount, Seller: o.ProposerNo}
-		recipient = Buyer
+	switch o.ProposerRole {
+	case Buyer:
+		o.ProposerNo = b.OffersUsed.Buyer
+	case Seller:
+		o.ProposerNo = b.OffersUsed.Seller
 	}
-	if b.Status == Pending {
+	if b.Status == Pending && b.BuyerAccepted != b.SellerAccepted {
+		recipient := Buyer
+		if b.BuyerAccepted {
+			recipient = Seller
+		}
 		b.AwaitingRole = &recipient
 	}
 	return b, nil
@@ -48,9 +52,7 @@ type bookingReader interface {
 }
 
 func participantBooking(ctx context.Context, db bookingReader, actorID, id int64) (Booking, error) {
-	rows, err := db.QueryContext(ctx, "SELECT "+summaryColumns+`
-		FROM bookings b JOIN booking_offers o ON o.booking_id = b.id
-		WHERE b.id = ? AND (b.buyer_id = ? OR b.seller_id = ?) ORDER BY o.offer_no`, id, actorID, actorID)
+	rows, err := db.QueryContext(ctx, "SELECT "+summaryColumns+participantsJoin+`JOIN booking_contract_versions o ON o.booking_id = b.id WHERE b.id = ? AND (r.buyer_id = ? OR b.seller_id = ?) ORDER BY o.version_no`, id, actorID, actorID)
 	if err != nil {
 		return Booking{}, err
 	}

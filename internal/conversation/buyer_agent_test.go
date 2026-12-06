@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,11 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 	}
 }
 
+func draftForPublication(title string, budget int64) string {
+	start := time.Now().UTC().Truncate(time.Minute).Add(48 * time.Hour)
+	return fmt.Sprintf(`{"title":%q,"details":"就约定主题交流","meeting_mode":"online","expected_total_price_cents":%d,"time_windows":[{"start_at":%q,"end_at":%q}]}`, title, budget, start.Format(time.RFC3339), start.Add(2*time.Hour).Format(time.RFC3339))
+}
+
 func TestBuyerGuestActionsPublishSameDraftAfterClaim(t *testing.T) {
 	s, db, user := conversationDB(t)
 	ctx := t.Context()
@@ -122,7 +128,7 @@ func TestBuyerGuestActionsPublishSameDraftAfterClaim(t *testing.T) {
 	}
 	id := d.Conversation.ID
 	guest := Actor{GuestTokens: []string{token}}
-	act(t, s, guest, id, "title", "edit_draft", `{"title":"聊开店"}`)
+	act(t, s, guest, id, "title", "edit_draft", draftForPublication("聊开店", 50000))
 	in := ActionInput{"publish", "publish_buy_request", json.RawMessage(`{}`)}
 	if _, err := s.Act(ctx, guest, id, in); !errors.Is(err, buyrequest.ErrUnauthorized) {
 		t.Fatal(err)

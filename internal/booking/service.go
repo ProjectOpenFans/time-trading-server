@@ -3,10 +3,12 @@ package booking
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/conversation/discussion"
 	"time-trading-server/internal/sqlite"
 )
 
@@ -17,7 +19,11 @@ type Service struct {
 }
 
 func NewService(db *sql.DB, calendars *calendar.Service) *Service {
-	return &Service{db: db, calendars: calendars, now: time.Now}
+	return NewServiceWithClock(db, calendars, time.Now)
+}
+
+func NewServiceWithClock(db *sql.DB, calendars *calendar.Service, now func() time.Time) *Service {
+	return &Service{db: db, calendars: calendars, now: now}
 }
 
 func (s *Service) write(ctx context.Context, apply func(*sql.Conn, time.Time) (Booking, error)) (Booking, error) {
@@ -94,10 +100,45 @@ func oneRow(result sql.Result, err error) error {
 }
 
 func insertOffer(ctx context.Context, conn *sql.Conn, id int64, o Offer) error {
-	return oneRow(conn.ExecContext(ctx, `
-		INSERT INTO booking_offers (booking_id, offer_no, proposer_role, proposer_no, start_at, end_at, price_cents, title, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, o.OfferNo, o.ProposerRole, o.ProposerNo,
-		o.StartAt.Unix(), o.EndAt.Unix(), o.PriceCents, o.Title, o.CreatedAt.Unix()))
+	return oneRow(conn.ExecContext(ctx, `INSERT INTO booking_contract_versions
+        (booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,created_at,details,meeting_mode,location,attachments)
+        SELECT b.id,?2,?3,?4,?5,?6,?7,?8,?9,coalesce(v.details,r.details),coalesce(v.meeting_mode,r.meeting_mode),
+            coalesce(v.location,r.location),coalesce(v.attachments,r.attachments)
+        FROM bookings b JOIN buy_requests r ON r.id=b.buy_request_id LEFT JOIN booking_contract_versions v
+            ON v.booking_id=b.id AND v.version_no=?2-1 WHERE b.id=?1`, id, o.OfferNo, o.ProposerRole, o.StartAt.Unix(),
+		o.EndAt.Unix(), o.PriceCents, o.PriceCents*3600/(o.EndAt.Unix()-o.StartAt.Unix()), o.Title, o.CreatedAt.Unix()))
+}
+
+func acceptVersion(ctx context.Context, conn *sql.Conn, b Booking, role Role, now time.Time) error {
+	return oneRow(conn.ExecContext(ctx, `INSERT INTO booking_contract_acceptances(booking_id,version_no,role,accepted_at) VALUES (?,?,?,?)`,
+		b.ID, b.LatestOffer.OfferNo, role, now.UnixMicro()))
+}
+
+func checkSource(ctx context.Context, conn *sql.Conn, buyer int64, in Input, now time.Time) error {
+	var target *int64
+	var open bool
+	var used int
+	err := conn.QueryRowContext(ctx, `SELECT r.target_user_id,
+        p.matching_closed_at IS NULL AND p.ended_at IS NULL AND p.published_at<=? AND p.matching_deadline_at>?,
+        (SELECT count(*) FROM bookings WHERE buy_request_id=r.id AND status NOT IN ('cancelled','rejected'))
+        FROM buy_request_publications p JOIN buy_requests r ON r.id=p.buy_request_id WHERE r.id=? AND r.buyer_id=?`,
+		now.Unix(), now.Unix(), in.BuyRequestID, buyer).Scan(&target, &open, &used)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if target != nil && *target != in.SellerID {
+		return ErrInvalidRequest
+	}
+	if !open {
+		return ErrSourceClosed
+	}
+	if used >= 3 {
+		return ErrSourceFull
+	}
+	return nil
 }
 
 func (s *Service) Create(ctx context.Context, buyerID int64, in Input) (Booking, error) {
@@ -106,17 +147,23 @@ func (s *Service) Create(ctx context.Context, buyerID int64, in Input) (Booking,
 		return Booking{}, err
 	}
 	return s.write(ctx, func(conn *sql.Conn, now time.Time) (Booking, error) {
-		b := Booking{Summary: Summary{BuyerID: buyerID, SellerID: in.SellerID}}
+		if err := expireDuePayments(ctx, conn, now); err != nil {
+			return Booking{}, err
+		}
+		if err := checkSource(ctx, conn, buyerID, in, now); err != nil {
+			return Booking{}, err
+		}
+		b := Booking{Summary: Summary{BuyRequestID: in.BuyRequestID, BuyerID: buyerID, SellerID: in.SellerID}}
 		if err := s.prepareOfferSlot(ctx, conn, b, Buyer, in.Slot, now); err != nil {
 			return Booking{}, err
 		}
 		err := conn.QueryRowContext(ctx, `
-			INSERT INTO bookings (buyer_id, seller_id, status, version, created_at, updated_at)
-			VALUES (?, ?, 'pending', 1, ?, ?) RETURNING id`, buyerID, in.SellerID, now.Unix(), now.Unix()).Scan(&b.ID)
+			INSERT INTO bookings (buy_request_id, seller_id, status, version, created_at, updated_at)
+			VALUES (?, ?, 'pending', 1, ?, ?) RETURNING id`, in.BuyRequestID, in.SellerID, now.Unix(), now.Unix()).Scan(&b.ID)
 		if err != nil {
 			return Booking{}, err
 		}
-		first := Offer{OfferNo: 1, ProposerRole: Buyer, ProposerNo: 1, Terms: in.Terms, CreatedAt: now}
+		first := Offer{OfferNo: 1, ProposerRole: Broker, Terms: in.Terms, CreatedAt: now}
 		if err := insertOffer(ctx, conn, b.ID, first); err != nil {
 			return Booking{}, err
 		}
@@ -144,13 +191,35 @@ func (s *Service) change(ctx context.Context, actorID, id, expectedVersion int64
 		if err := apply(conn, b, b.roleOf(actorID), now); err != nil {
 			return Booking{}, err
 		}
+		if next == AwaitingPayment {
+			role := b.roleOf(actorID)
+			if err := acceptVersion(ctx, conn, b, role, now); err != nil {
+				return Booking{}, err
+			}
+			if !b.BuyerAccepted && !b.SellerAccepted {
+				next = Pending
+			}
+		}
 		var paymentDue *int64
 		if next == AwaitingPayment {
 			paymentDue = new(min(now.Add(24*time.Hour).UnixMicro(), b.LatestOffer.StartAt.UnixMicro()))
 		}
-		err = oneRow(conn.ExecContext(ctx, `
-			UPDATE bookings SET status = ?, payment_due_at = ?, version = version + 1, updated_at = ? WHERE id = ?`,
-			next, paymentDue, now.Unix(), id))
+		var chatID *int64
+		if next == Accepted {
+			id, err := discussion.Create(ctx, conn, b.BuyerID, b.SellerID, now)
+			if err != nil {
+				return Booking{}, err
+			}
+			chatID = &id
+		}
+		err = oneRow(conn.ExecContext(ctx, `UPDATE bookings SET status=?1,payment_due_at=?2,version=version+1,updated_at=?3,
+            final_version_no=CASE WHEN ?1='awaiting_payment' THEN ?5 ELSE final_version_no END,
+            chat_conversation_id=coalesce(?7,chat_conversation_id),
+            paid_at=CASE WHEN ?1='accepted' THEN ?3 ELSE paid_at END,
+            ended_at=CASE WHEN ?1 IN ('rejected','cancelled') THEN ?3 ELSE ended_at END,
+            cancelled_by=CASE WHEN ?1 IN ('rejected','cancelled') THEN ?6 ELSE cancelled_by END,
+            cancel_reason=CASE WHEN ?1 IN ('rejected','cancelled') THEN 'party_cancelled' ELSE cancel_reason END WHERE id=?4`,
+			next, paymentDue, now.Unix(), id, b.LatestOffer.OfferNo, b.roleOf(actorID), chatID))
 		if err != nil {
 			return Booking{}, err
 		}
@@ -181,7 +250,11 @@ func (s *Service) AddOffer(ctx context.Context, actorID, id, expectedVersion int
 			return err
 		}
 		o := Offer{OfferNo: b.LatestOffer.OfferNo + 1, ProposerRole: role, ProposerNo: used + 1, Terms: terms, CreatedAt: now}
-		return insertOffer(ctx, conn, id, o)
+		if err := insertOffer(ctx, conn, id, o); err != nil {
+			return err
+		}
+		b.LatestOffer = o
+		return acceptVersion(ctx, conn, b, role, now)
 	})
 }
 
@@ -216,6 +289,9 @@ func (s *Service) transition(ctx context.Context, actorID, id, expectedVersion i
 				if err := s.calendars.EnsureAvailability(ctx, conn, b.SellerID, o.Slot, now); err != nil {
 					return err
 				}
+			}
+			if !b.BuyerAccepted && !b.SellerAccepted {
+				return nil
 			}
 			return s.calendars.CreateBookingEvents(ctx, conn, id, b.BuyerID, b.SellerID, o.Title, o.Slot, now)
 		case Cancelled:

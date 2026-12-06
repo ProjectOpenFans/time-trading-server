@@ -31,7 +31,7 @@ func TestPublishRequiresDisplayedBudget(t *testing.T) {
 	s, _, a := conversationDB(t)
 	ctx := t.Context()
 	id := openChat(t, s, a, BuyRequest).Conversation.ID
-	result := act(t, s, a, id, "draft", "edit_draft", `{"title":"约球","expected_total_price_cents":50000}`)
+	result := act(t, s, a, id, "draft", "edit_draft", draftForPublication("约球", 50000))
 	draft := draftCard(t, result.PinnedCards)
 	stale := ActionInput{"publish", "publish_buy_request", versionData(t, result.PinnedCards)}
 	owner := buyrequest.Owner{UserID: a.UserID}

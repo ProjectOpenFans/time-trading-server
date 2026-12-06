@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"time-trading-server/internal/auth"
@@ -20,7 +21,11 @@ type Service struct {
 }
 
 func NewService(db *sql.DB, calendars *calendar.Service) *Service {
-	return &Service{db: db, calendars: calendars, now: time.Now}
+	return NewServiceWithClock(db, calendars, time.Now)
+}
+
+func NewServiceWithClock(db *sql.DB, calendars *calendar.Service, now func() time.Time) *Service {
+	return &Service{db: db, calendars: calendars, now: now}
 }
 
 func commitRequest(tx *sql.Tx, request BuyRequest) (BuyRequest, error) {
@@ -37,7 +42,7 @@ func (s *Service) Create(ctx context.Context, owner Owner, patch Patch) (BuyRequ
 	}
 	defer tx.Rollback()
 	now := s.now().UTC().Truncate(time.Second)
-	r := BuyRequest{Status: Draft, CreatedAt: now, UpdatedAt: now, TimeWindows: []calendar.Slot{}}
+	r := BuyRequest{Attachments: []Attachment{}, Status: Draft, CreatedAt: now, UpdatedAt: now, TimeWindows: []calendar.Slot{}}
 	var issued string
 	if owner.UserID > 0 {
 		r.BuyerID = &owner.UserID
@@ -90,9 +95,13 @@ func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) erro
 			}
 		}
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE buy_requests SET target_user_id = ?, title = ?, details = ?, counterparty_requirements = ?,
+	attachments, err := json.Marshal(r.Attachments)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE buy_requests SET hourly_rate_cents=?,attachments=?,target_user_id = ?, title = ?, details = ?, counterparty_requirements = ?,
 		expected_total_price_cents = ?, duration_minutes = ?, meeting_mode = ?, location = ?, private_notes = ? WHERE id = ?`,
-		r.TargetUserID, r.Title, r.Details, r.CounterpartyRequirements, r.ExpectedTotalPriceCents, r.DurationMinutes,
+		r.HourlyRateCents, string(attachments), r.TargetUserID, r.Title, r.Details, r.CounterpartyRequirements, r.ExpectedTotalPriceCents, r.DurationMinutes,
 		r.MeetingMode, r.Location, r.PrivateNotes, r.ID)
 	return err
 }
@@ -102,10 +111,12 @@ func lockOwned(ctx context.Context, tx *sql.Tx, owner Owner, id int64, now time.
 }
 
 func lockRequest(ctx context.Context, tx *sql.Tx, now time.Time, filter string, args ...any) (BuyRequest, error) {
-	row := tx.QueryRowContext(ctx, `UPDATE buy_requests
-		SET updated_at = CASE WHEN published_at IS NULL THEN max(updated_at, ?) ELSE updated_at END WHERE `+filter+" RETURNING "+columns,
-		append([]any{now.Unix()}, args...)...)
-	return readRequest(ctx, tx, row)
+	_, err := tx.ExecContext(ctx, `UPDATE buy_requests SET updated_at = max(updated_at, ?)
+        WHERE NOT EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id = buy_requests.id) AND `+filter, append([]any{now.Unix()}, args...)...)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	return readRequest(ctx, tx, tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+filter, args...))
 }
 
 func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch) (BuyRequest, error) {
@@ -163,6 +174,25 @@ func requiredPublishField(buyerID int64, r BuyRequest) FieldError {
 	}
 	if r.MeetingMode == "offline" && r.Location == "" {
 		return ErrLocation
+	}
+	if strings.TrimSpace(r.Details) == "" {
+		return ErrDetails
+	}
+	if r.MeetingMode == "" {
+		return ErrMeetingMode
+	}
+	if len(r.TimeWindows) == 0 || (r.TargetUserID != nil && len(r.TimeWindows) != 1) {
+		return ErrWindows
+	}
+	if r.ExpectedTotalPriceCents == nil {
+		return ErrPricing
+	}
+	if r.DurationMinutes == nil && r.HourlyRateCents == nil && r.TargetUserID == nil {
+		return ""
+	}
+	if r.DurationMinutes == nil || r.HourlyRateCents == nil ||
+		!sameNumber(exactRatio(*r.DurationMinutes, *r.HourlyRateCents, 60), r.ExpectedTotalPriceCents) {
+		return ErrPricing
 	}
 	return ""
 }
@@ -234,24 +264,27 @@ func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyReques
 }
 
 func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, editor Editor) (BuyRequest, error) {
-	r := editor.BuyRequest
-	r.DurationMinutes = editor.Pricing.DurationMinutes
-	r.ExpectedTotalPriceCents = editor.Pricing.ExpectedTotalPriceCents
+	r, pricing := editor.publicationTerms()
 	now := s.now().UTC()
 	if err := s.validatePublish(ctx, tx, buyerID, r, now); err != nil {
 		return BuyRequest{}, err
 	}
 	r.PublishedTerms = &PublishedTerms{
-		HourlyRateCents: editor.Pricing.HourlyRateCents, PricingBasis: editor.Pricing.Basis,
-		RateSource: editor.Pricing.RateSource, PricingConfirmed: editor.Pricing.Confirmed, TimeConfirmed: editor.TimeSelection.Confirmed,
+		HourlyRateCents: r.HourlyRateCents, PricingBasis: pricing.Basis,
+		RateSource: pricing.RateSource, PricingConfirmed: pricing.Confirmed, TimeConfirmed: editor.TimeSelection.Confirmed,
 	}
-	terms, err := json.Marshal(r.PublishedTerms)
+	basis, err := json.Marshal(pricing.Basis)
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE buy_requests SET buyer_id=?1, guest_hash=NULL, published_at=?2, updated_at=?2,
-		duration_minutes=?3, expected_total_price_cents=?4, published_terms=?5 WHERE id=?6`,
-		buyerID, now.Unix(), r.DurationMinutes, r.ExpectedTotalPriceCents, string(terms), r.ID)
+	_, err = tx.ExecContext(ctx, `UPDATE buy_requests SET buyer_id=?,guest_hash=NULL,updated_at=?,duration_minutes=?,
+        expected_total_price_cents=?,hourly_rate_cents=? WHERE id=?`, buyerID, now.Unix(), r.DurationMinutes, r.ExpectedTotalPriceCents, r.HourlyRateCents, r.ID)
+	if err != nil {
+		return BuyRequest{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO buy_request_publications (buy_request_id,published_at,matching_deadline_at,
+        pricing_basis,rate_source,pricing_confirmed,time_confirmed,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+		r.ID, now.Unix(), r.TimeWindows[len(r.TimeWindows)-1].EndAt.Unix(), string(basis), pricing.RateSource, pricing.Confirmed, editor.TimeSelection.Confirmed, now.Unix())
 	if err != nil {
 		return BuyRequest{}, err
 	}
@@ -272,11 +305,12 @@ func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
 	if err != nil {
 		return err
 	}
-	if r.Status == Draft {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id =
+	if r.Status == Published {
+		return ErrPublished
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM conversations WHERE id =
 			(SELECT conversation_id FROM buy_request_conversations WHERE buy_request_id=?)`, id); err != nil {
-			return err
-		}
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM buy_requests WHERE id=?", id); err != nil {
 		return err

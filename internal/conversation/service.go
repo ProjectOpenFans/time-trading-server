@@ -9,6 +9,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/conversation/discussion"
 )
 
 const guestMatch = "guest_hash IN (SELECT value FROM json_each(?))"
@@ -26,15 +27,27 @@ func (s *Service) Create(ctx context.Context, actor Actor, sceneID string) (Deta
 	if _, ok := scenes[sceneID]; !ok || sceneID == Discussion || actor.UserID < 0 {
 		return Detail{}, "", ErrInvalid
 	}
-	return s.create(ctx, actor, sceneID, 0)
+	return s.create(ctx, actor, sceneID)
 }
 
 func (s *Service) CreateDiscussion(ctx context.Context, firstID, secondID int64) (Detail, error) {
 	if firstID <= 0 || secondID <= 0 || firstID == secondID {
 		return Detail{}, ErrInvalid
 	}
-	detail, _, err := s.create(ctx, Actor{UserID: firstID}, Discussion, secondID)
-	return detail, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Detail{}, err
+	}
+	defer tx.Rollback()
+	id, err := discussion.Create(ctx, tx, firstID, secondID, time.Now())
+	if err != nil {
+		return Detail{}, err
+	}
+	detail, err := s.readDetail(ctx, tx, Actor{UserID: firstID}, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	return commit(tx, detail)
 }
 
 func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
@@ -74,7 +87,7 @@ func guestCredential(ctx context.Context, tx *sql.Tx, actor Actor) (hash, issued
 	return hash, "", err
 }
 
-func (s *Service) create(ctx context.Context, actor Actor, sceneID string, peerID int64) (Detail, string, error) {
+func (s *Service) create(ctx context.Context, actor Actor, sceneID string) (Detail, string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Detail{}, "", err
@@ -88,7 +101,7 @@ func (s *Service) create(ctx context.Context, actor Actor, sceneID string, peerI
 	if err != nil {
 		return Detail{}, "", err
 	}
-	selfKind, peerKind := "user", "broker"
+	selfKind := "user"
 	var hash, issued string
 	if actor.UserID == 0 {
 		selfKind = "guest"
@@ -100,11 +113,8 @@ func (s *Service) create(ctx context.Context, actor Actor, sceneID string, peerI
 			actor.GuestTokens = []string{issued}
 		}
 	}
-	if peerID != 0 {
-		peerKind = "user"
-	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO conversation_participants (conversation_id, position, kind, user_id, guest_hash)
-		VALUES (?, 1, ?, nullif(?, 0), nullif(?, '')), (?, 2, ?, nullif(?, 0), NULL)`, id, selfKind, actor.UserID, hash, id, peerKind, peerID)
+		VALUES (?, 1, ?, nullif(?, 0), nullif(?, '')), (?, 2, 'broker',NULL,NULL)`, id, selfKind, actor.UserID, hash, id)
 	if err != nil {
 		return Detail{}, "", err
 	}

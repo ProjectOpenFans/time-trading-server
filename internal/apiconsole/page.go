@@ -3,6 +3,7 @@ package apiconsole
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"embed"
 	"fmt"
 	"html/template"
@@ -33,8 +34,8 @@ type pageData struct {
 	Conversations []conversationExample
 }
 
-func Enable(ctx context.Context, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
-	examples, err := seedTestData(ctx, accounts, profiles, calendars, bookings, requests, conversations)
+func Enable(ctx context.Context, db *sql.DB, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
+	examples, err := seedTestData(ctx, db, accounts, profiles, calendars, bookings, requests, conversations)
 	if err != nil {
 		return fmt.Errorf("seed in-memory database: %w", err)
 	}

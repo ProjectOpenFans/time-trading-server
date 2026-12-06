@@ -36,6 +36,7 @@ type seedReply struct {
 }
 
 type seedConversation struct {
+	Slot     *seedSlot                  `json:"slot"`
 	Label    string                     `json:"label"`
 	Scene    string                     `json:"scene"`
 	Owner    string                     `json:"owner"`
@@ -135,6 +136,11 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 		}
 	}
 	for _, in := range s.Actions {
+		if s.Slot != nil {
+			slot := s.Slot.relativeTo(now)
+			in.Data = bytes.ReplaceAll(in.Data, []byte("{slot.start_at}"), []byte(slot.StartAt.Format(time.RFC3339)))
+			in.Data = bytes.ReplaceAll(in.Data, []byte("{slot.end_at}"), []byte(slot.EndAt.Format(time.RFC3339)))
+		}
 		if bytes.Contains(in.Data, []byte("{panel.version}")) {
 			current, err := chats.Get(ctx, actor, id)
 			if err != nil {

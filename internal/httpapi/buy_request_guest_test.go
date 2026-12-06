@@ -37,7 +37,7 @@ func TestConcurrentFirstGuestDrafts(t *testing.T) {
 			for i := range responses {
 				wg.Go(func() {
 					<-start
-					responses[i] = callBuyRequest(h, "POST", "", fmt.Sprintf(`{"title":"委托 %d"}`, i), initial...)
+					responses[i] = callBuyRequest(h, "POST", "", contractBody(fmt.Sprintf("委托 %d", i), futureWindow()), initial...)
 				})
 			}
 			close(start)

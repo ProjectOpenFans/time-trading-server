@@ -87,7 +87,7 @@ func TestDirectedEditorUsesEarlyFreeTimeAndRechecksPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	windows := []calendar.Slot{{StartAt: early, EndAt: early.Add(4 * time.Hour)}}
-	e, err := s.EditConversation(ctx, tx, 1, r, EditorChanges{Draft: Patch{Title: Set("早茶"), TargetUserID: number(2), TimeWindows: Set(windows)}, Pricing: PricingInput{DurationMinutes: number(180)}})
+	e, err := s.EditConversation(ctx, tx, 1, r, EditorChanges{Draft: Patch{Title: Set("早茶"), Details: Set("餐饮交流"), MeetingMode: Set("online"), TargetUserID: number(2), TimeWindows: Set(windows)}, Pricing: PricingInput{DurationMinutes: number(180)}})
 	if err != nil || e.Pricing.RateSource != "seller" || *e.ExpectedTotalPriceCents != 90000 || len(e.TimeSelection.Target.AvailableSlots) != 2 || !e.TimeSelection.Target.AvailableSlots[0].StartAt.Equal(early) {
 		t.Fatal(e, err)
 	}

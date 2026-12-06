@@ -39,7 +39,7 @@ func TestBookingAcrossWeeklyAndSingleAvailability(t *testing.T) {
 	weeklyListing(t, f, slot(0, 15, 25))
 	f.open(t, 2, slot(1, 24, 33))
 	requested := slot(1, 21, 28)
-	if _, err := f.Create(ctx, 1, offer(2, slot(1, 30, 35))); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := f.Create(ctx, 1, f.offer(t, 1, 2, slot(1, 30, 35))); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("partly covered booking: %v", err)
 	}
 	b := f.create(t, 1, 2, requested)
@@ -50,7 +50,7 @@ func TestBookingAcrossWeeklyAndSingleAvailability(t *testing.T) {
 	}
 	assertSellerSlots(t, f, slot(1, 0, 35), slot(1, 0, 21), slot(1, 28, 33))
 	assertSellerSlots(t, f, slot(2, 0, 35), slot(2, 0, 25))
-	if _, err := f.Create(ctx, 3, offer(2, requested)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := f.Create(ctx, 3, f.offer(t, 3, 2, requested)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("occupied booking: %v", err)
 	}
 	if _, err := f.Cancel(ctx, 1, b.ID, b.Version); err != nil {
@@ -82,7 +82,7 @@ func TestDelistingWeeklyRuleKeepsExistingBookings(t *testing.T) {
 	}
 	f.state(t, b, AwaitingPayment)
 	assertSellerSlots(t, f, second)
-	if _, err := f.Create(ctx, 4, offer(2, second)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := f.Create(ctx, 4, f.offer(t, 4, 2, second)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("new booking after delisting: %v", err)
 	}
 	f.state(t, pending, AwaitingPayment)
@@ -108,6 +108,7 @@ func TestSellerOfferFillsOnlyMissingMinutesOfOneWeek(t *testing.T) {
 		t.Fatalf("quote already covered by weekly rule: %+v, %v", records, err)
 	}
 	terms.StartAt = window.From
+	terms.PriceCents = int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 300
 	b = f.propose(t, b, 2, terms)
 	records, err = f.calendars.List(ctx, 2, window)
 	gap := calendar.Slot{StartAt: window.From, EndAt: start}

@@ -13,20 +13,21 @@ type EditResult struct {
 }
 
 type draftFields struct {
-	TargetUserID             *int64     `json:"target_user_id"`
-	Title                    string     `json:"title"`
-	Details                  string     `json:"details"`
-	CounterpartyRequirements string     `json:"counterparty_requirements"`
-	MeetingMode              string     `json:"meeting_mode,omitempty"`
-	Location                 string     `json:"location,omitempty"`
-	PrivateNotes             string     `json:"private_notes"`
-	Status                   string     `json:"status"`
-	PublishedAt              *time.Time `json:"published_at"`
+	Attachments              []Attachment `json:"attachments,omitempty"`
+	TargetUserID             *int64       `json:"target_user_id"`
+	Title                    string       `json:"title"`
+	Details                  string       `json:"details"`
+	CounterpartyRequirements string       `json:"counterparty_requirements"`
+	MeetingMode              string       `json:"meeting_mode,omitempty"`
+	Location                 string       `json:"location,omitempty"`
+	PrivateNotes             string       `json:"private_notes"`
+	Status                   string       `json:"status"`
+	PublishedAt              *time.Time   `json:"published_at"`
 }
 
 func (r BuyRequest) draftFields() draftFields {
 	return draftFields{
-		TargetUserID: r.TargetUserID, Title: r.Title, Details: r.Details, CounterpartyRequirements: r.CounterpartyRequirements,
+		Attachments: r.Attachments, TargetUserID: r.TargetUserID, Title: r.Title, Details: r.Details, CounterpartyRequirements: r.CounterpartyRequirements,
 		MeetingMode: r.MeetingMode, Location: r.Location, PrivateNotes: r.PrivateNotes,
 		Status: r.Status, PublishedAt: r.PublishedAt,
 	}

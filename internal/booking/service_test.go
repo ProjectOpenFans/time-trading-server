@@ -12,6 +12,7 @@ import (
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
+	"time-trading-server/internal/testfixture"
 )
 
 type bookingFixture struct {
@@ -50,20 +51,35 @@ func (f *bookingFixture) open(t *testing.T, seller int64, slot calendar.Slot) ca
 	return result
 }
 
-func offer(seller int64, slot calendar.Slot) Input {
-	return Input{SellerID: seller, Terms: Terms{Slot: slot, Title: "  咨询  ", PriceCents: 20000}}
+func (f *bookingFixture) offer(t *testing.T, buyer, seller int64, slot calendar.Slot) Input {
+	t.Helper()
+	id, err := testfixture.Publication(t.Context(), f.db, buyer, f.clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Input{BuyRequestID: id, SellerID: seller, Terms: Terms{Slot: slot, Title: "  咨询  ", PriceCents: int64(slot.EndAt.Sub(slot.StartAt)/time.Minute) * 300}}
+}
+
+func (f *bookingFixture) neutral(t *testing.T, buyer, seller int64, slot calendar.Slot) Booking {
+	t.Helper()
+	b, err := f.Create(t.Context(), buyer, f.offer(t, buyer, seller, slot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.LatestOffer.ProposerRole != Broker || b.BuyerAccepted || b.SellerAccepted || b.Status != Pending || b.ID <= 0 || b.LatestOffer.Title != "咨询" || b.Version != 1 || len(b.Offers) != 1 || b.CreatedAt != f.clock.UTC().Truncate(time.Second) || b.UpdatedAt != b.CreatedAt {
+		t.Fatalf("created = %+v", b)
+	}
+	return b
 }
 
 func (f *bookingFixture) create(t *testing.T, buyer, seller int64, slot calendar.Slot) Booking {
 	t.Helper()
-	b, err := f.Create(t.Context(), buyer, offer(seller, slot))
-	if err != nil {
-		t.Fatal(err)
+	b := f.neutral(t, buyer, seller, slot)
+	got, err := f.Accept(t.Context(), buyer, b.ID, b.Version)
+	if err != nil || got.Status != Pending || !got.BuyerAccepted || got.SellerAccepted {
+		t.Fatalf("buyer signature: %+v, %v", got, err)
 	}
-	if b.Status != Pending || b.ID <= 0 || b.LatestOffer.Title != "咨询" || b.Version != 1 || len(b.Offers) != 1 || b.CreatedAt != f.clock.UTC().Truncate(time.Second) || b.UpdatedAt != b.CreatedAt {
-		t.Fatalf("created = %+v", b)
-	}
-	return b
+	return got
 }
 
 func (f *bookingFixture) state(t *testing.T, b Booking, want Status) {
@@ -114,7 +130,7 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	f := newBookingFixture(t)
 	ctx := t.Context()
 	for _, seller := range []int64{2, 100} {
-		if _, err := f.Create(ctx, 1, offer(seller, f.slot)); !errors.Is(err, ErrSlotUnavailable) {
+		if _, err := f.Create(ctx, 1, f.offer(t, 1, seller, f.slot)); !errors.Is(err, ErrSlotUnavailable) {
 			t.Fatalf("seller %d: %v", seller, err)
 		}
 	}
@@ -127,7 +143,7 @@ func TestBookingPendingExpiryAndRebooking(t *testing.T) {
 	later.StartAt = later.StartAt.Add(15 * time.Minute)
 	f.create(t, 1, 2, later)
 	f.clock = f.slot.StartAt.Add(time.Nanosecond)
-	if _, err := f.Create(ctx, 1, offer(2, f.slot)); !errors.Is(err, ErrInvalidRequest) {
+	if _, err := f.Create(ctx, 1, f.offer(t, 1, 2, f.slot)); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatal(err)
 	}
 	if _, err := f.Accept(ctx, 2, old.ID, old.Version); !errors.Is(err, ErrBookingExpired) {
@@ -173,8 +189,8 @@ func TestBookingAndEventStorageMinuteBounds(t *testing.T) {
 	f.open(t, 2, f.slot)
 	b := f.create(t, 1, 2, f.slot)
 	for _, table := range []struct{ name, insert string }{
-		{"offer", `INSERT INTO booking_offers (booking_id, offer_no, proposer_role, proposer_no, start_at, end_at, price_cents, title, created_at)
-			VALUES (?, 2, 'seller', 1, ?, ?, 100, 'meeting', 0)`},
+		{"offer", `INSERT INTO booking_contract_versions (booking_id, version_no, proposed_by, start_at, end_at, total_price_cents,hourly_rate_cents,title,details,meeting_mode,created_at)
+			VALUES (?, 2,'seller',?,?,100,1200,'meeting','details','online',0)`},
 		{"event", `INSERT INTO calendar_events (booking_id, user_id, start_at, end_at, title, created_at)
 			VALUES (?, 2, ?, ?, 'meeting', 0)`},
 	} {
@@ -201,7 +217,8 @@ func TestBookingUpgradeUsesExistingAvailability(t *testing.T) {
 	defer original.Close()
 	_, err = original.ExecContext(ctx, `
 		DROP TABLE calendar_events;
-		DROP TABLE booking_offers;
+		DROP TABLE booking_contract_acceptances;
+		DROP TABLE booking_contract_versions;
 		DROP TABLE bookings;
 		INSERT INTO users (id,email,password_hash,created_at,updated_at)
 		VALUES (1,'buyer','hash',0,0),(2,'seller','hash',0,0)`)
@@ -227,10 +244,8 @@ func TestBookingUpgradeUsesExistingAvailability(t *testing.T) {
 	calendars := calendar.NewServiceWithClock(db, clock)
 	service := NewService(db, calendars)
 	service.now = clock
-	b, err := service.Create(ctx, 1, offer(2, slot))
-	if err != nil {
-		t.Fatal(err)
-	}
+	f := &bookingFixture{Service: service, clock: now}
+	b := f.create(t, 1, 2, slot)
 	b, err = service.Accept(ctx, 2, b.ID, b.Version)
 	if err != nil {
 		t.Fatal(err)
@@ -282,10 +297,10 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	if _, err := f.Accept(ctx, 4, sameBuyer.ID, sameBuyer.Version); !errors.Is(err, ErrBuyerCalendarConflict) {
 		t.Fatal(err)
 	}
-	if _, err := f.Create(ctx, 4, offer(2, f.slot)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := f.Create(ctx, 4, f.offer(t, 4, 2, f.slot)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatal(err)
 	}
-	busyBuyer := f.create(t, 2, 4, f.slot)
+	busyBuyer := f.neutral(t, 2, 4, f.slot)
 	if _, err := f.Accept(ctx, 4, busyBuyer.ID, busyBuyer.Version); !errors.Is(err, ErrBuyerCalendarConflict) {
 		t.Fatal(err)
 	}
@@ -418,7 +433,7 @@ func TestBookingWriteCleansUpConnection(t *testing.T) {
 	}
 }
 
-func TestBookingListAndUserCascade(t *testing.T) {
+func TestBookingListAndParticipantRetention(t *testing.T) {
 	f := newBookingFixture(t)
 	ctx := t.Context()
 	for _, id := range []int64{1, 2, 4} {
@@ -458,22 +473,10 @@ func TestBookingListAndUserCascade(t *testing.T) {
 			t.Fatalf("%+v: %+v", tc, page)
 		}
 	}
-	if _, err := f.db.ExecContext(ctx, "DELETE FROM users WHERE id=1"); err != nil {
-		t.Fatal(err)
+	if _, err := f.db.ExecContext(ctx, "DELETE FROM users WHERE id=1"); err == nil {
+		t.Fatal("deleted a participant in a published trade")
 	}
-	if _, err := f.Get(ctx, 2, first.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatal(err)
-	}
-	if _, err := f.Get(ctx, 3, second.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatal(err)
-	}
-	var events int
-	if err := f.db.QueryRowContext(ctx, "SELECT count(*) FROM calendar_events").Scan(&events); err != nil || events != 0 {
-		t.Fatalf("events = %d, %v", events, err)
-	}
-	var offers int
-	if err := f.db.QueryRowContext(ctx, "SELECT count(*) FROM booking_offers WHERE booking_id IN (?, ?)", first.ID, second.ID).Scan(&offers); err != nil || offers != 0 {
-		t.Fatalf("orphaned offers = %d, %v", offers, err)
-	}
+	f.state(t, first, Accepted)
+	f.state(t, second, Rejected)
 	f.state(t, unrelated, Pending)
 }

@@ -44,9 +44,9 @@
     },
     {
       "label": "新用户的已发布求购 · 确认时价和时长，历史只读",
-      "scene": "buy_request", "owner": "newcomer",
+      "scene": "buy_request", "owner": "newcomer", "slot":{"days_ahead":6,"start_hour":9,"end_hour":12},
       "actions": [
-        {"client_action_id": "draft", "action": "edit_draft", "data": {"title": "跑步训练交流"}},
+        {"client_action_id": "draft", "action": "edit_draft", "data": {"title":"跑步训练交流","details":"请教跑步训练安排。","meeting_mode":"online","time_windows":[{"start_at":"{slot.start_at}","end_at":"{slot.end_at}"}]}},
         {"client_action_id": "price", "action": "confirm_pricing", "data": {"hourly_rate_cents": 20000, "duration_minutes": 60, "expected_total_price_cents": null}},
         {"client_action_id": "publish", "action": "publish_buy_request", "data": {"expected_version": "{panel.version}"}}
       ]
@@ -229,40 +229,63 @@
       }
     },
     {
-      "buyer": "buyer", "target": "photographer", "published": true,
+      "key": "directed-photo", "buyer": "buyer", "target": "photographer", "published": true,
       "fields": {
         "title": "一起练习街头摄影",
         "details": "想练习街头人像的构图和用光。",
-        "duration_minutes": 60,
+        "duration_minutes": 60, "expected_total_price_cents": 20000,
+        "attachments": [{"name":"构图参考.pdf","url":"https://example.test/photo.pdf","size_bytes":12600}],
         "meeting_mode": "offline",
         "location": "西湖附近",
         "private_notes": "优先安排下午，具体集合地点可协商。"
       },
       "time_windows": [{"days_ahead": 4, "start_hour": 14, "end_hour": 17}]
+    },
+    {
+      "key": "creative", "buyer": "buyer", "published": true,
+      "fields": {"title":"摄影与作品集交流","details":"预约实践者讨论构图和作品筛选。","expected_total_price_cents":50000,"meeting_mode":"online","private_notes":"只给经纪人看。"},
+      "time_windows": [{"days_ahead":2,"start_hour":10,"end_hour":13},{"days_ahead":3,"start_hour":14,"end_hour":17}]
+    },
+    {
+      "key":"interview", "buyer":"buyer", "published":true,
+      "fields":{"title":"设计面试练习","details":"练习介绍作品集并讨论面试反馈。","duration_minutes":60,"hourly_rate_cents":30000,"meeting_mode":"online"},
+      "time_windows":[{"days_ahead":5,"start_hour":10,"end_hour":12}]
     }
+  ],
+  "trade_history": [
+    {"buyer":"runner","seller":"guide","title":"旧城走读 · 已退款","result":"refunded","price_cents":80000,"window":{"days_ahead":-3,"start_hour":10,"end_hour":13},"slot":{"days_ahead":-3,"start_hour":10,"end_hour":11}},
+    {"buyer":"guide","seller":"runner","title":"晨跑训练 · 已完成","result":"completed","price_cents":80000,"window":{"days_ahead":-5,"start_hour":6,"end_hour":9},"slot":{"days_ahead":-5,"start_hour":6,"end_hour":7}},
+    {"buyer":"guide","seller":"runner","title":"跑姿练习 · 争议中","result":"disputed","price_cents":60000,"window":{"days_ahead":-3,"start_hour":6,"end_hour":9},"slot":{"days_ahead":-3,"start_hour":6,"end_hour":7}},
+    {"buyer":"guide","seller":"runner","title":"跑步计划 · 已结算","result":"settled","price_cents":50000,"window":{"days_ahead":-6,"start_hour":6,"end_hour":9},"slot":{"days_ahead":-6,"start_hour":6,"end_hour":7}},
+    {"buyer":"photographer","seller":"runner","title":"跑前热身 · 截止后继续谈","result":"negotiating","price_cents":12000,"window":{"days_ahead":-1,"start_hour":6,"end_hour":8},"slot":{"days_ahead":2,"start_hour":5,"end_hour":6}},
+    {"buyer":"runner","title":"独立书店访谈 · 匹配到期","result":"no_match","price_cents":20000,"window":{"days_ahead":-2,"start_hour":14,"end_hour":16}}
   ],
   "bookings": [
     {
-      "buyer": "buyer", "seller": "photographer",
+      "request":"creative","buyer":"buyer","seller":"photographer","title":"街拍外景 · 已取消","price_cents":18000,
+      "slot":{"days_ahead":2,"start_hour":12,"end_hour":13},"rejected":true
+    },
+    {
+      "request": "creative", "buyer": "buyer", "seller": "photographer",
       "title": "街头摄影入门", "price_cents": 20000,
       "slot": {"days_ahead": 2, "start_hour": 10, "end_hour": 11},
       "seller_offer_slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
       "accepted": false
     },
     {
-      "buyer": "buyer", "seller": "photographer",
+      "request": "creative", "buyer": "buyer", "seller": "photographer",
       "title": "街拍选片交流", "price_cents": 15000,
       "slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
       "accepted": false
     },
     {
-      "buyer": "buyer", "seller": "designer",
+      "request": "creative", "buyer": "buyer", "seller": "designer",
       "title": "作品集点评", "price_cents": 30000,
       "slot": {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 14, "end_minute": 8},
       "accepted": true, "paid": true
     },
     {
-      "buyer": "buyer", "seller": "designer",
+      "request": "interview", "buyer": "buyer", "seller": "designer",
       "title": "设计面试练习", "price_cents": 30000,
       "slot": {"days_ahead": 5, "start_hour": 10, "end_hour": 11},
       "accepted": true

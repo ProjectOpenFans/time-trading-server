@@ -88,6 +88,7 @@ field("draft_create").value = JSON.stringify({
   time_windows: [{start_at: defaultTime(2, 10) + ":00+08:00", end_at: defaultTime(2, 13) + ":00+08:00"}],
   meeting_mode: "offline",
   location: "西湖附近",
+  attachments: [],
   private_notes: ""
 }, null, 2);
 
@@ -228,6 +229,7 @@ examples.addEventListener("click", event => {
 function readValue(name) {
   const input = field(name);
   if (name === "repeat" && input.value === "") return undefined;
+  if (name === "buy_request_id" && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
   if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
   return input.value;
@@ -327,7 +329,10 @@ function applyResponse(method, pattern, data) {
       clearSellerForm();
     }
   }
-  if (data?.buy_request) field("id").value = JSON.stringify(data.buy_request.id);
+  if (data?.buy_request) {
+    field("id").value = JSON.stringify(data.buy_request.id);
+    field("buy_request_id").value = field("id").value;
+  }
   if (pattern === "/api/buy-requests" && data?.items) {
     for (const request of data.items) {
       const button = document.createElement("button");

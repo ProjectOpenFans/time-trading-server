@@ -19,7 +19,7 @@ func TestConversationActionHTTPMembershipFieldsAndClaim(t *testing.T) {
 	outsider, _ := profileAccount(t, h, "other-http@example.test")
 	expectAuthError(t, chatRequest(h, "POST", path+"/actions", publish, outsider), 404, "conversation_not_found")
 	expectAuthError(t, chatRequest(h, "POST", path+"/actions", `{"client_action_id":"x","action":"edit_draft","data":{"title":"X","status":"published"}}`, guest), 400, "invalid_request")
-	edit := `{"client_action_id":"draft","action":"edit_draft","data":{"title":"周末交流","meeting_mode":"offline"}}`
+	edit := fmt.Sprintf(`{"client_action_id":"draft","action":"edit_draft","data":{"title":"周末交流","details":"交流周末安排","expected_total_price_cents":20000,"meeting_mode":"offline","time_windows":[%s]}}`, listingJSON(t, futureWindow()))
 	first := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", edit, guest), 200)
 	again := chatJSON[conversation.ActionResult](t, chatRequest(h, "POST", path+"/actions", edit, guest), 200)
 	if first.Message.ID != again.Message.ID || again.Message.SenderParticipantID != d.SelfParticipantID {

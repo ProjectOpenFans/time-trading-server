@@ -45,14 +45,15 @@ func (f offerFields) terms() (booking.Terms, error) {
 
 func decodeBooking(body io.Reader) (booking.Input, error) {
 	var request struct {
-		SellerID *int64 `json:"seller_id"`
+		BuyRequestID *int64 `json:"buy_request_id"`
+		SellerID     *int64 `json:"seller_id"`
 		offerFields
 	}
-	if !decodeJSONBody(body, &request) || request.SellerID == nil {
+	if !decodeJSONBody(body, &request) || request.SellerID == nil || request.BuyRequestID == nil {
 		return booking.Input{}, booking.ErrInvalidRequest
 	}
 	terms, err := request.terms()
-	return booking.Input{SellerID: *request.SellerID, Terms: terms}, err
+	return booking.Input{BuyRequestID: *request.BuyRequestID, SellerID: *request.SellerID, Terms: terms}, err
 }
 
 func (h bookingHandlers) create(c *gin.Context) {
@@ -219,6 +220,10 @@ func writeBookingError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "booking_version_conflict", "预约已更新，请查看最新报价")
 	case errors.Is(err, booking.ErrOfferLimitReached):
 		writeError(c, http.StatusConflict, "offer_limit_reached", "你的三次出价机会已用完")
+	case errors.Is(err, booking.ErrSourceClosed):
+		writeError(c, http.StatusConflict, "matching_closed", "委托已停止匹配")
+	case errors.Is(err, booking.ErrSourceFull):
+		writeError(c, http.StatusConflict, "buy_request_booking_limit", "委托的交易名额已满")
 	case errors.Is(err, booking.ErrOfferUnchanged):
 		writeError(c, http.StatusConflict, "offer_unchanged", "报价与当前条款相同")
 	case errors.Is(err, booking.ErrSlotUnavailable):

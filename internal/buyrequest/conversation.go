@@ -38,12 +38,12 @@ func CreateConversationDraft(ctx context.Context, tx *sql.Tx, conversationID, bu
 }
 
 func DeleteConversationDraft(ctx context.Context, tx *sql.Tx, conversationID int64) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM buy_requests WHERE published_at IS NULL AND "+conversationRequest, conversationID)
+	_, err := tx.ExecContext(ctx, "DELETE FROM buy_requests WHERE NOT EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id=buy_requests.id) AND "+conversationRequest, conversationID)
 	return err
 }
 
 func ConversationDraft(ctx context.Context, tx *sql.Tx, conversationID, viewerID int64, guestHash string) (BuyRequest, error) {
-	row := tx.QueryRowContext(ctx, "SELECT "+columns+" FROM buy_requests WHERE "+conversationRequest+
+	row := tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+conversationRequest+
 		" AND (buyer_id = ? OR guest_hash = ?)", conversationID, viewerID, guestHash)
 	return readRequest(ctx, tx, row)
 }

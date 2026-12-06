@@ -31,7 +31,7 @@
             <p class="hint">共用测试密码 <code id="example-password">{{.Password}}</code></p>
             <h3>以参与者身份查看预约</h3>
             <div class="example-buttons" role="group" aria-label="示例预约">
-              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "accepted"}}已成交{{else}}待回应{{end}}）</button>{{end}}
+              {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "accepted"}}已成交{{else if eq .Status "rejected"}}已取消{{else}}待回应{{end}}）</button>{{end}}
             </div>
             <h3>以参与者身份查看会话</h3>
             <div class="example-buttons" id="conversation-examples" role="group" aria-label="示例会话">
@@ -76,14 +76,14 @@
               <option data-route="GET /api/buy-requests/:id">查看委托详情</option>
               <option data-route="PATCH /api/buy-requests/:id" data-fields="draft_patch">编辑委托草稿</option>
               <option data-route="POST /api/buy-requests/:id/publish">发布委托</option>
-              <option data-route="DELETE /api/buy-requests/:id">删除委托</option>
+              <option data-route="DELETE /api/buy-requests/:id">删除委托草稿</option>
             </optgroup>
             <optgroup label="预约与报价">
-              <option data-route="POST /api/bookings" data-fields="seller_id start_at end_at price_cents title">创建预约</option>
+              <option data-route="POST /api/bookings" data-fields="buy_request_id seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">预约详情与报价历史</option>
               <option data-route="POST /api/bookings/:bookingId/offers" data-fields="expected_version start_at end_at price_cents title">追加报价</option>
-              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受最新报价并锁定时段</option>
+              <option data-route="POST /api/bookings/:bookingId/accept" data-fields="expected_version">接受当前版本（双方同意后锁定时段）</option>
               <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_version">买家模拟付款成功</option>
               <option data-route="POST /api/bookings/:bookingId/reject" data-fields="expected_version">结束进行中的谈判（买卖双方均可）</option>
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_version">取消等付款或已成交的预约</option>
@@ -116,6 +116,7 @@
           <label>城市<select name="register_city" autocomplete="off" required><option value="">请选择</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
           <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
           <label>公开 ID 前缀或昵称片段<input name="query" value="小" placeholder="例如 @zho 或 小" required></label>
+          <label>来源委托 ID<input name="buy_request_id" type="number" min="1"></label>
           <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
@@ -134,7 +135,7 @@
           <label class="wide">消息正文<textarea name="text" rows="2" required></textarea></label>
           <label class="wide">客户端消息 ID<input name="client_message_id" placeholder="留空自动生成，重试沿用同一 ID"></label>
           <label>委托状态<select name="request_status"><option value="">全部</option><option value="draft">草稿</option><option value="published">已发布</option></select></label>
-          <label class="wide">草稿字段（JSON，可留空。发布须有标题，选线下时还须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
+          <label class="wide">草稿字段（JSON，可留空。发布须有标题、详情、价格、候选时段和会面方式，线下须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
           <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
           <label class="wide">要更新的上架字段（JSON，时价单位为分。用 null 清除简介、附件或交易倾向，省略字段会保留原值）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":null}'></textarea></label>
@@ -145,7 +146,7 @@
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
           <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
-          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="awaiting_payment">等付款</option><option value="accepted">已成交</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option></select></label>
+          <label>状态<select name="status"><option value="">全部</option><option value="pending">谈判中</option><option value="awaiting_payment">等付款</option><option value="accepted">已成交</option><option value="rejected">已结束谈判</option><option value="cancelled">已取消</option><option value="completed">已完成</option><option value="disputed">争议中</option><option value="settled">已结算</option></select></label>
           <label>发现页排序<select name="sort"><option value="default">综合</option><option value="available_today">今天有空</option><option value="newly_listed">刚上架</option><option value="minutes_7d_desc">时间最多</option><option value="hourly_rate_asc">价格最低</option><option value="hourly_rate_desc">价格最高</option></select></label>
           <label>最低时价（分）<input name="min_hourly_rate_cents" type="number" min="0" step="1"></label>
           <label>最高时价（分）<input name="max_hourly_rate_cents" type="number" min="0" step="1"></label>

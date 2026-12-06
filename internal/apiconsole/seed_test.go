@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 		bookings := booking.NewService(db, calendars)
 		requests := buyrequest.NewService(db, calendars)
 		h := httpapi.NewRouter(db, accounts, profiles, calendars, bookings, requests, false)
-		if err := Enable(ctx, h, accounts, profiles, calendars, bookings, requests, nil); err != nil {
+		if err := Enable(ctx, db, h, accounts, profiles, calendars, bookings, requests, nil); err != nil {
 			return err
 		}
 		page := httptest.NewRecorder()
@@ -135,17 +136,23 @@ func TestSeededAccountsAndBookings(t *testing.T) {
 			if len(b.Offers) == 0 || !b.LatestOffer.StartAt.After(time.Now()) {
 				t.Fatalf("missing future offer for %q", sample.Title)
 			}
+			if sample.Rejected {
+				if b.Status != booking.Rejected || b.AwaitingRole != nil {
+					t.Fatal(b)
+				}
+				continue
+			}
 			if !sample.Accepted {
-				recipient := booking.Seller
+				var recipient *booking.Role
 				if sample.SellerOfferSlot != nil {
-					recipient = booking.Buyer
+					recipient = new(booking.Buyer)
 					oldOpen, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.Offers[0].Slot)
 					if err != nil || len(b.Offers) != 2 || b.Offers[0].Slot == b.LatestOffer.Slot || oldOpen {
 						t.Fatalf("expected a rescheduled offer with its original slot closed: %+v, %v", b.Offers, err)
 					}
 					rescheduled = true
 				}
-				if b.Status != booking.Pending || b.AwaitingRole == nil || *b.AwaitingRole != recipient || b.PaymentDueAt != nil {
+				if b.Status != booking.Pending || !reflect.DeepEqual(b.AwaitingRole, recipient) || b.PaymentDueAt != nil {
 					t.Fatalf("incorrect negotiation state for %q", sample.Title)
 				}
 				covered, err := calendars.CoversAvailability(ctx, db, b.SellerID, b.LatestOffer.Slot)

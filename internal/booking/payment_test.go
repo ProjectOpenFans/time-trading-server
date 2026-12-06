@@ -171,3 +171,34 @@ func TestPaymentRacingExpiryCannotReviveBooking(t *testing.T) {
 		t.Fatalf("expiry applied more than once: %+v, %v", b, err)
 	}
 }
+
+func TestPaymentExpiryReleasesMatchingSlotOnCreate(t *testing.T) {
+	f := newBookingFixture(t)
+	ctx := t.Context()
+	f.open(t, 2, f.slot)
+	in := f.offer(t, 1, 2, f.slot)
+	create := func() Booking {
+		t.Helper()
+		b, err := f.Create(ctx, 1, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	first := create()
+	create()
+	create()
+	for _, who := range []int64{1, 2} {
+		b, err := f.Accept(ctx, who, first.ID, first.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first = b
+	}
+	if _, err := f.Create(ctx, 1, in); !errors.Is(err, ErrSourceFull) {
+		t.Fatal(err)
+	}
+	f.clock = *first.PaymentDueAt
+	create()
+	f.state(t, first, Cancelled)
+}

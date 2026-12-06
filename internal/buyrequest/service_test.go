@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
+	"time-trading-server/internal/testfixture"
 )
 
 func number(n int64) Change[*int64] { return Set(&n) }
@@ -41,7 +42,7 @@ func newRequestService(t *testing.T) (*Service, time.Time) {
 }
 
 func offerPatch(start time.Time) Patch {
-	return Patch{Title: Set("讨论职业选择"), DurationMinutes: number(120), ExpectedTotalPriceCents: number(49999),
+	return Patch{Title: Set("讨论职业选择"), Details: Set("交流职业方向"), DurationMinutes: number(120), ExpectedTotalPriceCents: number(50400),
 		MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{{StartAt: start, EndAt: start.Add(4 * time.Hour)}})}
 }
 
@@ -74,14 +75,15 @@ func TestPublishWithOptionalPreferences(t *testing.T) {
 		patch   Patch
 		wantErr error
 	}{
-		{"blank title", Patch{Title: Set("  "), ExpectedTotalPriceCents: number(50000)}, ErrTitle},
-		{"title only", Patch{Title: Set("看看作品集")}, nil},
-		{"expected price only", Patch{Title: Set("看看作品集"), ExpectedTotalPriceCents: number(50000)}, nil},
-		{"duration only", Patch{Title: Set("练习面试"), DurationMinutes: number(90)}, nil},
-		{"windows only", Patch{Title: Set("练习面试"), TimeWindows: Set([]calendar.Slot{past, future})}, nil},
-		{"expired windows only", Patch{Title: Set("练习面试"), TimeWindows: Set([]calendar.Slot{past})}, ErrWindows},
-		{"target without listed availability", Patch{Title: Set("点评作品集"), TargetUserID: number(2)}, nil},
-		{"target with duration and flexible dates", Patch{Title: Set("点评作品集"), TargetUserID: number(2), DurationMinutes: number(120)}, nil},
+		{"blank title", Patch{Title: Set("  ")}, ErrTitle},
+		{"missing details", Patch{Title: Set("交流")}, ErrDetails},
+		{"missing meeting mode", Patch{Title: Set("交流"), Details: Set("需求")}, ErrMeetingMode},
+		{"missing windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online")}, ErrWindows},
+		{"duration only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), DurationMinutes: number(30)}, ErrPricing},
+		{"open budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), ExpectedTotalPriceCents: number(50000)}, nil},
+		{"expired windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past}), ExpectedTotalPriceCents: number(50000)}, ErrWindows},
+		{"directed budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrPricing},
+		{"directed multiple windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), DurationMinutes: number(60), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrWindows},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			draft, _, err := s.Create(ctx, owner, tc.patch)
@@ -106,7 +108,7 @@ func TestOpenRequestFitsDurationInOneFutureWindow(t *testing.T) {
 	ctx := t.Context()
 	owner := Owner{UserID: 1}
 	windows := []calendar.Slot{{StartAt: start, EndAt: start.Add(time.Hour)}, {StartAt: start.Add(24 * time.Hour), EndAt: start.Add(25 * time.Hour)}}
-	patch := Patch{Title: Set("讨论开书店"), DurationMinutes: number(120), ExpectedTotalPriceCents: number(49999), TimeWindows: Set(windows)}
+	patch := Patch{Title: Set("讨论开书店"), Details: Set("了解开店"), MeetingMode: Set("online"), DurationMinutes: number(120), ExpectedTotalPriceCents: number(50000), TimeWindows: Set(windows)}
 	r, _, err := s.Create(ctx, owner, patch)
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +133,7 @@ func TestOpenRequestFitsDurationInOneFutureWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	published, err := s.Publish(ctx, owner, r.ID)
-	if err != nil || published.Status != Published || len(published.TimeWindows) != 1 || *published.ExpectedTotalPriceCents != 49999 {
+	if err != nil || published.Status != Published || len(published.TimeWindows) != 1 || *published.ExpectedTotalPriceCents != 50000 {
 		t.Fatal(published, err)
 	}
 }
@@ -161,26 +163,32 @@ func TestTargetChangesKeepBuyerPrice(t *testing.T) {
 	}
 }
 
-func TestTargetWindowsWithoutDurationUseAvailableOverlap(t *testing.T) {
+func TestTargetWindowsRequireDurationAndAvailableOverlap(t *testing.T) {
 	s, start := newRequestService(t)
 	ctx := t.Context()
 	owner := Owner{UserID: 1}
 	window := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
-	r, _, err := s.Create(ctx, owner, Patch{Title: Set("摄影交流"), TargetUserID: number(2), TimeWindows: Set([]calendar.Slot{window})})
+	r, _, err := s.Create(ctx, owner, Patch{Title: Set("摄影交流"), Details: Set("构图交流"), MeetingMode: Set("online"), ExpectedTotalPriceCents: number(100), TargetUserID: number(2), TimeWindows: Set([]calendar.Slot{window})})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrPricing) {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, owner, r.ID, Patch{DurationMinutes: number(5)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
 		t.Fatal(err)
 	}
 	_, err = s.calendars.Create(ctx, 2, calendar.AvailabilityInput{Slot: calendar.Slot{
-		StartAt: window.EndAt.Add(-time.Minute), EndAt: window.EndAt.Add(time.Hour),
+		StartAt: window.EndAt.Add(-5 * time.Minute), EndAt: window.EndAt.Add(time.Hour),
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	published, err := s.Publish(ctx, owner, r.ID)
-	if err != nil || published.DurationMinutes != nil || published.ExpectedTotalPriceCents != nil {
+	if err != nil || published.DurationMinutes == nil || *published.DurationMinutes != 5 || published.HourlyRateCents == nil || *published.HourlyRateCents != 1200 {
 		t.Fatal(published, err)
 	}
 }
@@ -202,8 +210,16 @@ func TestTargetPublishUsesCurrentWeeklyCalendarWithoutReserving(t *testing.T) {
 		t.Fatal(err)
 	}
 	bookings := booking.NewService(s.db, s.calendars)
-	b, err := bookings.Create(ctx, 3, booking.Input{SellerID: 2, Terms: booking.Terms{Title: "已约", PriceCents: 100,
+	source, err := testfixture.Publication(ctx, s.db, 3, s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := bookings.Create(ctx, 3, booking.Input{BuyRequestID: source, SellerID: 2, Terms: booking.Terms{Title: "已约", PriceCents: 100,
 		Slot: calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = bookings.Accept(ctx, 3, b.ID, b.Version)
 	if err != nil {
 		t.Fatal(err)
 	}

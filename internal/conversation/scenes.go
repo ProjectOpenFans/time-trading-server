@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+	"time-trading-server/internal/conversation/discussion"
 
 	"time-trading-server/internal/buyrequest"
 )
@@ -12,7 +13,7 @@ import (
 const (
 	BuyRequest  = "buy_request"
 	TimeListing = "time_listing"
-	Discussion  = "discussion"
+	Discussion  = discussion.Scene
 )
 
 type scene struct {
@@ -25,7 +26,7 @@ type scene struct {
 var scenes = map[string]scene{
 	BuyRequest:  {title: "发布求购", open: buyrequest.CreateConversationDraft, cards: (*Service).buyRequestCards, claim: buyrequest.ClaimConversationDraft},
 	TimeListing: {title: "上架我的时间", cards: (*Service).sellerCards},
-	Discussion:  {title: "双方讨论"},
+	Discussion:  {title: discussion.Title},
 }
 
 func (s *Service) buyRequestCards(ctx context.Context, tx *sql.Tx, id int64, viewer Participant, at time.Time) ([]Card, error) {

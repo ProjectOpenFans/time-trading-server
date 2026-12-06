@@ -7,9 +7,9 @@ import (
 )
 
 const LatestOfferJoin = `
-	JOIN booking_offers o ON o.booking_id = b.id AND o.offer_no = (
-		SELECT MAX(offer_no) FROM booking_offers WHERE booking_id = b.id
-	)`
+	JOIN booking_contract_versions o ON o.booking_id = b.id AND o.version_no = coalesce(b.final_version_no, (
+		SELECT MAX(version_no) FROM booking_contract_versions WHERE booking_id = b.id
+	))`
 
 type Binding struct {
 	BookingID int64     `json:"booking_id"`
@@ -25,7 +25,7 @@ type reader interface {
 
 func SellerBindings(ctx context.Context, db reader, sellerID int64) ([]Binding, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT b.id, b.buyer_id, o.title, o.start_at, o.end_at FROM bookings b`+LatestOfferJoin+`
+		SELECT b.id, r.buyer_id, o.title, o.start_at, o.end_at FROM bookings b JOIN buy_requests r ON r.id=b.buy_request_id`+LatestOfferJoin+`
 		WHERE b.seller_id = ? AND b.status = 'pending'
 		ORDER BY o.start_at, b.id`, sellerID)
 	if err != nil {

@@ -35,17 +35,26 @@ func concurrentWrites(writes ...bookingWrite) []error {
 func TestBookingConcurrentCreates(t *testing.T) {
 	f := newBookingFixture(t)
 	f.open(t, 2, f.slot)
+	input := f.offer(t, 1, 2, f.slot)
 	writes := make([]bookingWrite, 8)
 	for i := range writes {
-		writes[i] = func() (Booking, error) { return f.Create(t.Context(), 1, offer(2, f.slot)) }
+		writes[i] = func() (Booking, error) { return f.Create(t.Context(), 1, input) }
 	}
+	accepted, full := 0, 0
 	for _, err := range concurrentWrites(writes...) {
-		if err != nil {
+		if err == nil {
+			accepted++
+		} else if errors.Is(err, ErrSourceFull) {
+			full++
+		} else {
 			t.Fatal(err)
 		}
 	}
+	if accepted != 3 || full != 5 {
+		t.Fatalf("admitted %d, full %d", accepted, full)
+	}
 	page, err := f.List(t.Context(), 2, ListFilter{Limit: 10})
-	if err != nil || len(page.Items) != len(writes) {
+	if err != nil || len(page.Items) != 3 {
 		t.Fatalf("parallel negotiations = %+v, err=%v", page, err)
 	}
 	detail, err := f.Get(t.Context(), 2, page.Items[0].ID)
@@ -72,8 +81,8 @@ func TestBookingConcurrentSellerOffersPublishOnce(t *testing.T) {
 			t.Fatal(results[i])
 		}
 		b, err := f.Get(ctx, original.BuyerID, original.ID)
-		if err != nil || b.Version != 2 || b.Status != Pending || len(b.Offers) != 2 || b.LatestOffer.Terms != terms ||
-			b.OffersUsed != (OfferCounts{Buyer: 1, Seller: 1}) {
+		if err != nil || b.Version != original.Version+1 || b.Status != Pending || len(b.Offers) != 2 || b.LatestOffer.Terms != terms ||
+			b.OffersUsed != (OfferCounts{Buyer: 0, Seller: 1}) {
 			t.Fatalf("booking %d = %+v, %v", original.ID, b, err)
 		}
 		f.state(t, b, Pending)
@@ -150,7 +159,7 @@ func TestBookingConcurrentAcceptAndOffer(t *testing.T) {
 		}
 	case results[1] == nil && errors.Is(results[0], ErrVersionConflict):
 		f.state(t, b, Pending)
-		if got.OffersUsed != (OfferCounts{Buyer: 1, Seller: 2}) || len(got.Offers) != 3 ||
+		if got.OffersUsed != (OfferCounts{Buyer: 0, Seller: 2}) || len(got.Offers) != 3 ||
 			!slices.Equal(got.Offers[:2], b.Offers) || got.LatestOffer.Terms != terms || got.AwaitingRole == nil || *got.AwaitingRole != Buyer {
 			t.Fatalf("new offer = %+v", got)
 		}
@@ -176,6 +185,8 @@ func TestBookingConcurrentOffers(t *testing.T) {
 			buyerTerms := b.LatestOffer.Terms
 			buyerTerms.PriceCents++
 			if tc.finalBuyerOffer {
+				b = f.propose(t, b, 1, buyerTerms)
+				buyerTerms.PriceCents++
 				b = f.propose(t, b, 1, buyerTerms)
 				actors[1] = 1
 			}

@@ -81,14 +81,28 @@ func (s *Service) Messages(ctx context.Context, actor Actor, id int64, f Message
 		return MessagePage{}, err
 	}
 	defer tx.Rollback()
-	if _, _, err := viewer(ctx, tx, actor, id); err != nil {
+	self, scene, err := viewer(ctx, tx, actor, id)
+	if err != nil {
 		return MessagePage{}, err
 	}
 	page, err := readMessages(ctx, tx, id, f)
 	if err != nil {
 		return MessagePage{}, err
 	}
-	return commit(tx, page)
+	if err := tx.Commit(); err != nil {
+		return MessagePage{}, err
+	}
+	return page, s.markRead(ctx, scene, id, self.ID, page)
+}
+
+func (s *Service) markRead(ctx context.Context, scene string, id, participant int64, page MessagePage) error {
+	if scene != Discussion || len(page.Items) == 0 {
+		return nil
+	}
+	last := page.Items[len(page.Items)-1].ID
+	_, err := s.db.ExecContext(ctx, `UPDATE conversation_participants SET last_read_message_id=?
+        WHERE conversation_id=? AND id=? AND coalesce(last_read_message_id,0)<?`, last, id, participant, last)
+	return err
 }
 
 func lockConversation(ctx context.Context, tx *sql.Tx, id int64) error {

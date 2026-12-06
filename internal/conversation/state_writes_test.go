@@ -153,7 +153,7 @@ func TestBuyerWindowsCombinedEditAndPublication(t *testing.T) {
 	first := act(t, s, a, id, "time", "confirm_time", fmt.Sprintf(`{"time_windows":[{"start_at":%q,"end_at":%q},{"start_at":%q,"end_at":%q}]}`, at(1), at(2), at(0), at(1)))
 	act(t, s, a, id, "same-time", "confirm_time", fmt.Sprintf(`{"time_windows":[{"start_at":%q,"end_at":%q}]}`, at(0), at(2)))
 	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) {
-		return modelAnswer(fmt.Sprintf(`{"reply":"调整好了。","pricing":{"expected_total_price_cents":30000},"draft_changes":{"title":"  约球  "},"time_selection":{"time_windows":[{"start_at":%q,"end_at":%q}]}}`, at(4), at(5))), nil
+		return modelAnswer(fmt.Sprintf(`{"reply":"调整好了。","pricing":{"expected_total_price_cents":30000},"draft_changes":{"title":"  约球  ","details":"打网球","meeting_mode":"offline","location":"网球场"},"time_selection":{"time_windows":[{"start_at":%q,"end_at":%q}]}}`, at(4), at(5))), nil
 	})
 	res := sendTurn(t, s, a, id, "combined", "标题、时间和总预算一起改")
 	if len(res.Reply.Cards) != 3 {
@@ -176,7 +176,7 @@ func TestBuyerWindowsCombinedEditAndPublication(t *testing.T) {
 	requireJSON(t, delta, fmt.Sprintf(`{"time_selection":{"confirmed":{"from":false,"to":true},"time_windows":{"add":[%s]}}}`, firstWindow))
 	delta = requireUpdate(t, history[3], res.Reply.ID, BuyRequest, "agent", "edit_draft")
 	var blocks map[string]json.RawMessage
-	if err := json.Unmarshal(delta, &blocks); err != nil || len(blocks) != 3 || blocks["pricing"] == nil {
+	if err := json.Unmarshal(delta, &blocks); err != nil || len(blocks) != 6 || blocks["pricing"] == nil {
 		t.Fatal(string(delta), err)
 	}
 	requireJSON(t, blocks["time_selection"], fmt.Sprintf(`{"confirmed":{"from":true,"to":false},"time_windows":{"add":[%s],"remove":[%s]}}`, nextWindow, firstWindow))

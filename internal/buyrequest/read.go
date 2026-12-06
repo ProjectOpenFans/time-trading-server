@@ -25,15 +25,18 @@ const guestFilter = "guest_hash IN (SELECT value FROM json_each(?))"
 const ownerFilter = "(buyer_id = ? OR " + guestFilter + ")"
 const columns = `id, buyer_id, target_user_id, title, details, counterparty_requirements,
 	expected_total_price_cents, duration_minutes, meeting_mode, location, private_notes,
-	created_at, updated_at, published_at, published_terms`
+	buy_requests.created_at, buy_requests.updated_at, published_at, hourly_rate_cents, attachments,
+    pricing_basis, coalesce(rate_source,''), coalesce(pricing_confirmed,0), coalesce(time_confirmed,0)`
+const requestFrom = " FROM buy_requests LEFT JOIN buy_request_publications p ON p.buy_request_id = buy_requests.id WHERE "
 
 func scanRequest(row interface{ Scan(...any) error }) (BuyRequest, error) {
 	var r BuyRequest
 	var created, updated int64
 	var published *int64
-	var terms []byte
+	var basis, attachments []byte
+	var terms PublishedTerms
 	err := row.Scan(&r.ID, &r.BuyerID, &r.TargetUserID, &r.Title, &r.Details, &r.CounterpartyRequirements,
-		&r.ExpectedTotalPriceCents, &r.DurationMinutes, &r.MeetingMode, &r.Location, &r.PrivateNotes, &created, &updated, &published, &terms)
+		&r.ExpectedTotalPriceCents, &r.DurationMinutes, &r.MeetingMode, &r.Location, &r.PrivateNotes, &created, &updated, &published, &r.HourlyRateCents, &attachments, &basis, &terms.RateSource, &terms.PricingConfirmed, &terms.TimeConfirmed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuyRequest{}, ErrNotFound
 	}
@@ -46,9 +49,14 @@ func scanRequest(row interface{ Scan(...any) error }) (BuyRequest, error) {
 	if published != nil {
 		r.Status = Published
 		r.PublishedAt = new(time.Unix(*published, 0).UTC())
-		if err := json.Unmarshal(terms, &r.PublishedTerms); err != nil {
+		terms.HourlyRateCents = r.HourlyRateCents
+		r.PublishedTerms = &terms
+		if err := json.Unmarshal(basis, &terms.PricingBasis); err != nil {
 			return BuyRequest{}, err
 		}
+	}
+	if err := json.Unmarshal(attachments, &r.Attachments); err != nil {
+		return BuyRequest{}, err
 	}
 	r.TimeWindows = []calendar.Slot{}
 	return r, nil
@@ -98,7 +106,7 @@ func (s *Service) get(ctx context.Context, filter string, args ...any) (BuyReque
 		return BuyRequest{}, err
 	}
 	defer tx.Rollback()
-	row := tx.QueryRowContext(ctx, "SELECT "+columns+" FROM buy_requests WHERE "+filter, args...)
+	row := tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+filter, args...)
 	r, err := readRequest(ctx, tx, row)
 	if err != nil {
 		return BuyRequest{}, err
@@ -134,7 +142,7 @@ func (s *Service) List(ctx context.Context, owner Owner, filter ListFilter) (Lis
 	if filter.Limit < 1 || filter.Limit > MaxListLimit || filter.After != nil && filter.After.ID <= 0 {
 		return ListPage{}, ErrInvalidRequest
 	}
-	query := "SELECT " + columns + " FROM buy_requests WHERE " + ownerFilter
+	query := "SELECT " + columns + requestFrom + ownerFilter
 	args := []any{owner.UserID, owner.guestHashes()}
 	switch filter.Status {
 	case Draft:

@@ -77,21 +77,22 @@ func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyReq
 		}
 		e.TimeSelection.Target = target
 	}
-	if err := s.checkEditor(ctx, tx, &e, now); err != nil {
-		return e, err
-	}
 	if raw != nil {
 		if err := json.Unmarshal(raw, &e.Pricing); err != nil {
 			return e, err
 		}
-		return e, nil
+	} else {
+		var rate *int64
+		if e.TimeSelection.Target != nil {
+			rate = e.TimeSelection.Target.HourlyRateCents
+		}
+		pricing, err := initialPricing(r, rate)
+		if err != nil {
+			return e, err
+		}
+		e.Pricing = pricing
 	}
-	var rate *int64
-	if e.TimeSelection.Target != nil {
-		rate = e.TimeSelection.Target.HourlyRateCents
-	}
-	var err error
-	e.Pricing, err = initialPricing(r, rate)
+	err := s.checkEditor(ctx, tx, &e, now)
 	return e, err
 }
 
@@ -102,6 +103,9 @@ func initialPricing(r BuyRequest, rate *int64) (Pricing, error) {
 		p.RateSource = "seller"
 	}
 	var in PricingInput
+	if r.HourlyRateCents != nil {
+		in.HourlyRateCents = Set(r.HourlyRateCents)
+	}
 	if r.DurationMinutes != nil {
 		in.DurationMinutes = Set(r.DurationMinutes)
 	}
@@ -109,6 +113,14 @@ func initialPricing(r BuyRequest, rate *int64) (Pricing, error) {
 		in.ExpectedTotalPriceCents = Set(r.ExpectedTotalPriceCents)
 	}
 	return PreviewPricing(p, in, r.TargetUserID != nil)
+}
+
+func (e Editor) publicationTerms() (BuyRequest, Pricing) {
+	r, p := e.BuyRequest, e.Pricing
+	p.ClearedField = ""
+	p.calculate(r.TargetUserID != nil)
+	r.DurationMinutes, r.HourlyRateCents, r.ExpectedTotalPriceCents = p.DurationMinutes, p.HourlyRateCents, p.ExpectedTotalPriceCents
+	return r, p
 }
 
 func (s *Service) checkEditor(ctx context.Context, tx *sql.Tx, e *Editor, now time.Time) error {
@@ -121,8 +133,9 @@ func (s *Service) checkEditor(ctx context.Context, tx *sql.Tx, e *Editor, now ti
 	if e.BuyerID != nil {
 		buyerID = *e.BuyerID
 	}
-	e.PublishCheck.InvalidField = requiredPublishField(buyerID, e.BuyRequest)
-	err := s.validateWindows(ctx, tx, e.BuyRequest, now)
+	contract, _ := e.publicationTerms()
+	e.PublishCheck.InvalidField = requiredPublishField(buyerID, contract)
+	err := s.validateWindows(ctx, tx, contract, now)
 	if errors.Is(err, ErrWindows) {
 		e.TimeSelection.Issue = ErrWindows
 		if e.PublishCheck.InvalidField == "" {
@@ -160,6 +173,9 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 		return e, ErrPublished
 	}
 	patch, in := changes.Draft, changes.Pricing
+	if patch.HourlyRateCents.Set {
+		in.HourlyRateCents = patch.HourlyRateCents
+	}
 	if patch.DurationMinutes.Set {
 		in.DurationMinutes = patch.DurationMinutes
 	}
@@ -204,6 +220,7 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 	if !sameNumber(p.DurationMinutes, r.DurationMinutes) {
 		e.TimeSelection.Confirmed = false
 	}
+	patch.HourlyRateCents = Set(p.HourlyRateCents)
 	patch.DurationMinutes = Set(p.DurationMinutes)
 	patch.ExpectedTotalPriceCents = Set(p.ExpectedTotalPriceCents)
 	draft, err := s.UpdateConversationDraft(ctx, tx, id, patch)
@@ -214,6 +231,7 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 		e.TimeSelection.Confirmed = false
 	}
 	e.BuyRequest = draft
+	e.Pricing = p
 	e.TimeSelection.Windows = draft.TimeWindows
 	if err := s.checkEditor(ctx, tx, &e, now); err != nil {
 		return e, err
@@ -229,7 +247,6 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 		return e, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE buy_request_conversations SET pricing=?,time_confirmed=? WHERE conversation_id=?", string(raw), e.TimeSelection.Confirmed, id)
-	e.Pricing = p
 	return e, err
 }
 

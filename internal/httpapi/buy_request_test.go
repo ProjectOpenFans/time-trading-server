@@ -92,15 +92,15 @@ func TestGuestBuyRequestLifecycleAndBrokerVisibility(t *testing.T) {
 	}
 
 	start := time.Now().UTC().Truncate(time.Minute).Add(48 * time.Hour)
-	body := fmt.Sprintf(`{"title":"请教开书店","private_notes":"只告诉经纪人","meeting_mode":"offline","expected_total_price_cents":49999,
+	body := fmt.Sprintf(`{"title":"请教开书店","details":"经营交流","private_notes":"只告诉经纪人","meeting_mode":"offline","expected_total_price_cents":50000,
 		"time_windows":[{"start_at":%q,"end_at":%q}]}`, start.Format(time.RFC3339), start.Add(4*time.Hour).Format(time.RFC3339))
 	edited := readBuyRequest(t, callBuyRequest(h, "PATCH", path, body, guest), 200)
-	if edited.ExpectedTotalPriceCents == nil || *edited.ExpectedTotalPriceCents != 49999 || edited.DurationMinutes != nil || len(edited.TimeWindows) != 1 {
+	if edited.ExpectedTotalPriceCents == nil || *edited.ExpectedTotalPriceCents != 50000 || edited.DurationMinutes != nil || len(edited.TimeWindows) != 1 {
 		t.Fatal(edited)
 	}
-	for _, patch := range []string{`{"duration_minutes":120}`, `{"expected_total_price_cents":49999}`} {
+	for _, patch := range []string{`{"duration_minutes":120}`, `{"expected_total_price_cents":50000}`} {
 		edited = readBuyRequest(t, callBuyRequest(h, "PATCH", path, patch, guest), 200)
-		if edited.ExpectedTotalPriceCents == nil || *edited.ExpectedTotalPriceCents != 49999 || edited.DurationMinutes == nil || *edited.DurationMinutes != 120 {
+		if edited.ExpectedTotalPriceCents == nil || *edited.ExpectedTotalPriceCents != 50000 || edited.DurationMinutes == nil || *edited.DurationMinutes != 120 {
 			t.Fatal(edited)
 		}
 	}
@@ -108,7 +108,7 @@ func TestGuestBuyRequestLifecycleAndBrokerVisibility(t *testing.T) {
 	readBuyRequest(t, callBuyRequest(h, "PATCH", path, `{"location":"  杭州西湖附近  "}`, buyer, guest), 200)
 	published := readBuyRequest(t, callBuyRequest(h, "POST", path+"/publish", "", buyer, guest), 200)
 	if published.ID != draft.ID || published.Status != "published" || published.PublishedAt == nil || *published.BuyerID != buyerID ||
-		published.Location != "杭州西湖附近" || published.ExpectedTotalPriceCents == nil || *published.ExpectedTotalPriceCents != 49999 {
+		published.Location != "杭州西湖附近" || published.ExpectedTotalPriceCents == nil || *published.ExpectedTotalPriceCents != 50000 {
 		t.Fatal(published)
 	}
 	repeated := readBuyRequest(t, callBuyRequest(h, "POST", path+"/publish", "{}", buyer), 200)
@@ -134,21 +134,19 @@ func TestGuestBuyRequestLifecycleAndBrokerVisibility(t *testing.T) {
 	if len(ownerPage.Items) != 1 || !reflect.DeepEqual(ownerPage.Items[0], published) {
 		t.Fatal(ownerPage)
 	}
-	if resp := callBuyRequest(h, "DELETE", path, "", buyer); resp.Code != 204 || resp.Body.Len() != 0 {
-		t.Fatal(resp.Body)
-	}
+	expectAuthError(t, callBuyRequest(h, "DELETE", path, "", buyer), 409, "buy_request_published")
 	if resp := callBuyRequest(h, "DELETE", fmt.Sprintf("/%d", otherDraft.ID), "", guest); resp.Code != 204 {
 		t.Fatal(resp.Body)
 	}
-	expectAuthError(t, callBuyRequest(h, "GET", path, "", buyer), 404, "buy_request_not_found")
-	if _, err := requests.PublishedForBroker(t.Context(), buyerID, draft.ID); !errors.Is(err, buyrequest.ErrNotFound) {
+	readBuyRequest(t, callBuyRequest(h, "GET", path, "", buyer), 200)
+	if _, err := requests.PublishedForBroker(t.Context(), buyerID, draft.ID); err != nil {
 		t.Fatal(err)
 	}
-	if items := readBuyRequestList(t, callBuyRequest(h, "GET", "", "", buyer, guest)).Items; len(items) != 0 {
+	if items := readBuyRequestList(t, callBuyRequest(h, "GET", "", "", buyer, guest)).Items; len(items) != 1 || items[0].ID != draft.ID {
 		t.Fatal(items)
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM buy_request_time_windows").Scan(&count); err != nil || count != 0 {
+	if err := db.QueryRow("SELECT count(*) FROM buy_request_time_windows").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }
@@ -174,9 +172,9 @@ func TestBuyRequestClearOfflinePreferences(t *testing.T) {
 				edited.TimeWindows == nil || len(edited.TimeWindows) != 0 {
 				t.Fatal(edited)
 			}
-			published := readBuyRequest(t, callBuyRequest(h, "POST", path+"/publish", "", buyer), 200)
+			expectAuthError(t, callBuyRequest(h, "POST", path+"/publish", "", buyer), 400, "buy_request_invalid_details")
 			get := callBuyRequest(h, "GET", path, "", buyer)
-			if got := readBuyRequest(t, get, 200); !reflect.DeepEqual(got, published) {
+			if got := readBuyRequest(t, get, 200); !reflect.DeepEqual(got, edited) {
 				t.Fatal(got)
 			}
 			var envelope struct {
@@ -185,7 +183,7 @@ func TestBuyRequestClearOfflinePreferences(t *testing.T) {
 			if err := json.Unmarshal(get.Body.Bytes(), &envelope); err != nil {
 				t.Fatal(err)
 			}
-			for _, key := range []string{"location", "location_note", "hourly_rate_cents", "total_price_cents"} {
+			for _, key := range []string{"location", "location_note", "total_price_cents"} {
 				if _, ok := envelope.Fields[key]; ok {
 					t.Fatalf("unexpected field %s in %s", key, get.Body)
 				}
@@ -194,7 +192,7 @@ func TestBuyRequestClearOfflinePreferences(t *testing.T) {
 				t.Fatal(get.Body)
 			}
 			material, err := service.PublishedForBroker(t.Context(), buyerID, draft.ID)
-			if err != nil || !reflect.DeepEqual(material, published) || material.Location != "" || material.PrivateNotes != "想先听听建议" {
+			if !errors.Is(err, buyrequest.ErrNotFound) || edited.PrivateNotes != "想先听听建议" {
 				t.Fatal(material, err)
 			}
 		})
@@ -205,10 +203,15 @@ func TestBuyRequestHTTPInputsAndCookies(t *testing.T) {
 	h, _ := authRouter(t, true)
 	for _, body := range []string{`null`, `{"buyer_id":9}`, `{"published_at":null}`, `{"id":1}`, `{"duration_minutes":1.5}`,
 		`{"expected_total_price_cents":1.5}`, `{"expected_total_price_cents":9223372036854775808}`,
-		`{"hourly_rate_cents":30000}`, `{"total_price_cents":49999}`, `{"location_note":"西湖"}`, `{"location":123}`} {
+		`{"hourly_rate_cents":1.5}`, `{"total_price_cents":49999}`, `{"location_note":"西湖"}`, `{"location":123}`} {
 		expectAuthError(t, callBuyRequest(h, "POST", "", body), 400, "invalid_request")
 	}
 	for _, field := range []struct{ body, code string }{
+		{`{"attachments":[{"name":"a.pdf","url":"https://example.test/a.pdf"}]}`, "attachments"},
+		{`{"attachments":[{"name":"a.pdf","url":"https://example.test/a.pdf","size_bytes":-1}]}`, "attachments"},
+		{`{"attachments":[{"name":"","url":"https://example.test/a.pdf","size_bytes":0}]}`, "attachments"},
+		{`{"attachments":[{"name":"a.pdf","url":"/a.pdf","size_bytes":1}]}`, "attachments"},
+		{`{"attachments":[` + strings.TrimSuffix(strings.Repeat(`{"name":"a","url":"https://example.test/a","size_bytes":0},`, 10), ",") + `]}`, "attachments"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00Z"}]}`, "time_windows"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00+24:00","end_at":"2030-01-01T10:00:00Z"}]}`, "time_windows"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00Z","end_at":"2030-01-01T10:00:01Z"}]}`, "time_windows"},

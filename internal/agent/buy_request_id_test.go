@@ -20,9 +20,10 @@ func TestPublishedBuyRequestIntegerIDs(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.ExecContext(ctx, `INSERT INTO users (id,email,password_hash,created_at,updated_at) VALUES (1,'buyer','hash',0,0);
-		INSERT INTO buy_requests (id,buyer_id,title,created_at,updated_at,published_at,published_terms) VALUES
-		(1,1,'第一份委托',0,0,0,'{"pricing_basis":[]}'),(9007199254740993,1,'作品集点评',0,0,0,'{"pricing_basis":[]}'),
-		(9223372036854775807,1,'设计咨询',0,0,0,'{"pricing_basis":[]}')`)
+		INSERT INTO buy_requests (id,buyer_id,title,details,meeting_mode,expected_total_price_cents,created_at,updated_at) VALUES
+        (1,1,'第一份委托','咨询','online',500,0,0),(9007199254740993,1,'作品集点评','咨询','online',500,0,0),(9223372036854775807,1,'设计咨询','咨询','online',500,0,0);
+        INSERT INTO buy_request_time_windows SELECT id,60,3600 FROM buy_requests;
+        INSERT INTO buy_request_publications(buy_request_id,published_at,matching_deadline_at,updated_at) SELECT id,0,3600,0 FROM buy_requests`)
 	if err != nil {
 		t.Fatal(err)
 	}

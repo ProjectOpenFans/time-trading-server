@@ -22,6 +22,8 @@ var (
 	ErrCancelDeadlinePassed   = errors.New("booking cancellation deadline passed")
 	ErrVersionConflict        = errors.New("booking version conflict")
 	ErrOfferLimitReached      = errors.New("offer limit reached")
+	ErrSourceClosed           = errors.New("buy request matching has ended")
+	ErrSourceFull             = errors.New("buy request booking limit reached")
 	ErrOfferUnchanged         = errors.New("offer unchanged")
 )
 
@@ -32,6 +34,9 @@ const (
 	AwaitingPayment Status = "awaiting_payment"
 	Accepted        Status = "accepted"
 	Rejected        Status = "rejected"
+	Disputed        Status = "disputed"
+	Completed       Status = "completed"
+	Settled         Status = "settled"
 	Cancelled       Status = "cancelled"
 )
 
@@ -40,6 +45,7 @@ type Role string
 const (
 	Buyer            Role = "buyer"
 	Seller           Role = "seller"
+	Broker           Role = "broker"
 	maxOffersPerRole      = 3
 )
 
@@ -50,7 +56,8 @@ type Terms struct {
 }
 
 type Input struct {
-	SellerID int64 `json:"seller_id"`
+	BuyRequestID int64 `json:"buy_request_id"`
+	SellerID     int64 `json:"seller_id"`
 	Terms
 }
 
@@ -68,17 +75,21 @@ type OfferCounts struct {
 }
 
 type Summary struct {
-	ID           int64       `json:"id"`
-	BuyerID      int64       `json:"buyer_id"`
-	SellerID     int64       `json:"seller_id"`
-	Status       Status      `json:"status"`
-	Version      int64       `json:"version"`
-	LatestOffer  Offer       `json:"latest_offer"`
-	OffersUsed   OfferCounts `json:"offers_used"`
-	AwaitingRole *Role       `json:"awaiting_role"`
-	PaymentDueAt *time.Time  `json:"payment_due_at,omitempty"`
-	CreatedAt    time.Time   `json:"created_at"`
-	UpdatedAt    time.Time   `json:"updated_at"`
+	ChatConversationID *int64      `json:"chat_conversation_id,omitempty"`
+	BuyRequestID       int64       `json:"buy_request_id"`
+	BuyerAccepted      bool        `json:"buyer_accepted"`
+	SellerAccepted     bool        `json:"seller_accepted"`
+	ID                 int64       `json:"id"`
+	BuyerID            int64       `json:"buyer_id"`
+	SellerID           int64       `json:"seller_id"`
+	Status             Status      `json:"status"`
+	Version            int64       `json:"version"`
+	LatestOffer        Offer       `json:"latest_offer"`
+	OffersUsed         OfferCounts `json:"offers_used"`
+	AwaitingRole       *Role       `json:"awaiting_role"`
+	PaymentDueAt       *time.Time  `json:"payment_due_at,omitempty"`
+	CreatedAt          time.Time   `json:"created_at"`
+	UpdatedAt          time.Time   `json:"updated_at"`
 }
 
 type Booking struct {
@@ -87,7 +98,7 @@ type Booking struct {
 }
 
 func (in Input) normalize(buyerID int64) (Input, error) {
-	if buyerID <= 0 || in.SellerID <= 0 || in.SellerID == buyerID {
+	if in.BuyRequestID <= 0 || buyerID <= 0 || in.SellerID <= 0 || in.SellerID == buyerID {
 		return Input{}, ErrInvalidRequest
 	}
 	terms, err := in.Terms.normalize()
@@ -101,7 +112,7 @@ func (terms Terms) normalize() (Terms, error) {
 	if !terms.Slot.Valid(24 * time.Hour) {
 		return Terms{}, ErrInvalidRequest
 	}
-	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 {
+	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 || terms.PriceCents*3600%int64(terms.EndAt.Sub(terms.StartAt)/time.Second) != 0 {
 		return Terms{}, ErrInvalidRequest
 	}
 	if !utf8.ValidString(terms.Title) || strings.IndexFunc(terms.Title, func(r rune) bool {
@@ -129,7 +140,7 @@ func (b Summary) allowTransition(role Role, next Status, now time.Time) error {
 		if b.Status != Pending {
 			return ErrInvalidBookingState
 		}
-		if next == AwaitingPayment && role == b.LatestOffer.ProposerRole {
+		if next == AwaitingPayment && (role == Buyer && b.BuyerAccepted || role == Seller && b.SellerAccepted) {
 			return ErrForbidden
 		}
 		if next == AwaitingPayment && !now.Before(b.LatestOffer.StartAt) {

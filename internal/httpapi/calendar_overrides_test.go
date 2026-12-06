@@ -87,7 +87,7 @@ func TestSellerSaveChecksLiveBookingsAgainstFinalCalendar(t *testing.T) {
 		TagChanges:          &sellerprofile.TagChanges{Add: []string{"人像"}},
 	}
 	chatJSON[conversation.ActionResult](t, action("remove", "edit_seller_preview", changes), 200)
-	b := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(sellerID, slot), buyer, ""), 201, booking.Pending)
+	b := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(t, h, buyer, sellerID, slot), buyer, ""), 201, booking.Pending)
 	save := func() *httptest.ResponseRecorder { return action("save", "save_seller_profile", struct{}{}) }
 	expectHTTPBoundBookings(t, save(), b)
 	expectPublicSlots(t, h, sellerID, slot, slot)

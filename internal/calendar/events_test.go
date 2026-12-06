@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 	"time"
+	"time-trading-server/internal/testfixture"
 )
 
 func TestBookingSlotCoverageAndSubtraction(t *testing.T) {
@@ -48,14 +49,14 @@ func TestBookingSlotCoverageAndSubtraction(t *testing.T) {
 }
 
 func seedCalendarBooking(ctx context.Context, tx *sql.Tx, id int64, slot Slot, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO bookings (id,buyer_id,seller_id,status,version,created_at,updated_at)
-		VALUES (?,1,2,'accepted',2,?,?)`, id, now.Unix(), now.Unix())
+	_, err := testfixture.Booking(ctx, tx, 1, 2, &id, slot.StartAt, slot.EndAt, now, "meeting")
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO booking_offers
-		(booking_id,offer_no,proposer_role,proposer_no,start_at,end_at,price_cents,title,created_at)
-		VALUES (?,1,'buyer',1,?,?,50,'meeting',?)`, id, slot.StartAt.Unix(), slot.EndAt.Unix(), now.Unix())
+	if err := testfixture.AcceptBoth(ctx, tx, id, now); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,paid_at=?,status='accepted',version=4 WHERE id=?", now.Unix(), id)
 	return err
 }
 

@@ -38,11 +38,12 @@ func TestBuyConversationTargetAvatar(t *testing.T) {
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, `{"target_user_id":null}`, owner), 200)
 	checkAvatar("")
 
-	readBuyRequest(t, callBuyRequest(h, "PATCH", order, directed, owner), 200)
+	listing := sampleListingRequest()
+	createTestListing(t, h, target, listing)
+	readBuyRequest(t, callBuyRequest(h, "PATCH", order, contractBody("聊聊摄影", listing.Availabilities[0].Slot), owner), 200)
+	readBuyRequest(t, callBuyRequest(h, "PATCH", order, fmt.Sprintf(`{"target_user_id":%d,"duration_minutes":60}`, targetID), owner), 200)
 	readBuyRequest(t, callBuyRequest(h, "POST", order+"/publish", "", owner), 200)
 	checkAvatar(updated.Avatar)
-	if deleted := callBuyRequest(h, "DELETE", order, "", owner); deleted.Code != 204 {
-		t.Fatal(deleted.Body)
-	}
-	checkAvatar("")
+	expectAuthError(t, callBuyRequest(h, "DELETE", order, "", owner), 409, "buy_request_published")
+	checkAvatar(updated.Avatar)
 }

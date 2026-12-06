@@ -11,11 +11,12 @@ import (
 
 func TestBookingInputBounds(t *testing.T) {
 	start := time.Date(2030, 1, 4, 8, 3, 0, 0, time.UTC)
-	valid := Input{SellerID: 2, Terms: Terms{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}, PriceCents: 1, Title: "  咨询  "}}
+	valid := Input{BuyRequestID: 1, SellerID: 2, Terms: Terms{Slot: calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}, PriceCents: 1, Title: "  咨询  "}}
 	for _, tc := range []struct {
 		name   string
 		change func(*Input)
 	}{
+		{"missing request", func(in *Input) { in.BuyRequestID = 0 }},
 		{"self", func(in *Input) { in.SellerID = 1 }},
 		{"no seller", func(in *Input) { in.SellerID = 0 }},
 		{"zero price", func(in *Input) { in.PriceCents = 0 }},
@@ -47,9 +48,14 @@ func TestBookingInputBounds(t *testing.T) {
 		t.Fatalf("minimum: %+v, %v", in, err)
 	}
 	valid.PriceCents = 100_000_000
-	valid.EndAt = start.Add(24 * time.Hour)
+	valid.EndAt = start.Add(time.Hour)
 	valid.StartAt = start.In(time.FixedZone("odd", 60))
 	valid.Title = strings.Repeat("约", 200)
+	if _, err := valid.normalize(1); err != nil {
+		t.Fatal(err)
+	}
+	valid.EndAt = start.Add(24 * time.Hour)
+	valid.PriceCents = 99_999_984
 	if _, err := valid.normalize(1); err != nil {
 		t.Fatal(err)
 	}

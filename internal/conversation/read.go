@@ -24,7 +24,7 @@ type scanner interface{ Scan(...any) error }
 
 const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
 	SELECT 1 FROM buy_request_conversations link JOIN buy_requests r ON r.id = link.buy_request_id
-	WHERE link.conversation_id = c.id AND r.published_at IS NULL))`
+	WHERE link.conversation_id = c.id AND NOT EXISTS (SELECT 1 FROM buy_request_publications p WHERE p.buy_request_id = r.id)))`
 
 const activeSession = "(c.scene <> 'time_listing' OR c.last_activity_at > ?)"
 
@@ -181,7 +181,10 @@ func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error
 	if err != nil {
 		return Detail{}, err
 	}
-	return commit(tx, d)
+	if err := tx.Commit(); err != nil {
+		return Detail{}, err
+	}
+	return d, s.markRead(ctx, d.Conversation.Scene, id, d.SelfParticipantID, d.Messages)
 }
 
 func (s *Service) ExistingIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {

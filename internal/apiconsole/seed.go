@@ -2,6 +2,7 @@ package apiconsole
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -66,6 +67,7 @@ type llmExample struct {
 }
 
 type testSeed struct {
+	TradeHistory  []tradeHistory     `json:"trade_history"`
 	Conversations []seedConversation `json:"conversations"`
 	Password      string             `json:"password"`
 	LLMExamples   []llmExample       `json:"llm_examples"`
@@ -76,6 +78,7 @@ type testSeed struct {
 		Listing *seedListing     `json:"listing"`
 	} `json:"accounts"`
 	Bookings []struct {
+		Request         string    `json:"request"`
 		Buyer           string    `json:"buyer"`
 		Seller          string    `json:"seller"`
 		Title           string    `json:"title"`
@@ -84,8 +87,10 @@ type testSeed struct {
 		SellerOfferSlot *seedSlot `json:"seller_offer_slot"`
 		Accepted        bool      `json:"accepted"`
 		Paid            bool      `json:"paid"`
+		Rejected        bool      `json:"rejected"`
 	} `json:"bookings"`
 	BuyRequests []struct {
+		Key         string           `json:"key"`
 		Buyer       string           `json:"buyer"`
 		Target      string           `json:"target"`
 		Fields      buyrequest.Patch `json:"fields"`
@@ -94,7 +99,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
+func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -137,13 +142,46 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		examples.Accounts = append(examples.Accounts, session.User)
 	}
 
+	published := make(map[string]int64)
+	for _, sample := range seed.BuyRequests {
+		owner := buyrequest.Owner{UserID: userIDs[sample.Buyer]}
+		if owner.UserID == 0 {
+			return pageData{}, fmt.Errorf("unknown buy request owner %q", sample.Buyer)
+		}
+		patch := sample.Fields
+		if sample.Target != "" {
+			target := userIDs[sample.Target]
+			if target == 0 {
+				return pageData{}, fmt.Errorf("unknown buy request target %q", sample.Target)
+			}
+			patch.TargetUserID = buyrequest.Set(&target)
+		}
+		windows := make([]calendar.Slot, 0, len(sample.TimeWindows))
+		for _, slot := range sample.TimeWindows {
+			windows = append(windows, slot.relativeTo(now))
+		}
+		patch.TimeWindows = buyrequest.Set(windows)
+		request, _, err := requests.Create(ctx, owner, patch)
+		if err != nil {
+			return pageData{}, fmt.Errorf("seed buy request: %w", err)
+		}
+		if sample.Published {
+			if sample.Key == "" || published[sample.Key] != 0 {
+				return pageData{}, fmt.Errorf("missing or duplicate publication key %q", sample.Key)
+			}
+			published[sample.Key] = request.ID
+			if _, err := requests.Publish(ctx, owner, request.ID); err != nil {
+				return pageData{}, fmt.Errorf("publish seed buy request: %w", err)
+			}
+		}
+	}
 	for _, sample := range seed.Bookings {
 		buyer, seller := userIDs[sample.Buyer], userIDs[sample.Seller]
 		if buyer == 0 || seller == 0 {
 			return pageData{}, fmt.Errorf("unknown participant in test booking %q", sample.Title)
 		}
 		input := booking.Input{
-			SellerID: seller,
+			BuyRequestID: published[sample.Request], SellerID: seller,
 			Terms: booking.Terms{
 				Slot: sample.Slot.relativeTo(now), Title: sample.Title, PriceCents: sample.PriceCents,
 			},
@@ -151,6 +189,12 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 		b, err := bookings.Create(ctx, buyer, input)
 		if err != nil {
 			return pageData{}, fmt.Errorf("create test booking %q: %w", sample.Title, err)
+		}
+		if sample.Rejected {
+			b, err = bookings.Reject(ctx, seller, b.ID, b.Version)
+			if err != nil {
+				return pageData{}, err
+			}
 		}
 		recipient := seller
 		if sample.SellerOfferSlot != nil {
@@ -163,6 +207,12 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			recipient = buyer
 		}
 		if sample.Accepted {
+			if sample.SellerOfferSlot == nil {
+				b, err = bookings.Accept(ctx, buyer, b.ID, b.Version)
+				if err != nil {
+					return pageData{}, fmt.Errorf("buyer accepts %q: %w", sample.Title, err)
+				}
+			}
 			b, err = bookings.Accept(ctx, recipient, b.ID, b.Version)
 			if err != nil {
 				return pageData{}, fmt.Errorf("accept test booking %q: %w", sample.Title, err)
@@ -187,35 +237,20 @@ func seedTestData(ctx context.Context, accounts *auth.Service, profiles *profile
 			}
 		}
 	}
-	for _, sample := range seed.BuyRequests {
-		owner := buyrequest.Owner{UserID: userIDs[sample.Buyer]}
-		if owner.UserID == 0 {
-			return pageData{}, fmt.Errorf("unknown buy request owner %q", sample.Buyer)
-		}
-		patch := sample.Fields
-		if sample.Target != "" {
-			target := userIDs[sample.Target]
-			if target == 0 {
-				return pageData{}, fmt.Errorf("unknown buy request target %q", sample.Target)
-			}
-			patch.TargetUserID = buyrequest.Set(&target)
-		}
-		windows := make([]calendar.Slot, 0, len(sample.TimeWindows))
-		for _, slot := range sample.TimeWindows {
-			windows = append(windows, slot.relativeTo(now))
-		}
-		patch.TimeWindows = buyrequest.Set(windows)
-		request, _, err := requests.Create(ctx, owner, patch)
-		if err != nil {
-			return pageData{}, fmt.Errorf("seed buy request: %w", err)
-		}
-		if sample.Published {
-			if _, err := requests.Publish(ctx, owner, request.ID); err != nil {
-				return pageData{}, fmt.Errorf("publish seed buy request: %w", err)
-			}
+	for _, history := range seed.TradeHistory {
+		if err := history.create(ctx, db, userIDs, now); err != nil {
+			return pageData{}, fmt.Errorf("seed trade %q: %w", history.Title, err)
 		}
 	}
 	if conversations != nil {
+		for _, b := range examples.Bookings {
+			if b.ChatConversationID != nil {
+				_, err := conversations.Send(ctx, conversation.Actor{UserID: b.SellerID}, *b.ChatConversationID, conversation.SendInput{ClientMessageID: "meeting-point", Text: "准备好了，我们按合同约定的时间见。"})
+				if err != nil {
+					return pageData{}, err
+				}
+			}
+		}
 		catalog, err := agent.LoadCatalog(agent.NewRegistry(profiles, time.Now))
 		if err != nil {
 			return pageData{}, err

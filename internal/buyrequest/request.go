@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ func (e FieldError) Error() string { return string(e) }
 const (
 	ErrTarget             FieldError = "target_user_id"
 	ErrTitle              FieldError = "title"
+	ErrDetails            FieldError = "details"
+	ErrAttachments        FieldError = "attachments"
 	ErrDuration           FieldError = "duration_minutes"
 	ErrExpectedTotalPrice FieldError = "expected_total_price_cents"
 	ErrWindows            FieldError = "time_windows"
@@ -58,7 +61,23 @@ func (c Change[T]) apply(dst *T) {
 	}
 }
 
+type Attachment struct {
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	SizeBytes *int64 `json:"size_bytes"`
+}
+
+func (a Attachment) valid() bool {
+	if strings.TrimSpace(a.Name) == "" || a.SizeBytes == nil || *a.SizeBytes < 0 {
+		return false
+	}
+	u, err := url.Parse(a.URL)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
+}
+
 type Patch struct {
+	Attachments              Change[[]Attachment]    `json:"attachments"`
+	HourlyRateCents          Change[*int64]          `json:"hourly_rate_cents"`
 	TargetUserID             Change[*int64]          `json:"target_user_id"`
 	Title                    Change[string]          `json:"title"`
 	Details                  Change[string]          `json:"details"`
@@ -72,6 +91,8 @@ type Patch struct {
 }
 
 type BuyRequest struct {
+	Attachments              []Attachment    `json:"attachments"`
+	HourlyRateCents          *int64          `json:"hourly_rate_cents,omitempty"`
 	ID                       int64           `json:"id"`
 	BuyerID                  *int64          `json:"buyer_id"`
 	TargetUserID             *int64          `json:"target_user_id"`
@@ -102,6 +123,21 @@ type PublishedTerms struct {
 func (p Patch) apply(r *BuyRequest) error {
 	p.TargetUserID.apply(&r.TargetUserID)
 	p.Title.apply(&r.Title)
+	p.HourlyRateCents.apply(&r.HourlyRateCents)
+	if r.HourlyRateCents != nil && *r.HourlyRateCents <= 0 {
+		return ErrHourlyRate
+	}
+	if p.Attachments.Set {
+		if len(p.Attachments.Value) > 9 {
+			return ErrAttachments
+		}
+		for _, a := range p.Attachments.Value {
+			if !a.valid() {
+				return ErrAttachments
+			}
+		}
+		r.Attachments = append([]Attachment{}, p.Attachments.Value...)
+	}
 	p.Details.apply(&r.Details)
 	p.CounterpartyRequirements.apply(&r.CounterpartyRequirements)
 	p.ExpectedTotalPriceCents.apply(&r.ExpectedTotalPriceCents)

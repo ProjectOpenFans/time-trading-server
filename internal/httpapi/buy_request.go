@@ -260,6 +260,8 @@ func writeBuyRequest(c *gin.Context, r buyrequest.BuyRequest, err error) {
 }
 
 var buyRequestFieldMessages = map[buyrequest.FieldError]string{
+	buyrequest.ErrDetails:            "请填写委托详情",
+	buyrequest.ErrAttachments:        "请核对附件名称、地址、大小和数量",
 	buyrequest.ErrPricing:            "请核对用于计算的两项价格，金额须精确到分、时长须精确到整分钟；开放单也可仅确认总预算",
 	buyrequest.ErrHourlyRate:         "时价须为正整数，单位为分/小时",
 	buyrequest.ErrTarget:             "请选择有公开资料的目标用户，发布时须选择其他用户",
@@ -281,7 +283,7 @@ func writeBuyRequestError(c *gin.Context, err error) {
 	case errors.Is(err, buyrequest.ErrNotFound):
 		writeError(c, http.StatusNotFound, "buy_request_not_found", "未找到这份买入委托")
 	case errors.Is(err, buyrequest.ErrPublished):
-		writeError(c, http.StatusConflict, "buy_request_published", "已发布的委托只可查看或删除")
+		writeError(c, http.StatusConflict, "buy_request_published", "已发布的委托不能修改或删除")
 	case errors.Is(err, buyrequest.ErrUnauthorized):
 		writeAuthError(c, auth.ErrUnauthorized)
 	default:

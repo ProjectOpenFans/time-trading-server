@@ -61,13 +61,13 @@ func TestBookingSixOffers(t *testing.T) {
 			f := newBookingFixture(t)
 			f.open(t, 2, f.slot)
 			b := f.create(t, 1, 2, f.slot)
-			for _, actor := range tc.actors {
+			for _, actor := range append([]int64{1}, tc.actors...) {
 				f.clock = f.clock.Add(time.Second)
 				terms := b.LatestOffer.Terms
 				terms.PriceCents += 100
 				b = f.propose(t, b, actor, terms)
 			}
-			if b.OffersUsed != (OfferCounts{Buyer: 3, Seller: 3}) || len(b.Offers) != 6 {
+			if b.OffersUsed != (OfferCounts{Buyer: 3, Seller: 3}) || len(b.Offers) != 7 {
 				t.Fatalf("exhausted booking = %+v", b)
 			}
 			for _, actor := range []int64{1, 2} {
@@ -92,7 +92,7 @@ func TestBookingSixOffers(t *testing.T) {
 				recipient = lastAuthor
 			}
 			done, err := decide(ctx, recipient, b.ID, b.Version)
-			if err != nil || done.Status != tc.decision || done.Version != 7 || done.AwaitingRole != nil ||
+			if err != nil || done.Status != tc.decision || done.Version != b.Version+1 || done.AwaitingRole != nil ||
 				done.LatestOffer != b.LatestOffer || done.OffersUsed != b.OffersUsed || !slices.Equal(done.Offers, b.Offers) {
 				t.Fatalf("decision = %+v, %v", done, err)
 			}
@@ -128,6 +128,7 @@ func TestBookingNormalizedAndRepeatedTerms(t *testing.T) {
 	revision.Title = "更改标题"
 	b = f.propose(t, b, 1, revision)
 	b = f.propose(t, b, 1, first)
+	b = f.propose(t, b, 1, revision)
 	if _, err := f.AddOffer(t.Context(), 1, b.ID, b.Version, revision); !errors.Is(err, ErrOfferLimitReached) {
 		t.Fatalf("buyer quota: %v", err)
 	}
@@ -336,12 +337,12 @@ func TestBookingOfferWriteRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TRIGGER stop_offer BEFORE INSERT ON booking_offers BEGIN SELECT RAISE(ABORT, 'forced offer failure'); END`)
-	if _, err := f.Create(ctx, 1, offer(2, f.slot)); err == nil {
+	exec(`CREATE TRIGGER stop_offer BEFORE INSERT ON booking_contract_versions BEGIN SELECT RAISE(ABORT, 'forced offer failure'); END`)
+	if _, err := f.Create(ctx, 1, f.offer(t, 1, 2, f.slot)); err == nil {
 		t.Fatal("created booking without first offer")
 	}
 	var bookings, offers int
-	err := f.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM bookings), (SELECT count(*) FROM booking_offers)").Scan(&bookings, &offers)
+	err := f.db.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM bookings), (SELECT count(*) FROM booking_contract_versions)").Scan(&bookings, &offers)
 	if err != nil || bookings != 0 || offers != 0 {
 		t.Fatalf("after failed create: bookings=%d offers=%d err=%v", bookings, offers, err)
 	}
@@ -372,7 +373,7 @@ func TestBookingOfferWriteRollback(t *testing.T) {
 	}
 	checkRollback()
 	exec("DROP TRIGGER stop_second_gap")
-	exec(`CREATE TRIGGER skip_offer BEFORE INSERT ON booking_offers BEGIN SELECT RAISE(IGNORE); END`)
+	exec(`CREATE TRIGGER skip_offer BEFORE INSERT ON booking_contract_versions BEGIN SELECT RAISE(IGNORE); END`)
 	if _, err := f.AddOffer(ctx, 2, b.ID, b.Version, terms); err == nil {
 		t.Fatal("advanced version without storing the quote")
 	}
@@ -407,28 +408,18 @@ func TestBookingOfferStorageConstraints(t *testing.T) {
 	terms.PriceCents++
 	b = f.propose(t, b, 2, terms)
 	for _, tc := range []struct {
-		name    string
-		number  int
-		role    Role
-		ordinal int
-	}{
-		{"duplicate number", 2, Buyer, 2},
-		{"duplicate proposer ordinal", 3, Seller, 1},
-		{"zero number", 0, Seller, 2},
-		{"above six", 7, Seller, 2},
-		{"zero proposer ordinal", 3, Seller, 0},
-		{"above three", 3, Seller, 4},
-	} {
-		_, err := f.db.ExecContext(ctx, `INSERT INTO booking_offers
-			(booking_id,offer_no,proposer_role,proposer_no,start_at,end_at,price_cents,title,created_at)
-			VALUES (?,?,?,?,?,?,?,?,?)`, b.ID, tc.number, tc.role, tc.ordinal, f.slot.StartAt.Unix(), f.slot.EndAt.Unix(), 10000, "报价", f.clock.Unix())
+		number int
+		role   Role
+	}{{2, Buyer}, {0, Seller}, {4, Seller}, {3, Broker}, {3, Role("other")}} {
+		_, err := f.db.ExecContext(ctx, `INSERT INTO booking_contract_versions(booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,details,meeting_mode,created_at)
+                VALUES(?,?,?,?,?,10000,10000,'报价','详情','online',?)`, b.ID, tc.number, tc.role, f.slot.StartAt.Unix(), f.slot.EndAt.Unix(), f.clock.Unix())
 		if err == nil {
-			t.Errorf("inserted invalid offer: %s", tc.name)
+			t.Errorf("inserted version %d from %s", tc.number, tc.role)
 		}
 	}
 	for _, query := range []string{
-		"UPDATE booking_offers SET price_cents=1 WHERE booking_id=? AND offer_no=1",
-		"DELETE FROM booking_offers WHERE booking_id=? AND offer_no=1",
+		"UPDATE booking_contract_versions SET title='changed' WHERE booking_id=? AND version_no=1",
+		"DELETE FROM booking_contract_versions WHERE booking_id=? AND version_no=1",
 	} {
 		if _, err := f.db.ExecContext(ctx, query, b.ID); err == nil {
 			t.Errorf("changed history with %s", query)

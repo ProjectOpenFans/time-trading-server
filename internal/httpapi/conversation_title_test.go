@@ -50,7 +50,7 @@ func TestConversationTitlesFromFirstUserMessage(t *testing.T) {
 			chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", testMessage, owner), 200)
 			if tc.scene == conversation.BuyRequest {
 				request := fmt.Sprintf("/%d", conversationDraft(t, detail).ID)
-				readBuyRequest(t, callBuyRequest(h, "PATCH", request, `{"title":"正式委托标题"}`, owner), 200)
+				readBuyRequest(t, callBuyRequest(h, "PATCH", request, contractBody("正式委托标题", futureWindow()), owner), 200)
 				readBuyRequest(t, callBuyRequest(h, "POST", request+"/publish", "", owner), 200)
 			}
 			checkTitle(tc.wantTitle)

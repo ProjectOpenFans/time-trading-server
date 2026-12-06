@@ -29,12 +29,25 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 	if filter.Limit < 1 || filter.Limit > MaxListLimit {
 		return ListPage{}, ErrInvalidRequest
 	}
-	args := []any{actorID}
-	where := ""
+	args := []any{}
+	query := "SELECT " + summaryColumns + participantsJoin + negotiation.LatestOfferJoin + " WHERE "
+	switch filter.Role {
+	case "buyer":
+		query += "r.buyer_id=?"
+		args = append(args, actorID)
+	case "seller":
+		query += "b.seller_id=?"
+		args = append(args, actorID)
+	case "":
+		query += "(r.buyer_id=? OR b.seller_id=?)"
+		args = append(args, actorID, actorID)
+	default:
+		return ListPage{}, ErrInvalidRequest
+	}
 	switch filter.Status {
 	case "":
-	case Pending, AwaitingPayment, Accepted, Rejected, Cancelled:
-		where += " AND status = ?"
+	case Pending, AwaitingPayment, Accepted, Rejected, Cancelled, Disputed, Completed, Settled:
+		query += " AND b.status=?"
 		args = append(args, filter.Status)
 	default:
 		return ListPage{}, ErrInvalidRequest
@@ -43,28 +56,11 @@ func (s *Service) List(ctx context.Context, actorID int64, filter ListFilter) (L
 		if after.ID <= 0 {
 			return ListPage{}, ErrInvalidRequest
 		}
-		where += " AND (created_at, id) < (?, ?)"
+		query += " AND (b.created_at,b.id)<(?,?)"
 		args = append(args, after.CreatedAt, after.ID)
 	}
-	const selectBookings = "SELECT " + bookingColumns + " FROM bookings WHERE "
-	buyer := selectBookings + "buyer_id = ?" + where
-	seller := selectBookings + "seller_id = ?" + where
-	var query string
-	switch filter.Role {
-	case "buyer":
-		query = buyer
-	case "seller":
-		query = seller
-	case "":
-		query = buyer + " UNION ALL " + seller
-		args = append(args, args...)
-	default:
-		return ListPage{}, ErrInvalidRequest
-	}
-	query += " ORDER BY created_at DESC, id DESC LIMIT ?"
+	query += " ORDER BY b.created_at DESC,b.id DESC LIMIT ?"
 	args = append(args, filter.Limit+1)
-	query = "WITH page AS (" + query + ") SELECT " + summaryColumns + " FROM page b" +
-		negotiation.LatestOfferJoin + " ORDER BY b.created_at DESC, b.id DESC"
 	if err := ExpirePayments(ctx, s.db, s.now()); err != nil {
 		return ListPage{}, err
 	}

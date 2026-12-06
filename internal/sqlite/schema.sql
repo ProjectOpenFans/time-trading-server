@@ -83,56 +83,257 @@ CREATE TABLE IF NOT EXISTS calendar_date_overrides (
     PRIMARY KEY (user_id, start_at)
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS bookings (
+CREATE TABLE IF NOT EXISTS buy_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'awaiting_payment', 'accepted', 'rejected', 'cancelled')),
-    payment_due_at INTEGER,
-    version INTEGER NOT NULL CHECK (version >= 1),
+    buyer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    guest_hash TEXT,
+    target_user_id INTEGER REFERENCES profiles(user_id),
+    title TEXT NOT NULL DEFAULT '',
+    details TEXT NOT NULL DEFAULT '',
+    counterparty_requirements TEXT NOT NULL DEFAULT '',
+    expected_total_price_cents INTEGER CHECK (expected_total_price_cents > 0),
+    duration_minutes INTEGER CHECK (duration_minutes > 0),
+    meeting_mode TEXT NOT NULL DEFAULT '' CHECK (meeting_mode IN ('', 'online', 'offline')),
+    location TEXT NOT NULL DEFAULT '',
+    private_notes TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    CHECK (buyer_id != seller_id),
-    CHECK ((status = 'awaiting_payment') = (payment_due_at IS NOT NULL))
+    hourly_rate_cents INTEGER CHECK (hourly_rate_cents > 0),
+    attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 9),
+    CHECK ((buyer_id IS NULL) != (guest_hash IS NULL)),
+    CHECK (guest_hash IS NULL OR length(guest_hash) = 64),
+    CHECK (meeting_mode = 'offline' OR location = '')
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS idx_bookings_buyer_created
-    ON bookings(buyer_id, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_bookings_seller_created
-    ON bookings(seller_id, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_bookings_pending_seller
-    ON bookings(seller_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_buy_requests_buyer_created ON buy_requests(buyer_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_buy_requests_guest_created ON buy_requests(guest_hash, created_at DESC, id DESC)
+    WHERE guest_hash IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_bookings_payment_due
-    ON bookings(payment_due_at) WHERE status = 'awaiting_payment';
-
-CREATE TABLE IF NOT EXISTS booking_offers (
-    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
-    offer_no INTEGER NOT NULL CHECK (offer_no BETWEEN 1 AND 6),
-    proposer_role TEXT NOT NULL CHECK (proposer_role IN ('buyer', 'seller')),
-    proposer_no INTEGER NOT NULL CHECK (proposer_no BETWEEN 1 AND 3),
+CREATE TABLE IF NOT EXISTS buy_request_time_windows (
+    buy_request_id INTEGER NOT NULL REFERENCES buy_requests(id) ON DELETE CASCADE,
     start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
-    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
-    price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 1 AND 100000000),
-    title TEXT NOT NULL CHECK (title != ''),
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (booking_id, offer_no),
-    UNIQUE (booking_id, proposer_role, proposer_no),
-    CHECK (offer_no != 1 OR (proposer_role = 'buyer' AND proposer_no = 1)),
-    CHECK (end_at - start_at BETWEEN 300 AND 86400)
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0 AND end_at > start_at),
+    PRIMARY KEY (buy_request_id, start_at)
 ) STRICT;
 
-CREATE TRIGGER IF NOT EXISTS booking_offers_immutable
-BEFORE UPDATE ON booking_offers
+CREATE TABLE IF NOT EXISTS buy_request_publications (
+    buy_request_id INTEGER PRIMARY KEY REFERENCES buy_requests(id) ON DELETE RESTRICT,
+    published_at INTEGER NOT NULL,
+    matching_deadline_at INTEGER NOT NULL CHECK (matching_deadline_at > published_at),
+    matching_closed_at INTEGER,
+    matching_close_reason TEXT CHECK (matching_close_reason IN ('stopped','target_matched','no_match','cancelled')),
+    ended_at INTEGER,
+    end_stage TEXT CHECK (end_stage IN ('published','matching','negotiating','booked')),
+    end_reason TEXT CHECK (end_reason IN ('booked','no_match','no_deal','buyer_cancelled','seller_cancelled','payment_expired','negotiation_expired')),
+    feedback_blocker TEXT,
+    feedback_suggestion TEXT,
+    pricing_basis TEXT NOT NULL DEFAULT '[]' CHECK (json_type(pricing_basis) = 'array'),
+    rate_source TEXT NOT NULL DEFAULT '',
+    pricing_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (pricing_confirmed IN (0,1)),
+    time_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (time_confirmed IN (0,1)),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_at INTEGER NOT NULL,
+    CHECK ((matching_closed_at IS NULL) = (matching_close_reason IS NULL)),
+    CHECK (ended_at IS NULL OR matching_closed_at IS NOT NULL),
+    CHECK ((ended_at IS NULL) = (end_stage IS NULL) AND (ended_at IS NULL) = (end_reason IS NULL))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_publications_updated ON buy_request_publications(updated_at DESC, buy_request_id DESC);
+
+CREATE TRIGGER IF NOT EXISTS publication_requires_contract
+BEFORE INSERT ON buy_request_publications
+WHEN NOT EXISTS (
+    SELECT 1 FROM buy_requests r WHERE r.id = NEW.buy_request_id AND r.buyer_id IS NOT NULL
+        AND r.buyer_id IS NOT r.target_user_id AND trim(r.title) != '' AND trim(r.details) != ''
+        AND r.meeting_mode IN ('online','offline') AND (r.meeting_mode != 'offline' OR trim(r.location) != '')
+        AND r.expected_total_price_cents IS NOT NULL
+        AND ((r.target_user_id IS NULL AND r.duration_minutes IS NULL AND r.hourly_rate_cents IS NULL)
+            OR (r.duration_minutes IS NOT NULL AND r.hourly_rate_cents IS NOT NULL
+                AND r.duration_minutes * r.hourly_rate_cents = r.expected_total_price_cents * 60))
+        AND (r.target_user_id IS NULL OR (SELECT count(*) FROM buy_request_time_windows WHERE buy_request_id = r.id) = 1)
+        AND NEW.matching_deadline_at = (SELECT max(end_at) FROM buy_request_time_windows WHERE buy_request_id = r.id)
+)
 BEGIN
-    SELECT RAISE(ABORT, 'booking offers are immutable');
+    SELECT RAISE(ABORT, 'publication requires a complete contract');
 END;
 
-CREATE TRIGGER IF NOT EXISTS booking_offers_keep_history
-BEFORE DELETE ON booking_offers
+CREATE TRIGGER IF NOT EXISTS publication_permanent BEFORE DELETE ON buy_request_publications
+BEGIN
+    SELECT RAISE(ABORT, 'published contracts are permanent');
+END;
+
+CREATE TRIGGER IF NOT EXISTS publication_terms_immutable
+BEFORE UPDATE OF buy_request_id, published_at, matching_deadline_at, pricing_basis, rate_source, pricing_confirmed, time_confirmed ON buy_request_publications
+BEGIN
+    SELECT RAISE(ABORT, 'publication terms are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS published_contract_immutable
+BEFORE UPDATE OF buyer_id, guest_hash, target_user_id, title, details, counterparty_requirements, expected_total_price_cents,
+    duration_minutes, hourly_rate_cents, meeting_mode, location, private_notes, attachments ON buy_requests
+WHEN EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id = OLD.id)
+BEGIN
+    SELECT RAISE(ABORT, 'published contract is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS published_windows_no_insert
+BEFORE INSERT ON buy_request_time_windows
+WHEN EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id = NEW.buy_request_id)
+BEGIN
+    SELECT RAISE(ABORT, 'published time windows are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS published_windows_no_update
+BEFORE UPDATE ON buy_request_time_windows
+WHEN EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id IN (OLD.buy_request_id, NEW.buy_request_id))
+BEGIN
+    SELECT RAISE(ABORT, 'published time windows are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS published_windows_no_delete
+BEFORE DELETE ON buy_request_time_windows
+WHEN EXISTS (SELECT 1 FROM buy_request_publications WHERE buy_request_id = OLD.buy_request_id)
+BEGIN
+    SELECT RAISE(ABORT, 'published time windows are immutable');
+END;
+
+CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id) ON DELETE RESTRICT,
+    seller_id INTEGER NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL CHECK (status IN ('pending','awaiting_payment','accepted','rejected','cancelled','disputed','completed','settled')),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    final_version_no INTEGER,
+    payment_due_at INTEGER,
+    paid_at INTEGER,
+    dispute_awaiting_role TEXT CHECK (dispute_awaiting_role IN ('buyer','seller')),
+    ended_at INTEGER,
+    cancelled_by TEXT CHECK (cancelled_by IN ('buyer','seller','system')),
+    cancel_reason TEXT,
+    chat_conversation_id INTEGER UNIQUE REFERENCES conversations(id) ON DELETE RESTRICT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    FOREIGN KEY (id, final_version_no) REFERENCES booking_contract_versions(booking_id, version_no),
+    CHECK ((status = 'awaiting_payment') = (payment_due_at IS NOT NULL)),
+    CHECK (paid_at IS NULL OR final_version_no IS NOT NULL),
+    CHECK (status != 'awaiting_payment' OR final_version_no IS NOT NULL),
+    CHECK (status NOT IN ('accepted','disputed','completed','settled') OR paid_at IS NOT NULL),
+    CHECK ((status IN ('completed','settled','cancelled','rejected')) = (ended_at IS NOT NULL)),
+    CHECK ((status IN ('cancelled','rejected')) = (cancelled_by IS NOT NULL AND cancel_reason IS NOT NULL))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_bookings_request ON bookings(buy_request_id, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_seller ON bookings(seller_id, updated_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_payment_due ON bookings(payment_due_at) WHERE status = 'awaiting_payment';
+
+CREATE TRIGGER IF NOT EXISTS booking_requires_matching
+BEFORE INSERT ON bookings
+WHEN NOT EXISTS (
+    SELECT 1 FROM buy_request_publications p JOIN buy_requests r ON r.id = p.buy_request_id
+    WHERE r.id = NEW.buy_request_id AND r.buyer_id != NEW.seller_id
+        AND (r.target_user_id IS NULL OR r.target_user_id = NEW.seller_id)
+        AND p.ended_at IS NULL AND p.matching_closed_at IS NULL AND NEW.created_at >= p.published_at AND NEW.created_at < p.matching_deadline_at
+        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id = r.id AND b.status NOT IN ('cancelled','rejected')) < 3
+)
+BEGIN
+    SELECT RAISE(ABORT, 'booking source not available');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_paid_contract_immutable
+BEFORE UPDATE OF paid_at,final_version_no ON bookings
+WHEN (OLD.paid_at IS NOT NULL AND OLD.paid_at IS NOT NEW.paid_at)
+    OR (OLD.final_version_no IS NOT NULL AND OLD.final_version_no IS NOT NEW.final_version_no)
+BEGIN
+    SELECT RAISE(ABORT, 'final contract and payment are permanent');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_source_immutable
+BEFORE UPDATE OF buy_request_id, seller_id ON bookings
+BEGIN
+    SELECT RAISE(ABORT, 'booking participants are immutable');
+END;
+
+CREATE TABLE IF NOT EXISTS booking_contract_versions (
+    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    version_no INTEGER NOT NULL CHECK (version_no >= 1),
+    proposed_by TEXT NOT NULL CHECK (proposed_by IN ('buyer','seller','broker')),
+    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
+    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
+    total_price_cents INTEGER NOT NULL CHECK (total_price_cents BETWEEN 1 AND 100000000),
+    hourly_rate_cents INTEGER NOT NULL CHECK (hourly_rate_cents > 0),
+    title TEXT NOT NULL CHECK (trim(title) != ''),
+    details TEXT NOT NULL CHECK (trim(details) != ''),
+    meeting_mode TEXT NOT NULL CHECK (meeting_mode IN ('online','offline')),
+    location TEXT NOT NULL DEFAULT '',
+    attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 9),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (booking_id, version_no),
+    CHECK ((version_no = 1) = (proposed_by = 'broker')),
+    CHECK (end_at - start_at BETWEEN 300 AND 86400),
+    CHECK (total_price_cents * 3600 = hourly_rate_cents * (end_at - start_at)),
+    CHECK ((meeting_mode = 'offline') = (trim(location) != ''))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS booking_version_sequence BEFORE INSERT ON booking_contract_versions
+WHEN NOT EXISTS (SELECT 1 FROM bookings WHERE id=NEW.booking_id AND status='pending' AND final_version_no IS NULL)
+    OR NEW.version_no != (SELECT coalesce(max(version_no), 0) + 1 FROM booking_contract_versions WHERE booking_id = NEW.booking_id)
+    OR (SELECT count(*) FROM booking_contract_versions WHERE booking_id = NEW.booking_id AND proposed_by = NEW.proposed_by) >= 3
+BEGIN
+    SELECT RAISE(ABORT, 'invalid contract version sequence or proposal limit');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_versions_immutable BEFORE UPDATE ON booking_contract_versions
+BEGIN
+    SELECT RAISE(ABORT, 'contract versions are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_versions_keep_history BEFORE DELETE ON booking_contract_versions
 WHEN EXISTS (SELECT 1 FROM bookings WHERE id = OLD.booking_id)
 BEGIN
-    SELECT RAISE(ABORT, 'booking offers belong to the booking history');
+    SELECT RAISE(ABORT, 'contract versions belong to the booking history');
+END;
+
+CREATE TABLE IF NOT EXISTS booking_contract_acceptances (
+    booking_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('buyer','seller')),
+    accepted_at INTEGER NOT NULL,
+    PRIMARY KEY (booking_id, version_no, role),
+    FOREIGN KEY (booking_id, version_no) REFERENCES booking_contract_versions(booking_id, version_no) ON DELETE CASCADE
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS booking_final_requires_signatures BEFORE UPDATE OF final_version_no ON bookings
+WHEN NEW.final_version_no IS NOT NULL AND OLD.final_version_no IS NULL AND (
+    NEW.final_version_no != (SELECT max(version_no) FROM booking_contract_versions WHERE booking_id = NEW.id)
+    OR (SELECT count(*) FROM booking_contract_acceptances WHERE booking_id = NEW.id AND version_no = NEW.final_version_no) != 2
+)
+BEGIN
+    SELECT RAISE(ABORT, 'both parties must accept the current contract');
+END;
+
+CREATE TRIGGER IF NOT EXISTS acceptance_immutable BEFORE UPDATE ON booking_contract_acceptances
+BEGIN
+    SELECT RAISE(ABORT, 'contract signatures are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS acceptance_keep_history BEFORE DELETE ON booking_contract_acceptances
+WHEN EXISTS (SELECT 1 FROM booking_contract_versions WHERE booking_id=OLD.booking_id AND version_no=OLD.version_no)
+BEGIN
+    SELECT RAISE(ABORT, 'contract signatures belong to the version history');
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_created_publication AFTER INSERT ON bookings
+BEGIN
+    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.created_at),
+        matching_closed_at = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN NEW.created_at ELSE matching_closed_at END,
+        matching_close_reason = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN 'target_matched' ELSE matching_close_reason END
+    WHERE buy_request_id = NEW.buy_request_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS booking_changed_publication AFTER UPDATE OF version ON bookings
+BEGIN
+    UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.updated_at)
+    WHERE buy_request_id = NEW.buy_request_id;
 END;
 
 CREATE TABLE IF NOT EXISTS calendar_events (
@@ -149,42 +350,6 @@ CREATE TABLE IF NOT EXISTS calendar_events (
 
 CREATE INDEX IF NOT EXISTS idx_calendar_events_user_time
     ON calendar_events(user_id, start_at, end_at);
-
-CREATE TABLE IF NOT EXISTS buy_requests (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    buyer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-    guest_hash TEXT,
-    target_user_id INTEGER REFERENCES profiles(user_id),
-    title TEXT NOT NULL DEFAULT '',
-    details TEXT NOT NULL DEFAULT '',
-    counterparty_requirements TEXT NOT NULL DEFAULT '',
-    expected_total_price_cents INTEGER CHECK (expected_total_price_cents > 0),
-    duration_minutes INTEGER CHECK (duration_minutes > 0),
-    meeting_mode TEXT NOT NULL DEFAULT '' CHECK (meeting_mode IN ('', 'online', 'offline')),
-    location TEXT NOT NULL DEFAULT '',
-    private_notes TEXT NOT NULL DEFAULT '',
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    published_at INTEGER,
-    published_terms TEXT CHECK (json_type(published_terms) = 'object'),
-    CHECK ((published_terms IS NULL) = (published_at IS NULL)),
-    CHECK ((buyer_id IS NULL) != (guest_hash IS NULL)),
-    CHECK (guest_hash IS NULL OR length(guest_hash) = 64),
-    CHECK (meeting_mode = 'offline' OR location = ''),
-    CHECK (published_at IS NULL OR (buyer_id IS NOT NULL AND buyer_id IS NOT target_user_id
-        AND trim(title) != '' AND (meeting_mode != 'offline' OR trim(location) != '')))
-) STRICT;
-
-CREATE INDEX IF NOT EXISTS idx_buy_requests_buyer_created ON buy_requests(buyer_id, created_at DESC, id DESC);
-CREATE INDEX IF NOT EXISTS idx_buy_requests_guest_created ON buy_requests(guest_hash, created_at DESC, id DESC)
-    WHERE guest_hash IS NOT NULL;
-
-CREATE TABLE IF NOT EXISTS buy_request_time_windows (
-    buy_request_id INTEGER NOT NULL REFERENCES buy_requests(id) ON DELETE CASCADE,
-    start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
-    end_at INTEGER NOT NULL CHECK (end_at % 60 = 0 AND end_at > start_at),
-    PRIMARY KEY (buy_request_id, start_at)
-) STRICT;
 
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -203,6 +368,8 @@ CREATE TABLE IF NOT EXISTS conversation_participants (
     kind TEXT NOT NULL CHECK (kind IN ('user', 'guest', 'broker')),
     user_id INTEGER REFERENCES users(id),
     guest_hash TEXT,
+    last_read_message_id INTEGER,
+    FOREIGN KEY (conversation_id, last_read_message_id) REFERENCES conversation_messages(conversation_id, id),
     UNIQUE (conversation_id, position),
     UNIQUE (conversation_id, id),
     UNIQUE (conversation_id, user_id),

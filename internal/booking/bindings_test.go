@@ -103,10 +103,11 @@ func TestConcurrentBookingAndDateClosure(t *testing.T) {
 	ctx := t.Context()
 	f.open(t, 2, f.slot)
 	var b Booking
+	input := f.offer(t, 1, 2, f.slot)
 	results := concurrentWrites(
 		func() (Booking, error) {
 			var err error
-			b, err = f.Create(ctx, 1, offer(2, f.slot))
+			b, err = f.Create(ctx, 1, input)
 			return b, err
 		},
 		func() (Booking, error) {

@@ -39,7 +39,7 @@ func TestSellerReopensOnlyNegotiatedInterval(t *testing.T) {
 			}
 			f.assertStored(t, b)
 			assertSellerSlots(t, f, f.slot)
-			if _, err := f.Create(ctx, 3, offer(2, deal)); !errors.Is(err, ErrSlotUnavailable) {
+			if _, err := f.Create(ctx, 3, f.offer(t, 3, 2, deal)); !errors.Is(err, ErrSlotUnavailable) {
 				t.Fatalf("new buyer offer in closed interval: %v", err)
 			}
 			terms := b.LatestOffer.Terms

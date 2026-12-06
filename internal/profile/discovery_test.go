@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"time"
+	"time-trading-server/internal/testfixture"
 
 	"time-trading-server/internal/calendar"
 )
@@ -107,12 +108,14 @@ func TestDiscoverySortsAllMatchesBeforePaging(t *testing.T) {
 	query := ListQuery{ListCriteria: ListCriteria{City: "香港", Sort: SortAvailableToday}, Limit: 5}
 	expectListPage(t, s, query, 1, 4)
 	due := now.Add(20 * time.Minute)
-	result, err := s.db.ExecContext(ctx, `INSERT INTO bookings (buyer_id,seller_id,status,payment_due_at,version,created_at,updated_at)
-		VALUES (1,3,'awaiting_payment',?,2,?,?)`, due.UnixMicro(), now.Unix(), now.Unix())
+	id, err := testfixture.Booking(ctx, s.db, 1, 3, nil, slot(0).StartAt, slot(0).EndAt, now, "咨询")
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := result.LastInsertId()
+	if err := testfixture.AcceptBoth(ctx, s.db, id, now); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE bookings SET final_version_no=1,status='awaiting_payment',version=3,payment_due_at=? WHERE id=?", due.UnixMicro(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
