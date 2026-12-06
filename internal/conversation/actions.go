@@ -87,12 +87,15 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 	if err != nil {
 		return ActionResult{}, err
 	}
+	if tradeScene(scene) {
+		return ActionResult{}, ErrInvalid
+	}
 	var previous string
 	err = tx.QueryRowContext(ctx, `SELECT action_request FROM conversation_messages WHERE sender_participant_id=? AND client_action_id=?`, self.ID, in.ClientActionID).Scan(&previous)
 	var m Message
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		if err := requireWritable(ctx, tx, id); err != nil {
+		if err := s.requireWritable(ctx, tx, id); err != nil {
 			return ActionResult{}, err
 		}
 		result, err := s.applyAction(ctx, tx, id, scene, self, in)

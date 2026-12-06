@@ -9,7 +9,6 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/buyrequest"
-	"time-trading-server/internal/conversation/discussion"
 )
 
 const guestMatch = "guest_hash IN (SELECT value FROM json_each(?))"
@@ -24,30 +23,10 @@ func commit[T any](tx *sql.Tx, result T) (T, error) {
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, sceneID string) (Detail, string, error) {
-	if _, ok := scenes[sceneID]; !ok || sceneID == Discussion || actor.UserID < 0 {
+	if _, ok := scenes[sceneID]; !ok || tradeScene(sceneID) || actor.UserID < 0 {
 		return Detail{}, "", ErrInvalid
 	}
 	return s.create(ctx, actor, sceneID)
-}
-
-func (s *Service) CreateDiscussion(ctx context.Context, firstID, secondID int64) (Detail, error) {
-	if firstID <= 0 || secondID <= 0 || firstID == secondID {
-		return Detail{}, ErrInvalid
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Detail{}, err
-	}
-	defer tx.Rollback()
-	id, err := discussion.Create(ctx, tx, firstID, secondID, time.Now())
-	if err != nil {
-		return Detail{}, err
-	}
-	detail, err := s.readDetail(ctx, tx, Actor{UserID: firstID}, id)
-	if err != nil {
-		return Detail{}, err
-	}
-	return commit(tx, detail)
 }
 
 func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {

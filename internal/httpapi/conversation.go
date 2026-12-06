@@ -232,7 +232,11 @@ func (h conversationHandlers) history(c *gin.Context) {
 	if values.Has("before_id") {
 		filter.BeforeID, ok = parsePositiveID(values.Get("before_id"))
 	} else if values.Has("after_id") {
-		filter.AfterID, ok = parsePositiveID(values.Get("after_id"))
+		var after int64
+		if values.Get("after_id") != "0" {
+			after, ok = parsePositiveID(values.Get("after_id"))
+		}
+		filter.AfterID = &after
 	}
 	if !ok {
 		writeConversationError(c, conversation.ErrInvalid)
@@ -244,6 +248,23 @@ func (h conversationHandlers) history(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+func (h conversationHandlers) markRead(c *gin.Context) {
+	id, ok := parsePositiveID(c.Param("id"))
+	in, valid := decodeRequestObject[struct {
+		ID int64 `json:"last_read_message_id"`
+	}](c.Request.Body, false)
+	if !ok || !valid || !emptyQuery(c.Request.URL.RawQuery) {
+		writeConversationError(c, conversation.ErrInvalid)
+		return
+	}
+	last, err := h.service.MarkRead(c.Request.Context(), conversationActor(c), id, in.ID)
+	if err != nil {
+		writeConversationError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"last_read_message_id": last})
 }
 
 func writeConversationError(c *gin.Context, err error) {
@@ -279,7 +300,7 @@ func writeConversationError(c *gin.Context, err error) {
 	case errors.Is(err, conversation.ErrActionConflict):
 		writeError(c, http.StatusConflict, "action_id_conflict", "该操作 ID 已用于其他操作")
 	case errors.Is(err, conversation.ErrReadOnly):
-		writeError(c, http.StatusConflict, "conversation_read_only", "这段买单会话已结束，只能查看历史")
+		writeError(c, http.StatusConflict, "conversation_read_only", "这段会话已转为只读")
 	case errors.Is(err, conversation.ErrEditorVersion):
 		writeError(c, http.StatusConflict, "editor_version_conflict", "面板内容已更新，请重新打开会话面板，核对后再提交")
 	case errors.Is(err, conversation.ErrRetrySuperseded):

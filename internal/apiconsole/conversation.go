@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/agent"
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/conversation"
 	"time-trading-server/internal/llm"
@@ -40,7 +41,7 @@ type seedConversation struct {
 	Label    string                     `json:"label"`
 	Scene    string                     `json:"scene"`
 	Owner    string                     `json:"owner"`
-	Peer     string                     `json:"peer"`
+	Booking  string                     `json:"booking"`
 	Target   string                     `json:"target"`
 	Actions  []conversation.ActionInput `json:"actions"`
 	Messages []struct {
@@ -50,15 +51,26 @@ type seedConversation struct {
 	} `json:"messages"`
 }
 
-func (s seedConversation) create(ctx context.Context, chats *conversation.Service, requests *buyrequest.Service, users map[string]int64, catalog *agent.Catalog, now time.Time) (conversationExample, error) {
+func (s seedConversation) create(ctx context.Context, chats *conversation.Service, requests *buyrequest.Service, users map[string]int64, bookings map[string]booking.Booking, catalog *agent.Catalog, now time.Time) (conversationExample, error) {
 	actor := conversation.Actor{UserID: users[s.Owner]}
 	if actor.UserID == 0 {
 		return conversationExample{}, fmt.Errorf("unknown owner %q", s.Owner)
 	}
 	var detail conversation.Detail
 	var err error
-	if s.Scene == conversation.Discussion {
-		detail, err = chats.CreateDiscussion(ctx, actor.UserID, users[s.Peer])
+	if s.Scene == conversation.Discussion || s.Scene == conversation.Negotiation {
+		b, ok := bookings[s.Booking]
+		if !ok || (actor.UserID != b.BuyerID && actor.UserID != b.SellerID) {
+			return conversationExample{}, fmt.Errorf("invalid booking %q for %s", s.Booking, s.Owner)
+		}
+		room := b.Detail(actor.UserID).NegotiationConversationID
+		if s.Scene == conversation.Discussion {
+			if b.ChatConversationID == nil {
+				return conversationExample{}, fmt.Errorf("booking %q has no discussion", s.Booking)
+			}
+			room = *b.ChatConversationID
+		}
+		detail, err = chats.Get(ctx, actor, room)
 	} else {
 		detail, _, err = chats.Create(ctx, actor, s.Scene)
 	}

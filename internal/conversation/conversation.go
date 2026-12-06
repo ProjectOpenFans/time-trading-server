@@ -25,12 +25,13 @@ const MaxLimit = 50
 
 type Service struct {
 	db           *sql.DB
+	now          func() time.Time
 	requests     *buyrequest.Service
 	PrepareReply func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
 }
 
 func NewService(db *sql.DB) *Service {
-	return &Service{db: db, requests: buyrequest.NewService(db, calendar.NewService(db))}
+	return &Service{db: db, now: time.Now, requests: buyrequest.NewService(db, calendar.NewService(db))}
 }
 
 type Actor struct {
@@ -69,7 +70,19 @@ type Message struct {
 	CreatedAt           time.Time `json:"created_at"`
 }
 
+type BookingRoom struct {
+	BookingID       int64      `json:"booking_id"`
+	BookingRevision int64      `json:"booking_revision"`
+	BookingStatus   string     `json:"booking_status"`
+	ChatClosesAt    *time.Time `json:"chat_closes_at"`
+}
+type RoomState struct {
+	*BookingRoom
+	ReadOnly bool `json:"read_only"`
+}
 type Summary struct {
+	RoomState
+	UnreadCount        *int64    `json:"unread_count,omitempty"`
 	ID                 int64     `json:"id"`
 	Scene              string    `json:"scene"`
 	Title              string    `json:"title"`
@@ -77,15 +90,20 @@ type Summary struct {
 	CreatedAt          time.Time `json:"created_at"`
 	LastActivityAt     time.Time `json:"last_activity_at"`
 	LastMessagePreview string    `json:"last_message_preview"`
-	ReadOnly           bool      `json:"read_only"`
 }
 
 type MessagePage struct {
-	Items   []Message `json:"items"`
-	HasMore bool      `json:"has_more"`
+	Room    *RoomState `json:"room,omitempty"`
+	Items   []Message  `json:"items"`
+	HasMore bool       `json:"has_more"`
+}
+
+type ReadPosition struct {
+	SelfLastReadMessageID *int64 `json:"self_last_read_message_id"`
 }
 
 type Detail struct {
+	*ReadPosition
 	Conversation      Summary       `json:"conversation"`
 	Participants      []Participant `json:"participants"`
 	SelfParticipantID int64         `json:"self_participant_id"`

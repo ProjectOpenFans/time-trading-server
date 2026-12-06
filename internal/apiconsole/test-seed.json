@@ -35,11 +35,11 @@
       ]
     },
     {
-      "label": "买家和摄影师的双人讨论",
-      "scene": "discussion", "owner": "buyer", "peer": "photographer",
+      "label": "作品集点评 · 买家和设计师的聊天室",
+      "scene": "discussion", "owner": "buyer", "booking": "portfolio",
       "messages": [
-        {"client_message_id": "ask", "text": "你想在哪里见面？"},
-        {"client_message_id": "answer", "from": "photographer", "text": "西湖边见。"}
+        {"client_message_id": "ask", "text": "需要提前准备哪些作品？"},
+        {"client_message_id": "answer", "from": "designer", "text": "可以先准备两份代表作。"}
       ]
     },
     {
@@ -269,7 +269,7 @@
     },
     {
       "request": "creative", "buyer": "buyer", "seller": "photographer",
-      "title": "街头摄影入门", "price_cents": 20000,
+      "key":"street","title": "街头摄影入门", "price_cents": 20000,
       "slot": {"days_ahead": 2, "start_hour": 10, "end_hour": 11},
       "seller_offer_slot": {"days_ahead": 2, "start_hour": 11, "end_hour": 12},
       "finalized": false
@@ -282,13 +282,13 @@
     },
     {
       "request": "creative", "buyer": "buyer", "seller": "designer",
-      "title": "作品集点评", "price_cents": 30000,
+      "key":"portfolio","title": "作品集点评", "price_cents": 30000,
       "slot": {"days_ahead": 3, "start_hour": 14, "start_minute": 3, "end_hour": 14, "end_minute": 8},
       "finalized": true, "paid": true
     },
     {
       "request": "interview", "buyer": "buyer", "seller": "designer",
-      "title": "设计面试练习", "price_cents": 30000,
+      "key":"interview","title": "设计面试练习", "price_cents": 30000,
       "slot": {"days_ahead": 5, "start_hour": 10, "end_hour": 11},
       "finalized": true
     }

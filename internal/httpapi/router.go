@@ -121,6 +121,7 @@ func registerConversations(router *gin.Engine, accounts *auth.Service, service *
 	writes := routes.Group("", checkOrigin())
 	writes.POST("", h.create)
 	writes.DELETE("/:id", h.delete)
+	writes.PUT("/:id/read", h.markRead)
 	writes.POST("/:id/messages", h.send)
 	writes.POST("/:id/messages/:messageId/retry", h.retry)
 	writes.POST("/:id/actions", h.act)

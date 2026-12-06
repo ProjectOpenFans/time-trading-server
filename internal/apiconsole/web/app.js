@@ -1,4 +1,5 @@
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
+import {openTradeRoom} from "./trade-room.js";
 import {clientID, showConversation} from "./conversation.js";
 
 import {rebaseTerms, showBooking} from "./booking.js";
@@ -55,6 +56,35 @@ function field(name) {
 }
 
 let latestContract = null;
+let tradeRoom;
+
+function closeTradeRoom() {
+  tradeRoom?.close();
+  tradeRoom = null;
+}
+
+function roomNavigate(action, id, message) {
+  if (action === "booking") {
+    field("bookingId").value = id;
+    chooseRoute("GET /api/bookings/:bookingId");
+    form.requestSubmit();
+    return;
+  }
+  field("conversationId").value = id;
+  if (action === "send") {
+    field("client_message_id").value = field("text").value = "";
+    chooseRoute("POST /api/conversations/:conversationId/messages");
+    field("text").focus();
+  } else if (action === "retry") {
+    field("messageId").value = message;
+    chooseRoute("POST /api/conversations/:conversationId/messages/:messageId/retry");
+    form.requestSubmit();
+  } else {
+    chooseRoute("GET /api/conversations/:conversationId");
+    form.requestSubmit();
+  }
+}
+
 
 function refreshDraftReview() {
   const section = document.getElementById("draft-review");
@@ -174,6 +204,7 @@ function resetRegistration(step) {
 
 function selectOperation() {
   const { method, path, names } = selectedRequest();
+  if (tradeRoom && (!path.startsWith("/api/conversations/:conversationId") || tradeRoom.id !== field("conversationId").value)) closeTradeRoom();
   llmForm?.setActive(path === llmPath);
   const registering = path === registrationPath;
   if (registering && !registrationStep) {
@@ -227,6 +258,7 @@ registrationCancel.addEventListener("click", () => {
   operation.focus();
 });
 window.addEventListener("pagehide", () => {
+  closeTradeRoom();
   if (sellerSessionID) {
     leftSellerPage = true;
     leaveSellerSession();
@@ -241,6 +273,7 @@ window.addEventListener("pageshow", event => {
   if (event.persisted && leftSellerPage) location.reload();
 });
 form.addEventListener("input", ({ target }) => {
+  if (target.name === "conversationId" && tradeRoom && tradeRoom.id !== target.value) closeTradeRoom();
   if (target.name === "bookingId") {
     field("expected_revision").value = "";
     field("client_request_id").value = "";
@@ -299,7 +332,7 @@ function readValue(name) {
   if (["terms", "allocation", "cancel_booking_ids"].includes(name)) return parseExactJSON(field(name).value);
   const input = field(name);
   if (name === "repeat" && input.value === "") return undefined;
-  if (["buy_request_id", "seller_id", "expected_revision", "matching_revision"].includes(name) && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
+  if (["buy_request_id", "seller_id", "expected_revision", "matching_revision", "last_read_message_id"].includes(name) && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
   if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
   return input.value;
@@ -424,11 +457,22 @@ function applyResponse(method, pattern, data) {
     if (data?.conversation?.scene === "time_listing") sellerSessionID = JSON.stringify(data.conversation.id);
     const root = document.getElementById("conversation-result");
     root.replaceChildren();
+    if (data?.conversation?.booking_id) {
+      closeTradeRoom();
+      field("conversationId").value = JSON.stringify(data.conversation.id);
+      tradeRoom = openTradeRoom(document.getElementById("trade-room"), data, roomNavigate, booking => {
+        buyRequestLinks.replaceChildren();
+        applyResponse("GET", "/api/bookings/:bookingId", {booking});
+      });
+    } else if (tradeRoom) {
+      void tradeRoom.poll();
+    } else {
     showConversation(root, method, pattern, data, field, (route, send) => {
       operation.selectedIndex = operation.querySelector('option[data-route="' + route + '"]').index;
       selectOperation();
       if (send) form.requestSubmit();
     }, Boolean(sellerSessionID));
+    }
     if (sellerSessionID && (method === "DELETE" || savingSeller)) {
       sellerSessionID = "";
       clearSellerForm();
@@ -509,6 +553,9 @@ function applyResponse(method, pattern, data) {
       chooseRoute(route);
       sendRequest.focus();
     });
+    const links = document.getElementById("booking-detail");
+    actionButton(links, "我的谈判室", () => roomNavigate("open", JSON.stringify(b.negotiation_conversation_id)));
+    if (b.chat_conversation_id) actionButton(links, "双方聊天室", () => roomNavigate("open", JSON.stringify(b.chat_conversation_id)));
     if (b.role === "buyer") actionButton(buyRequestLinks, "查看关联委托", () => {
       chooseRoute("GET /api/trade-management/buy-requests/:id");
       field("id").value = JSON.stringify(b.buy_request_id);

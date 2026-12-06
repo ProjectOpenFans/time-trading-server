@@ -7,6 +7,9 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
 )
 
 type Cursor struct{ Activity, ID int64 }
@@ -22,9 +25,23 @@ type ListPage struct {
 
 type scanner interface{ Scan(...any) error }
 
-const readOnly = `(c.scene = 'buy_request' AND NOT EXISTS (
-	SELECT 1 FROM buy_request_conversations link JOIN buy_requests r ON r.id = link.buy_request_id
-	WHERE link.conversation_id = c.id AND NOT EXISTS (SELECT 1 FROM buy_request_publications p WHERE p.buy_request_id = r.id)))`
+const roomJoins = ` FROM conversations c CROSS JOIN (SELECT ? AS now_us) clock
+ LEFT JOIN booking_conversations link ON link.conversation_id=c.id
+ LEFT JOIN bookings b ON b.id=link.booking_id
+ LEFT JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no `
+const readOnly = `CASE c.scene
+ WHEN 'booking_negotiation' THEN b.state NOT IN ('negotiating','awaiting_payment') OR b.next_deadline_at<=clock.now_us
+ WHEN 'discussion' THEN coalesce(b.ended_at,b.next_deadline_at)+86400000000<=clock.now_us
+ WHEN 'buy_request' THEN NOT EXISTS (SELECT 1 FROM buy_request_conversations link JOIN buy_requests r ON r.id=link.buy_request_id
+ WHERE link.conversation_id=c.id AND NOT EXISTS (SELECT 1 FROM buy_request_publications p WHERE p.buy_request_id=r.id))
+ ELSE 0 END`
+const roomColumns = readOnly + `,b.id,b.revision,
+ CASE WHEN b.state='paid' THEN CASE WHEN clock.now_us<v.start_at*1000000 THEN 'scheduled' WHEN clock.now_us<v.end_at*1000000 THEN 'in_progress' ELSE 'awaiting_release' END ELSE b.state END,
+ CASE WHEN b.paid_at IS NOT NULL THEN b.ended_at+86400000000 END`
+const unreadColumn = `CASE WHEN c.scene='discussion' THEN
+ (SELECT count(*) FROM conversation_messages m WHERE m.conversation_id=c.id AND m.sender_participant_id!=p.id AND m.client_message_id IS NOT NULL AND m.id>coalesce(p.last_read_message_id,0)) END`
+
+func tradeScene(scene string) bool { return scene == Negotiation || scene == Discussion }
 
 const activeSession = "(c.scene <> 'time_listing' OR c.last_activity_at > ?)"
 
@@ -37,7 +54,7 @@ const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at
 		WHERE c.scene IN ('buy_request', 'time_listing') AND m.conversation_id = c.id AND m.client_message_id IS NOT NULL
 		ORDER BY m.id LIMIT 1),
 	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
-		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), ''), ` + readOnly
+		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), ''), ` + roomColumns + "," + unreadColumn
 
 func firstMessageTitle(text string) string {
 	const maxChars = 24
@@ -56,11 +73,13 @@ func scanSummary(row scanner) (Summary, error) {
 	var s Summary
 	var created, activity int64
 	var firstMessage sql.NullString
+	var f roomFields
 	err := row.Scan(&s.ID, &s.Scene, &s.Title, &created, &activity,
-		&s.TargetAvatar, &firstMessage, &s.LastMessagePreview, &s.ReadOnly)
+		&s.TargetAvatar, &firstMessage, &s.LastMessagePreview, &f.closed, &f.id, &f.revision, &f.status, &f.closes, &s.UnreadCount)
 	if err != nil {
 		return Summary{}, err
 	}
+	s.RoomState = f.state()
 	if firstMessage.Valid {
 		s.Title = firstMessageTitle(firstMessage.String)
 	}
@@ -69,9 +88,9 @@ func scanSummary(row scanner) (Summary, error) {
 	return s, nil
 }
 
-func requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {
+func (s *Service) requireWritable(ctx context.Context, tx *sql.Tx, id int64) error {
 	var closed bool
-	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+" FROM conversations c WHERE c.id=? AND "+activeSession, id, sellerSessionCutoff(time.Now())).Scan(&closed)
+	err := tx.QueryRowContext(ctx, "SELECT "+readOnly+roomJoins+" WHERE c.id=? AND "+activeSession, s.now().UnixMicro(), id, sellerSessionCutoff(s.now())).Scan(&closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -85,8 +104,15 @@ func (s *Service) List(ctx context.Context, actor Actor, f ListFilter) (ListPage
 	if f.Limit < 1 || f.Limit > MaxLimit || f.After != nil && f.After.ID <= 0 {
 		return ListPage{}, ErrInvalid
 	}
-	query := "SELECT " + summaryColumns + ` FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id WHERE c.scene <> 'time_listing' AND ` + memberMatch
-	args := []any{actor.UserID, actor.guestHashes()}
+	if tradeScene(f.Scene) && actor.UserID == 0 {
+		return ListPage{}, auth.ErrUnauthorized
+	}
+	now := s.now()
+	if err := booking.ProcessDeadlines(ctx, s.db, now); err != nil {
+		return ListPage{}, err
+	}
+	query := "SELECT " + summaryColumns + roomJoins + ` JOIN conversation_participants p ON p.conversation_id = c.id WHERE c.scene <> 'time_listing' AND ` + memberMatch
+	args := []any{now.UnixMicro(), actor.UserID, actor.guestHashes()}
 	if f.Scene != "" {
 		if _, ok := scenes[f.Scene]; !ok {
 			return ListPage{}, ErrInvalid
@@ -127,6 +153,15 @@ func viewer(ctx context.Context, tx *sql.Tx, actor Actor, id int64) (Participant
 		FROM conversation_participants p JOIN conversations c ON c.id = p.conversation_id
 		WHERE c.id = ? AND `+activeSession+" AND "+memberMatch, id, sellerSessionCutoff(time.Now()), actor.UserID, actor.guestHashes()).Scan(&p.ID, &p.Kind, &p.UserID, &p.guestHash, &sceneID)
 	if errors.Is(err, sql.ErrNoRows) {
+		if actor.UserID == 0 {
+			var trade bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM booking_conversations WHERE conversation_id=?)", id).Scan(&trade); err != nil {
+				return Participant{}, "", err
+			}
+			if trade {
+				return Participant{}, "", auth.ErrUnauthorized
+			}
+		}
 		return Participant{}, "", ErrNotFound
 	}
 	return p, sceneID, err
@@ -155,9 +190,15 @@ func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id in
 		return Detail{}, err
 	}
 	d := Detail{SelfParticipantID: self.ID}
-	d.Conversation, err = scanSummary(tx.QueryRowContext(ctx, "SELECT "+summaryColumns+" FROM conversations c WHERE c.id = ?", id))
+	d.Conversation, err = scanSummary(tx.QueryRowContext(ctx, "SELECT "+summaryColumns+roomJoins+" JOIN conversation_participants p ON p.conversation_id=c.id WHERE c.id=? AND p.id=?", s.now().UnixMicro(), id, self.ID))
 	if err != nil {
 		return Detail{}, err
+	}
+	if sceneID == Discussion {
+		d.ReadPosition = &ReadPosition{}
+		if err := tx.QueryRowContext(ctx, "SELECT last_read_message_id FROM conversation_participants WHERE id=?", self.ID).Scan(&d.SelfLastReadMessageID); err != nil {
+			return Detail{}, err
+		}
 	}
 	d.Participants, err = participants(ctx, tx, id)
 	if err != nil {
@@ -172,6 +213,9 @@ func (s *Service) readDetail(ctx context.Context, tx *sql.Tx, actor Actor, id in
 }
 
 func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error) {
+	if err := booking.ProcessDeadlines(ctx, s.db, s.now()); err != nil {
+		return Detail{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return Detail{}, err
@@ -184,7 +228,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Detail, error
 	if err := tx.Commit(); err != nil {
 		return Detail{}, err
 	}
-	return d, s.markRead(ctx, d.Conversation.Scene, id, d.SelfParticipantID, d.Messages)
+	return d, nil
 }
 
 func (s *Service) ExistingIDs(ctx context.Context, ids []int64) (map[int64]bool, error) {

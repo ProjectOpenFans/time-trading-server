@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"time-trading-server/internal/auth"
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/conversation"
 )
@@ -157,15 +158,33 @@ func TestGuestClaimFailureRollsBackAuthenticationAndDraft(t *testing.T) {
 	}
 }
 
+func negotiateTestBooking(t *testing.T, h http.Handler, buyer, seller *http.Cookie, sellerID int64) httpBooking {
+	t.Helper()
+	enableTestCalendar(t, h, seller)
+	slot := futureWindow()
+	expectAvailability(t, profileRequest(h, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	return expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(t, h, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
+}
+
+func finalizeTestBooking(t *testing.T, h http.Handler, buyer, seller *http.Cookie, b httpBooking) httpBooking {
+	t.Helper()
+	b = signFirst(t, h, seller, b)
+	return expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, b.ID), versionBody(b.Version), buyer, ""), 200, booking.AwaitingPayment)
+}
+
+func paidDiscussion(t *testing.T, h http.Handler, buyer, seller *http.Cookie, sellerID int64) conversation.Detail {
+	t.Helper()
+	held := finalizeTestBooking(t, h, buyer, seller, negotiateTestBooking(t, h, buyer, seller, sellerID))
+	paid := simulateBookingPayment(t, h, buyer, held)
+	return chatJSON[conversation.Detail](t, chatRequest(h, "GET", fmt.Sprintf("%s/%d", chatsPath, *paid.ChatConversationID), "", buyer), 200)
+}
+
 func TestDiscussionHTTPMembershipAndMessageContract(t *testing.T) {
-	h, service, _ := conversationRouter(t)
-	a, first := profileAccount(t, h, "first@example.test")
+	h, _ := bookingConsoleRouter(t)
+	a, _ := profileAccount(t, h, "first@example.test")
 	b, second := profileAccount(t, h, "second@example.test")
 	outside, _ := profileAccount(t, h, "outside@example.test")
-	d, err := service.CreateDiscussion(t.Context(), first, second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := paidDiscussion(t, h, a, b, second)
 	path := fmt.Sprintf("%s/%d", chatsPath, d.Conversation.ID)
 	expectAuthError(t, chatRequest(h, "POST", chatsPath, `{"scene":"discussion"}`, a), 400, "invalid_request")
 	expectAuthError(t, chatRequest(h, "POST", chatsPath, `{"scene":"time_listing","participants":[1,2]}`, a), 400, "invalid_request")
@@ -196,8 +215,20 @@ func TestDiscussionHTTPMembershipAndMessageContract(t *testing.T) {
 		t.Fatal(incremental)
 	}
 	expectAuthError(t, chatRequest(h, "GET", path+"/messages?before_id=4&after_id=2", "", a), 400, "invalid_request")
-	for _, query := range []string{"limit=51", "after_id=0", "limit=1&limit=2"} {
+	for _, query := range []string{"limit=51", "after_id=-1", "limit=1&limit=2"} {
 		expectAuthError(t, chatRequest(h, "GET", path+"/messages?"+query, "", a), 400, "invalid_request")
+	}
+	fromStart := chatJSON[conversation.MessagePage](t, chatRequest(h, "GET", path+"/messages?after_id=0&limit=1", "", b), 200)
+	if !fromStart.HasMore || len(fromStart.Items) != 1 || fromStart.Items[0].ID != firstSend.Message.ID || fromStart.Room == nil || fromStart.Room.BookingStatus != "scheduled" {
+		t.Fatal(fromStart)
+	}
+	expectAuthError(t, chatRequest(h, "GET", path, ""), 401, "unauthorized")
+	read := func(mid int64) int64 {
+		t.Helper()
+		return chatJSON[map[string]int64](t, chatRequest(h, "PUT", path+"/read", fmt.Sprintf(`{"last_read_message_id":%d}`, mid), b), 200)["last_read_message_id"]
+	}
+	if read(reply.Message.ID) != reply.Message.ID || read(firstSend.Message.ID) != reply.Message.ID {
+		t.Fatal("read position moved backwards")
 	}
 	page := chatJSON[struct{ Items []conversation.Summary }](t, chatRequest(h, "GET", chatsPath+"?scene=discussion", "", b), 200)
 	if len(page.Items) != 1 || page.Items[0].ID != d.Conversation.ID {

@@ -69,7 +69,7 @@ func TestBudgetUpdateAcrossWritePaths(t *testing.T) {
 				if err != nil || page.HasMore || len(page.Items) != 1 || page.Items[0].ID != base.Message.ID {
 					t.Fatal(page, err)
 				}
-				after, err := s.Messages(ctx, a, id, MessageFilter{AfterID: base.Message.ID, Limit: 1})
+				after, err := s.Messages(ctx, a, id, MessageFilter{AfterID: new(base.Message.ID), Limit: 1})
 				if err != nil || after.HasMore || len(after.Items) != 0 {
 					t.Fatal(after, err)
 				}

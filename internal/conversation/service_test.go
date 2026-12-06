@@ -84,7 +84,7 @@ func TestIndependentConversationsAndPaging(t *testing.T) {
 	if err != nil || older.HasMore || len(older.Items) != 3 || older.Items[0].ID != ids[0] || older.Items[2].ID != ids[2] {
 		t.Fatalf("older: %+v %v", older, err)
 	}
-	newer, err := service.Messages(ctx, actor, id, MessageFilter{AfterID: ids[0], Limit: 2})
+	newer, err := service.Messages(ctx, actor, id, MessageFilter{AfterID: new(ids[0]), Limit: 2})
 	if err != nil || !newer.HasMore || len(newer.Items) != 2 || newer.Items[0].ID != ids[1] || newer.Items[1].ID != ids[2] {
 		t.Fatalf("newer: %+v %v", newer, err)
 	}

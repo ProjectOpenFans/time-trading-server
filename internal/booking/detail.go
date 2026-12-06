@@ -74,6 +74,7 @@ type Detail struct {
 	Dispute                      *Dispute      `json:"dispute"`
 	Settlement                   *Settlement   `json:"settlement"`
 	Cancellation                 *Cancellation `json:"cancellation"`
+	NegotiationConversationID    int64         `json:"negotiation_conversation_id"`
 	ChatConversationID           *int64        `json:"chat_conversation_id"`
 	ChatClosesAt                 *time.Time    `json:"chat_closes_at"`
 	Actions                      []Action      `json:"actions"`
@@ -86,6 +87,8 @@ type Booking struct {
 	FinalVersionNo *int
 	Buyer          Person
 	Seller         Person
+	buyerRoom      int64
+	sellerRoom     int64
 	sellerRate     *int64
 	asOf           time.Time
 	due            *time.Time
@@ -112,10 +115,12 @@ func (s *Service) load(ctx context.Context, q calendar.Executor, actor, id int64
 	var due, paid, ended *int64
 	var by *Role
 	var reason *string
-	err := q.QueryRowContext(ctx, `SELECT b.id,b.buy_request_id,r.buyer_id,b.seller_id,b.state,b.revision,b.final_version_no,b.next_deadline_at,b.paid_at,b.ended_at,b.cancelled_by,b.cancel_reason,b.chat_conversation_id,b.created_at,b.updated_at,
+	err := q.QueryRowContext(ctx, `SELECT b.id,b.buy_request_id,r.buyer_id,b.seller_id,b.state,b.revision,b.final_version_no,b.next_deadline_at,b.paid_at,b.ended_at,b.cancelled_by,b.cancel_reason,`+sharedConversationID+`,
+        (SELECT conversation_id FROM booking_conversations WHERE booking_id=b.id AND room='buyer_agent'),
+        (SELECT conversation_id FROM booking_conversations WHERE booking_id=b.id AND room='seller_agent'),b.created_at,b.updated_at,
         coalesce(bp.handle,''),coalesce(bp.nickname,''),nullif(bp.avatar,''),coalesce(sp.handle,''),coalesce(sp.nickname,''),nullif(sp.avatar,''),l.expected_hourly_rate_cents`+participantsJoin+`
         LEFT JOIN profiles bp ON bp.user_id=r.buyer_id LEFT JOIN profiles sp ON sp.user_id=b.seller_id LEFT JOIN seller_listings l ON l.user_id=b.seller_id
-        WHERE b.id=? AND (r.buyer_id=? OR b.seller_id=?)`, id, actor, actor).Scan(&b.ID, &b.BuyRequestID, &b.BuyerID, &b.SellerID, &b.Status, &b.Version, &b.FinalVersionNo, &due, &paid, &ended, &by, &reason, &b.ChatConversationID, &created, &updated,
+        WHERE b.id=? AND (r.buyer_id=? OR b.seller_id=?)`, id, actor, actor).Scan(&b.ID, &b.BuyRequestID, &b.BuyerID, &b.SellerID, &b.Status, &b.Version, &b.FinalVersionNo, &due, &paid, &ended, &by, &reason, &b.ChatConversationID, &b.buyerRoom, &b.sellerRoom, &created, &updated,
 		&b.Buyer.Handle, &b.Buyer.Nickname, &b.Buyer.Avatar, &b.Seller.Handle, &b.Seller.Nickname, &b.Seller.Avatar, &b.sellerRate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Booking{}, ErrNotFound
@@ -232,6 +237,10 @@ func (b Booking) contract() Contract {
 
 func (b Booking) Detail(actor int64) Detail {
 	d := Detail{ID: b.ID, BuyRequestID: b.BuyRequestID, Revision: b.Version, Role: b.roleOf(actor), Status: b.Status, Buyer: b.Buyer, Seller: b.Seller, SellerCurrentHourlyRateCents: b.sellerRate, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt, EndedAt: b.endedAt, ServerTime: b.asOf, Contract: b.contract(), Cancellation: b.cancellation, ChatConversationID: b.ChatConversationID, WaitingFor: []Role{}, Actions: []Action{}, Dispute: b.dispute, Settlement: b.settlement}
+	d.NegotiationConversationID = b.buyerRoom
+	if d.Role == Seller {
+		d.NegotiationConversationID = b.sellerRoom
+	}
 	o := b.LatestOffer
 	if d.Contract.FinalizedAt != nil {
 		d.Payment = &Payment{o.PriceCents, paymentDeadline(*d.Contract.FinalizedAt, o.StartAt), b.paidAt, o.StartAt.Add(-24 * time.Hour)}

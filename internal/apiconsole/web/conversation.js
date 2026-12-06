@@ -379,6 +379,8 @@ export function showConversation(root, method, pattern, data, field, navigate, s
     for (const item of data.items) {
       const row = element("article");
       const label = ["#" + numberText(item.id) + " " + item.title];
+      if (item.booking_id) label.push("交易 #" + numberText(item.booking_id));
+      if (item.unread_count) label.push(numberText(item.unread_count) + " 条未读");
       if (item.read_only) label.push("只读");
       if (item.last_message_preview !== item.title) label.push(item.last_message_preview || "尚无消息");
       const open = button(label.join(" · "), () => {

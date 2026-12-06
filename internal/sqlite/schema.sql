@@ -209,7 +209,6 @@ CREATE TABLE IF NOT EXISTS bookings (
     ended_at INTEGER,
     cancelled_by TEXT CHECK (cancelled_by IN ('buyer','seller','system')),
     cancel_reason TEXT,
-    chat_conversation_id INTEGER UNIQUE REFERENCES conversations(id) ON DELETE RESTRICT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     FOREIGN KEY (id, final_version_no) REFERENCES booking_contract_versions(booking_id, version_no),
@@ -428,6 +427,13 @@ CREATE TABLE IF NOT EXISTS conversations (
     title TEXT NOT NULL CHECK (title != ''),
     created_at INTEGER NOT NULL,
     last_activity_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS booking_conversations (
+    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+    room TEXT NOT NULL CHECK (room IN ('buyer_agent','seller_agent','discussion')),
+    conversation_id INTEGER NOT NULL UNIQUE REFERENCES conversations(id) ON DELETE RESTRICT,
+    PRIMARY KEY (booking_id, room)
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_conversations_activity ON conversations(last_activity_at DESC, id DESC);

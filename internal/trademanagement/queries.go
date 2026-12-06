@@ -27,7 +27,7 @@ const bookingFacts = `WITH visible_bookings AS (
         (SELECT count(*) FROM conversation_participants me JOIN conversation_participants peer
              ON peer.conversation_id=me.conversation_id AND peer.id<>me.id AND peer.kind='user'
              JOIN conversation_messages m ON m.conversation_id=me.conversation_id AND m.sender_participant_id=peer.id
-             WHERE me.conversation_id=b.chat_conversation_id AND me.user_id=:viewer AND m.id>coalesce(me.last_read_message_id,0)
+             WHERE me.conversation_id=(SELECT conversation_id FROM booking_conversations WHERE booking_id=b.id AND room='discussion') AND me.user_id=:viewer AND m.id>coalesce(me.last_read_message_id,0)
              AND m.client_message_id IS NOT NULL) AS unread
  FROM visible_bookings v JOIN bookings b ON b.id=v.id ` + negotiation.LatestOfferJoin + `
 ) `

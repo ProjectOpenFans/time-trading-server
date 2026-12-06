@@ -109,9 +109,14 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 	if otherRole.AttentionCount != 1 || otherRole.Bookings.Counts["booked"] != 0 || !reflect.DeepEqual(total.BuyRequests, otherRole.BuyRequests) {
 		t.Fatal(otherRole)
 	}
-	if _, err := chats.Messages(t.Context(), conversation.Actor{UserID: buyerID}, *paid.ChatConversationID, conversation.MessageFilter{Limit: 20}); err != nil {
+	page, err := chats.Messages(t.Context(), conversation.Actor{UserID: buyerID}, *paid.ChatConversationID, conversation.MessageFilter{Limit: 20})
+	if err != nil || len(page.Items) != 2 {
 		t.Fatal(err)
 	}
+	if card := checkCard(buyer, "buyer", sellerID, "scheduled", ""); card.UnreadCount != 2 {
+		t.Fatal(card)
+	}
+	chatJSON[map[string]int64](t, chatRequest(h, "PUT", fmt.Sprintf("%s/%d/read", chatsPath, *paid.ChatConversationID), fmt.Sprintf(`{"last_read_message_id":%d}`, page.Items[1].ID), buyer), 200)
 	if card := checkCard(buyer, "buyer", sellerID, "scheduled", ""); card.UnreadCount != 0 {
 		t.Fatal(card)
 	}

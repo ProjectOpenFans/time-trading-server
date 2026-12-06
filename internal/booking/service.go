@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/calendar"
-	"time-trading-server/internal/conversation/discussion"
+	"time-trading-server/internal/conversation/bookingroom"
 )
 
 type Service struct {
@@ -138,6 +138,9 @@ func (s *Service) Create(ctx context.Context, buyer int64, in Input) (Booking, e
 		if err != nil {
 			return err
 		}
+		if err := bookingroom.OpenNegotiations(ctx, conn, b.ID, buyer, in.SellerID, now); err != nil {
+			return err
+		}
 		result, err = s.load(ctx, conn, buyer, b.ID, now)
 		return err
 	})
@@ -193,12 +196,11 @@ func (s *Service) ConfirmPayment(ctx context.Context, actor, id, revision int64)
 		if b.Status != AwaitingPayment {
 			return ErrInvalidBookingState
 		}
-		chatID, err := discussion.Create(ctx, conn, b.BuyerID, b.SellerID, now)
-		if err != nil {
+		if err := bookingroom.OpenDiscussion(ctx, conn, id, b.BuyerID, b.SellerID, now); err != nil {
 			return err
 		}
-		return oneRow(conn.ExecContext(ctx, `UPDATE bookings SET state='paid',paid_at=?,chat_conversation_id=?,next_deadline_at=?,updated_at=?,revision=revision+1 WHERE id=?`,
-			now.UnixMicro(), chatID, b.LatestOffer.EndAt.Add(48*time.Hour).UnixMicro(), now.UnixMicro(), id))
+		return oneRow(conn.ExecContext(ctx, `UPDATE bookings SET state='paid',paid_at=?,next_deadline_at=?,updated_at=?,revision=revision+1 WHERE id=?`,
+			now.UnixMicro(), b.LatestOffer.EndAt.Add(48*time.Hour).UnixMicro(), now.UnixMicro(), id))
 	})
 }
 

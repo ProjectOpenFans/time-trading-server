@@ -78,6 +78,7 @@ type testSeed struct {
 		Listing *seedListing     `json:"listing"`
 	} `json:"accounts"`
 	Bookings []struct {
+		Key             string    `json:"key"`
 		Request         string    `json:"request"`
 		Buyer           string    `json:"buyer"`
 		Seller          string    `json:"seller"`
@@ -175,6 +176,7 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 			}
 		}
 	}
+	bookingSamples := make(map[string]booking.Booking)
 	for _, sample := range seed.Bookings {
 		buyer, seller := userIDs[sample.Buyer], userIDs[sample.Seller]
 		if buyer == 0 || seller == 0 {
@@ -224,6 +226,12 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 				return pageData{}, fmt.Errorf("pay test booking %q: %w", sample.Title, err)
 			}
 		}
+		if sample.Key != "" {
+			if _, exists := bookingSamples[sample.Key]; exists {
+				return pageData{}, fmt.Errorf("duplicate booking key %q", sample.Key)
+			}
+			bookingSamples[sample.Key] = b
+		}
 		examples.Bookings = append(examples.Bookings, b.Summary)
 	}
 	for _, account := range seed.Accounts {
@@ -243,20 +251,12 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		}
 	}
 	if conversations != nil {
-		for _, b := range examples.Bookings {
-			if b.ChatConversationID != nil {
-				_, err := conversations.Send(ctx, conversation.Actor{UserID: b.SellerID}, *b.ChatConversationID, conversation.SendInput{ClientMessageID: "meeting-point", Text: "准备好了，我们按合同约定的时间见。"})
-				if err != nil {
-					return pageData{}, err
-				}
-			}
-		}
 		catalog, err := agent.LoadCatalog(agent.NewRegistry(profiles, time.Now))
 		if err != nil {
 			return pageData{}, err
 		}
 		for _, sample := range seed.Conversations {
-			example, err := sample.create(ctx, conversations, requests, userIDs, catalog, now)
+			example, err := sample.create(ctx, conversations, requests, userIDs, bookingSamples, catalog, now)
 			if err != nil {
 				return pageData{}, fmt.Errorf("seed %s conversation for %s: %w", sample.Scene, sample.Owner, err)
 			}

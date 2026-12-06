@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"time-trading-server/internal/conversation/bookingroom"
 )
 
 type Writer interface {
@@ -46,7 +48,10 @@ func Booking(ctx context.Context, db Writer, buyer, seller int64, id *int64, sta
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO booking_contract_versions(booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,details,meeting_mode,created_at)
         VALUES(?,1,'broker',?,?,?,6000,?,'讨论约定主题','online',?)`, bookingID, start.Unix(), end.Unix(), int64(end.Sub(start)/time.Minute)*100, title, created.UnixMicro())
-	return bookingID, err
+	if err != nil {
+		return 0, err
+	}
+	return bookingID, bookingroom.OpenNegotiations(ctx, db, bookingID, buyer, seller, created)
 }
 
 func AcceptBoth(ctx context.Context, db Writer, id int64, now time.Time) error {

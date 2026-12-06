@@ -139,6 +139,9 @@ func TestBookingCalendarSnapshotsDuringWrites(t *testing.T) {
 	if err := s.CreateBookingEvents(ctx, tx, 1, 1, 2, "meeting", first, s.now()); err != nil {
 		t.Fatal(err)
 	}
+	if err := seedCalendarBooking(ctx, tx, 2, second, s.now()); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -153,13 +156,14 @@ func TestBookingCalendarSnapshotsDuringWrites(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, "UPDATE calendar_availabilities SET start_at=?,end_at=? WHERE id=?", start, end, record.ID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM bookings WHERE id=1"); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM calendar_events WHERE booking_id IN (1,2)"); err != nil {
 			return err
 		}
-		if err := seedCalendarBooking(ctx, tx, 1, slot, s.now()); err != nil {
-			return err
+		bookingID := int64(1)
+		if slot == second {
+			bookingID = 2
 		}
-		if err := s.CreateBookingEvents(ctx, tx, 1, 1, 2, "meeting", slot, s.now()); err != nil {
+		if err := s.CreateBookingEvents(ctx, tx, bookingID, 1, 2, "meeting", slot, s.now()); err != nil {
 			return err
 		}
 		return tx.Commit()

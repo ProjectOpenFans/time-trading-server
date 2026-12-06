@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"time-trading-server/internal/booking"
 	"time-trading-server/internal/statechange"
 )
 
@@ -32,8 +33,9 @@ func scanMessage(row scanner) (Message, error) {
 }
 
 type MessageFilter struct {
-	BeforeID, AfterID int64
-	Limit             int
+	BeforeID int64
+	AfterID  *int64
+	Limit    int
 }
 
 func readMessages(ctx context.Context, tx *sql.Tx, id int64, f MessageFilter) (MessagePage, error) {
@@ -43,7 +45,7 @@ func readMessages(ctx context.Context, tx *sql.Tx, id int64, f MessageFilter) (M
 		query += " AND id < ?"
 		args = append(args, f.BeforeID)
 	}
-	if f.AfterID > 0 {
+	if f.AfterID != nil {
 		query += " AND id > ? ORDER BY id ASC"
 		args = append(args, f.AfterID)
 	} else {
@@ -66,22 +68,25 @@ func readMessages(ctx context.Context, tx *sql.Tx, id int64, f MessageFilter) (M
 		}
 		page.Items = append(page.Items, m)
 	}
-	if f.AfterID == 0 {
+	if f.AfterID == nil {
 		slices.Reverse(page.Items)
 	}
 	return page, rows.Err()
 }
 
 func (s *Service) Messages(ctx context.Context, actor Actor, id int64, f MessageFilter) (MessagePage, error) {
-	if f.BeforeID < 0 || f.AfterID < 0 || f.BeforeID > 0 && f.AfterID > 0 || f.Limit < 1 || f.Limit > MaxLimit {
+	if f.BeforeID < 0 || (f.AfterID != nil && (*f.AfterID < 0 || f.BeforeID > 0)) || f.Limit < 1 || f.Limit > MaxLimit {
 		return MessagePage{}, ErrInvalid
+	}
+	if err := booking.ProcessDeadlines(ctx, s.db, s.now()); err != nil {
+		return MessagePage{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return MessagePage{}, err
 	}
 	defer tx.Rollback()
-	self, scene, err := viewer(ctx, tx, actor, id)
+	_, scene, err := viewer(ctx, tx, actor, id)
 	if err != nil {
 		return MessagePage{}, err
 	}
@@ -89,20 +94,14 @@ func (s *Service) Messages(ctx context.Context, actor Actor, id int64, f Message
 	if err != nil {
 		return MessagePage{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return MessagePage{}, err
+	if tradeScene(scene) {
+		room, err := s.readRoom(ctx, tx, id)
+		if err != nil {
+			return MessagePage{}, err
+		}
+		page.Room = &room
 	}
-	return page, s.markRead(ctx, scene, id, self.ID, page)
-}
-
-func (s *Service) markRead(ctx context.Context, scene string, id, participant int64, page MessagePage) error {
-	if scene != Discussion || len(page.Items) == 0 {
-		return nil
-	}
-	last := page.Items[len(page.Items)-1].ID
-	_, err := s.db.ExecContext(ctx, `UPDATE conversation_participants SET last_read_message_id=?
-        WHERE conversation_id=? AND id=? AND coalesce(last_read_message_id,0)<?`, last, id, participant, last)
-	return err
+	return commit(tx, page)
 }
 
 func lockConversation(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -174,7 +173,7 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE sender_participant_id = ? AND client_message_id = ?", self.ID, input.ClientMessageID))
 	created := errors.Is(err, sql.ErrNoRows)
 	if created {
-		if err := requireWritable(ctx, tx, id); err != nil {
+		if err := s.requireWritable(ctx, tx, id); err != nil {
 			return savedMessage{}, err
 		}
 		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID}, ReplyContent{Text: input.Text})
@@ -195,11 +194,11 @@ const (
 	retryReply
 )
 
-func replyForInput(ctx context.Context, tx *sql.Tx, id, messageID int64, mode replyMode) (*Message, error) {
+func (s *Service) replyForInput(ctx context.Context, tx *sql.Tx, id, messageID int64, mode replyMode) (*Message, error) {
 	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id = ? AND reply_to_id = ?", id, messageID))
 	if errors.Is(err, sql.ErrNoRows) {
 		if mode == retryReply {
-			if err := requireWritable(ctx, tx, id); err != nil {
+			if err := s.requireWritable(ctx, tx, id); err != nil {
 				return nil, err
 			}
 			return nil, checkRetryCurrent(ctx, tx, id, messageID)
@@ -283,7 +282,7 @@ func (s *Service) Retry(ctx context.Context, actor Actor, id, messageID int64) (
 	if err != nil {
 		return SendResult{}, err
 	}
-	reply, err := replyForInput(ctx, tx, id, m.ID, retryReply)
+	reply, err := s.replyForInput(ctx, tx, id, m.ID, retryReply)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -306,7 +305,7 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 	if err != nil {
 		return SendResult{}, err
 	}
-	reply, err := replyForInput(ctx, tx, id, m.ID, mode)
+	reply, err := s.replyForInput(ctx, tx, id, m.ID, mode)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -339,14 +338,14 @@ func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyRep
 	if err != nil {
 		return Message{}, err
 	}
-	existing, err := replyForInput(ctx, tx, id, messageID, mode)
+	existing, err := s.replyForInput(ctx, tx, id, messageID, mode)
 	if err != nil {
 		return Message{}, err
 	}
 	if existing != nil {
 		return commit(tx, *existing)
 	}
-	if err := requireWritable(ctx, tx, id); err != nil {
+	if err := s.requireWritable(ctx, tx, id); err != nil {
 		return Message{}, err
 	}
 	if apply == nil {
