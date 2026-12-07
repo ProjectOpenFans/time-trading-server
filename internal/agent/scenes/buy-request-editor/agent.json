@@ -9,37 +9,54 @@
     "preview_buy_pricing"
   ],
   "input": {
-    "type": "string"
+    "type": "string",
+    "title": "买家消息",
+    "description": "买家本轮发送的对话文本。"
   },
   "output": {
     "type": "object",
+    "title": "买家经纪人回复与草稿变更",
     "properties": {
       "reply": {
         "type": "string",
+        "title": "给买家的回复",
+        "description": "面向买家的完整中文回复。",
         "minLength": 1
       },
       "pricing": {
         "type": "object",
+        "title": "定价变更",
+        "description": "本轮买家明确修改的定价字段；未改动时省略。",
         "properties": {
           "duration_minutes": {
             "type": "integer",
+            "title": "预计时长（分钟）",
             "minimum": 1,
             "description": "本轮买家明确输入的整分钟数。"
           },
           "hourly_rate_cents": {
             "type": "integer",
+            "title": "预期时价（分/小时）",
             "minimum": 1,
             "description": "本轮买家明确输入的人民币分/小时。"
           },
           "expected_total_price_cents": {
             "type": "integer",
+            "title": "预期总预算（分）",
             "minimum": 1,
             "description": "本轮买家明确输入的总预算，单位人民币分。"
           },
           "basis": {
             "type": "array",
+            "title": "价格计算依据",
             "items": {
-              "type": "string"
+              "type": "string",
+              "title": "定价字段名",
+              "enum": [
+                "hourly_rate_cents",
+                "duration_minutes",
+                "expected_total_price_cents"
+              ]
             },
             "minItems": 1,
             "maxItems": 2,
@@ -47,8 +64,16 @@
           },
           "clear_fields": {
             "type": "array",
+            "title": "需清空的定价字段",
+            "description": "买家明确要求清空的定价字段名列表。",
             "items": {
-              "type": "string"
+              "type": "string",
+              "title": "定价字段名",
+              "enum": [
+                "hourly_rate_cents",
+                "duration_minutes",
+                "expected_total_price_cents"
+              ]
             }
           }
         },
@@ -57,17 +82,26 @@
       },
       "time_selection": {
         "type": "object",
+        "title": "时间选择变更",
+        "description": "本轮修改候选时间窗口或打开日期卡时填写；未涉及时省略。",
         "properties": {
           "time_windows": {
             "type": "array",
+            "title": "候选时间窗口",
+            "description": "RFC3339 含时区的候选时段列表，空列表表示主动清空。",
             "items": {
               "type": "object",
+              "title": "时间窗口",
               "properties": {
                 "start_at": {
-                  "type": "string"
+                  "type": "string",
+                  "title": "开始时间",
+                  "description": "RFC3339 格式，含时区偏移。"
                 },
                 "end_at": {
-                  "type": "string"
+                  "type": "string",
+                  "title": "结束时间",
+                  "description": "RFC3339 格式，含时区偏移。"
                 }
               },
               "required": [
@@ -83,29 +117,58 @@
       },
       "draft_changes": {
         "type": "object",
+        "title": "求购单草稿变更",
+        "description": "本轮买家明确修改的求购单基本信息；未改动时省略。",
         "properties": {
           "title": {
-            "type": "string"
+            "type": "string",
+            "title": "求购标题",
+            "description": "简短概括本次交流或约见目的。"
           },
           "details": {
-            "type": "string"
+            "type": "string",
+            "title": "需求详情",
+            "description": "具体想交流或请教的内容说明。"
           },
           "counterparty_requirements": {
-            "type": "string"
+            "type": "string",
+            "title": "对手方要求",
+            "description": "开放单中买家对理想卖家背景或经历的要求。"
           },
           "meeting_mode": {
-            "type": "string"
+            "type": "string",
+            "title": "交易方式",
+            "description": "online 表示线上，offline 表示线下。",
+            "enum": [
+              "online",
+              "offline"
+            ]
           },
           "location": {
-            "type": "string"
+            "type": "string",
+            "title": "线下地点",
+            "description": "线下约见的具体城市或地点说明。"
           },
           "private_notes": {
-            "type": "string"
+            "type": "string",
+            "title": "买家私密备注",
+            "description": "仅买家与经纪人可见的内部备注，不向卖家公开。"
           },
           "clear_fields": {
             "type": "array",
+            "title": "需清空的草稿字段",
+            "description": "买家明确要求清空的草稿字段名列表。",
             "items": {
-              "type": "string"
+              "type": "string",
+              "title": "草稿字段名",
+              "enum": [
+                "title",
+                "details",
+                "counterparty_requirements",
+                "meeting_mode",
+                "location",
+                "private_notes"
+              ]
             }
           }
         },

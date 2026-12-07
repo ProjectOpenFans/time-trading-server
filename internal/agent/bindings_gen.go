@@ -25,7 +25,7 @@ type BookingNegotiationOutput struct {
 }
 
 func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiationInput) (BookingNegotiationOutput, error) {
-	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "5059dd43ad5cf219b3cd5fbf3106f4fc4f3ced096d6033068e300afcf7845ee7", input)
+	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "7d448820ed8406bdaa687595f9cbbd559092a8ee0d8f2c5f540da4a32788b53a", input)
 }
 
 type BuyRequestEditorInput = string
@@ -57,7 +57,7 @@ type BuyRequestEditorOutput struct {
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "964f2236f7181df18ab72e9c3a62a94eb32d95d15dab56c0efb755e45bc28448", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "52e9d18298708c98f29c769ff79bd2f335c7970b4c9ba175652fd773cfd7af11", input)
 }
 
 type HourlyValuationInput struct {
@@ -70,7 +70,7 @@ type HourlyValuationOutput struct {
 }
 
 func (c *Client) HourlyValuation(ctx context.Context, input HourlyValuationInput) (HourlyValuationOutput, error) {
-	return callAgent[HourlyValuationOutput](ctx, c, "hourly-valuation", "c2a360c9a260d6724a1c0537d8b7ca5589dbbcda8c58cb0e13f9be3493dbd33a", input)
+	return callAgent[HourlyValuationOutput](ctx, c, "hourly-valuation", "f7c56de9ba5841f3f394be4feca0c4e0a339496953d8a66922f5161b227d6044", input)
 }
 
 type PlatformSupportInput = string
@@ -78,7 +78,7 @@ type PlatformSupportInput = string
 type PlatformSupportOutput = string
 
 func (c *Client) PlatformSupport(ctx context.Context, input PlatformSupportInput) (PlatformSupportOutput, error) {
-	return callAgent[PlatformSupportOutput](ctx, c, "platform-support", "9db55820c767e5c3e5f5ccd4ba175dd48ce5976efe011e96a674e28f85e8a253", input)
+	return callAgent[PlatformSupportOutput](ctx, c, "platform-support", "f67f97336be3bde1a52388900644fce3afabd96648f0031fb778b1efff7bff28", input)
 }
 
 type SellerProfileEditorInput = string
@@ -105,5 +105,5 @@ type SellerProfileEditorOutput struct {
 }
 
 func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
-	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "a7891aca80c73fa8cf032d5793f6ccd5fe5b53e0872d577b4009498262a6d66f", input)
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "837c0070fd99f899ee608955f50604d9dfb9566f324c88d8a761edd3c2ed203d", input)
 }

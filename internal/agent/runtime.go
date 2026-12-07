@@ -158,7 +158,7 @@ func finalOutput(schema Schema, content *string) (Output, error) {
 		if !utf8.ValidString(*content) || strings.TrimSpace(*content) == "" {
 			return Output{}, ErrInvalidOutput
 		}
-		if err := withinLength("output", utf8.RuneCountInString(*content), schema.MinLength, schema.MaxLength); err != nil {
+		if err := schema.checkString("output", *content); err != nil {
 			return Output{}, &ContractError{ErrInvalidOutput, err}
 		}
 		return Output{Type: "text", Text: *content}, nil
@@ -194,7 +194,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 			return RunResult{}, &ContractError{ErrInvalidRequest, err}
 		}
 		input = string(raw)
-	} else if err := withinLength("input", utf8.RuneCountInString(input), s.config.Input.MinLength, s.config.Input.MaxLength); err != nil {
+	} else if err := s.config.Input.checkString("input", input); err != nil {
 		return RunResult{}, &ContractError{ErrInvalidRequest, err}
 	}
 	if s.config.SingleTurn {

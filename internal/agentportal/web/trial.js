@@ -253,7 +253,7 @@ export function createTrial(source) {
       const result = await api("/api/conversations", "POST", body);
       if (active) active.question = question.value;
       active = {id: result.id, system: result.system, singleTurn: result.single_turn, scene: body.scene_id, question: "", turns: [],
-        form: result.input.type === "object" ? inputForm(result.input) : null};
+        form: inputForm(result.input)};
       sessions.push(active);
       question.value = "";
       byID("trial-setup").open = false;
@@ -274,12 +274,12 @@ export function createTrial(source) {
     let message;
     try {
       message = session.form ? session.form.read() : question.value;
-      if (typeof message === "string" && !message.trim()) return;
+      if (!session.form && !message.trim()) return;
     } catch (error) {
       source.notify(error.message, true); return;
     }
     source.notify("");
-    const turn = {message: session.form ? printJSON(message) : message, waiting: true};
+    const turn = {message: typeof message === "string" ? message : printJSON(message), waiting: true};
     session.turns.push(turn);
     question.value = "";
     pending = new AbortController();

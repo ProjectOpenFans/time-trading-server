@@ -34,7 +34,7 @@ export function makeDraft(kind, resource) {
 export function sceneValue(draft) {
   const config = cloneJSON(draft.config);
   config.id = draft.id;
-  for (const key of draft.editedContracts) config[key] = schemaValue(draft.contracts[key]);
+  for (const key of draft.editedContracts) config[key] = schemaValue(draft.contracts[key], key);
   if (draft.paramsEdited) {
     if (draft.params.trim()) config.model_params = parseJSON(draft.params, "模型参数", true);
     else delete config.model_params;

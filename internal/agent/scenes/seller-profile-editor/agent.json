@@ -8,28 +8,39 @@
     "get_my_availability"
   ],
   "input": {
-    "type": "string"
+    "type": "string",
+    "title": "卖家消息",
+    "description": "卖家本轮发送的对话文本。"
   },
   "output": {
     "type": "object",
+    "title": "卖家经纪人回复与资料暂存变更",
     "properties": {
       "reply": {
         "type": "string",
+        "title": "给卖家的回复",
+        "description": "面向卖家的完整中文回复。",
         "minLength": 1
       },
       "tag_changes": {
         "type": "object",
+        "title": "公开标签变更",
+        "description": "对卖家公开技能或服务标签的增删；未改动时省略。",
         "properties": {
           "add": {
             "type": "array",
+            "title": "新增标签",
             "items": {
-              "type": "string"
+              "type": "string",
+              "title": "标签"
             }
           },
           "remove": {
             "type": "array",
+            "title": "移除标签",
             "items": {
-              "type": "string"
+              "type": "string",
+              "title": "标签"
             }
           }
         },
@@ -38,26 +49,54 @@
       },
       "availability_changes": {
         "type": "array",
+        "title": "开放时段变更",
+        "description": "按顺序执行的开放记录增删改操作列表；未改动时省略。",
         "items": {
           "type": "object",
+          "title": "单条时段操作",
           "properties": {
             "op": {
-              "type": "string"
+              "type": "string",
+              "title": "操作类型",
+              "description": "add 新增，update 更新，remove 移除。",
+              "enum": [
+                "add",
+                "update",
+                "remove"
+              ]
             },
             "id": {
-              "type": "integer"
+              "type": "integer",
+              "title": "记录 ID",
+              "description": "update 或 remove 时必填；已有记录为正整数，暂存新增记录为 preview 中的负整数。"
             },
             "scope": {
-              "type": "string"
+              "type": "string",
+              "title": "生效范围",
+              "description": "once 仅单次记录，series 整组每周重复规则；操作周规则时须填 series。",
+              "enum": [
+                "once",
+                "series"
+              ]
             },
             "start_at": {
-              "type": "string"
+              "type": "string",
+              "title": "开始时间",
+              "description": "RFC3339 格式，含时区偏移。"
             },
             "end_at": {
-              "type": "string"
+              "type": "string",
+              "title": "结束时间",
+              "description": "RFC3339 格式，含时区偏移。"
             },
             "repeat": {
-              "type": "string"
+              "type": "string",
+              "title": "重复类型",
+              "description": "weekly 表示每周重复，空字符串表示单次不重复。",
+              "enum": [
+                "",
+                "weekly"
+              ]
             }
           },
           "required": [
@@ -68,14 +107,38 @@
       },
       "date_overrides": {
         "type": "array",
+        "title": "具体日期例外",
+        "description": "针对具体日期区间的临时开放或关闭设置；未改动时省略。",
         "items": {
           "type": "object",
+          "title": "日期例外条目",
           "properties": {
-            "start_at": {"type": "string"},
-            "end_at": {"type": "string"},
-            "state": {"type": "string", "description": "available 开放，unavailable 关闭，inherit 恢复原排班"}
+            "start_at": {
+              "type": "string",
+              "title": "开始时间",
+              "description": "RFC3339 格式，含时区偏移。"
+            },
+            "end_at": {
+              "type": "string",
+              "title": "结束时间",
+              "description": "RFC3339 格式，含时区偏移。"
+            },
+            "state": {
+              "type": "string",
+              "title": "例外状态",
+              "description": "available 开放，unavailable 关闭，inherit 恢复原排班。",
+              "enum": [
+                "available",
+                "unavailable",
+                "inherit"
+              ]
+            }
           },
-          "required": ["start_at", "end_at", "state"],
+          "required": [
+            "start_at",
+            "end_at",
+            "state"
+          ],
           "additionalProperties": false
         }
       }

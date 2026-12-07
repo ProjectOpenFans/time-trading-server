@@ -126,3 +126,84 @@ func TestIntegerPrecision(t *testing.T) {
 		}
 	}
 }
+
+func TestSceneTextEnumsRejectBlankOptions(t *testing.T) {
+	for _, side := range []string{"input", "output"} {
+		for _, value := range []string{"", " \t\n", "\u3000"} {
+			files := catalogFiles(t)
+			changeConfig(t, files, sceneFile, map[string]any{side: Schema{Type: "string", Enum: []string{"ok", value}}})
+			_, err := LoadCatalogFromFS(files, NewRegistry(nil, nil))
+			if err == nil || !strings.Contains(err.Error(), side+".enum") {
+				t.Errorf("%s accepted blank enum option %q or lost its path: %v", side, value, err)
+			}
+		}
+	}
+}
+
+func TestSchemaTitleAndEnumValidation(t *testing.T) {
+	for _, invalid := range []string{
+		`{"type":"string","title":null}`,
+		`{"type":"string","title":123}`,
+		`{"type":"string","enum":null}`,
+		`{"type":"string","enum":[]}`,
+		`{"type":"string","enum":["online","online"]}`,
+		`{"type":"string","enum":[null]}`,
+		`{"type":"string","enum":[1]}`,
+		`{"type":"string","enum":"online"}`,
+		`{"type":"string","minLength":3,"enum":["ok","yes"]}`,
+		`{"type":"string","maxLength":2,"enum":["ok","yes"]}`,
+		`{"type":"integer","enum":["1"]}`,
+		`{"type":"object","enum":["a"]}`,
+	} {
+		files := catalogFiles(t)
+		changeConfig(t, files, sceneFile, map[string]any{"input": json.RawMessage(invalid)})
+		if _, err := LoadCatalogFromFS(files, NewRegistry(nil, nil)); err == nil {
+			t.Errorf("accepted invalid schema %s", invalid)
+		}
+	}
+
+	schemas := map[string]any{
+		"input": json.RawMessage(`{"type":"string","title":"操作指令","enum":["go","stop"]}`),
+		"output": json.RawMessage(`{
+			"type":"object","title":"结果","additionalProperties":false,
+			"properties":{
+				"mode":{"type":"string","title":"方式","enum":["online","offline"]},
+				"repeat":{"type":"string","title":"重复","enum":["","weekly"]},
+				"clear_fields":{"type":"array","items":{"type":"string","enum":["title","details"]}}
+			}
+		}`),
+	}
+	model := &scriptedModel{replies: []llm.Result{
+		reply(llm.FinishStop, `{"mode":"hybrid"}`),
+		reply(llm.FinishStop, `{"clear_fields":["title","unknown"]}`),
+		reply(llm.FinishStop, `{"mode":"online","repeat":"","clear_fields":["title"]}`),
+	}}
+	r := testRuntime(t, NewRegistry(nil, nil), model, "enum test", schemas)
+	system, err := r.catalog.SystemPrompt(supportID)
+	if err != nil || !strings.Contains(system, `"title":"操作指令"`) || !strings.Contains(system, `"enum":["go","stop"]`) {
+		t.Fatalf("system prompt missing string title/enum: %s %v", system, err)
+	}
+	if _, err := r.Run(t.Context(), supportID, Actor{}, nil, "invalid"); !errors.Is(err, ErrInvalidRequest) || !strings.Contains(err.Error(), "input") {
+		t.Fatalf("expected top-level input enum error, got %v", err)
+	}
+	for _, wantPath := range []string{"output.mode", "output.clear_fields[1]"} {
+		if _, err := r.Run(t.Context(), supportID, Actor{}, nil, "go"); !errors.Is(err, ErrInvalidOutput) || !strings.Contains(err.Error(), wantPath) {
+			t.Fatalf("want %s error, got %v", wantPath, err)
+		}
+	}
+	res, err := r.Run(t.Context(), supportID, Actor{}, nil, "stop")
+	if err != nil || string(res.Output.JSON) != `{"clear_fields":["title"],"mode":"online","repeat":""}` {
+		t.Fatalf("valid enum output failed: %+v %v", res, err)
+	}
+
+	topText := &scriptedModel{replies: []llm.Result{reply(llm.FinishStop, "maybe"), reply(llm.FinishStop, "yes")}}
+	textRuntime := testRuntime(t, NewRegistry(nil, nil), topText, "yes or no", map[string]any{
+		"output": json.RawMessage(`{"type":"string","title":"结论","enum":["yes","no"]}`),
+	})
+	if _, err := textRuntime.Run(t.Context(), supportID, Actor{}, nil, "hi"); !errors.Is(err, ErrInvalidOutput) || !strings.Contains(err.Error(), "output") {
+		t.Fatalf("expected top-level output enum error, got %v", err)
+	}
+	if res, err := textRuntime.Run(t.Context(), supportID, Actor{}, nil, "hi"); err != nil || res.Output.Text != "yes" {
+		t.Fatalf("valid top-level output enum failed: %+v %v", res, err)
+	}
+}

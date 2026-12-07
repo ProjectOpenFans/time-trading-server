@@ -14,7 +14,9 @@ import (
 
 type Schema struct {
 	Type                 string            `json:"type"`
+	Title                string            `json:"title,omitempty"`
 	Description          string            `json:"description,omitempty"`
+	Enum                 []string          `json:"enum,omitempty"`
 	Properties           map[string]Schema `json:"properties,omitempty"`
 	Required             []string          `json:"required,omitempty"`
 	AdditionalProperties *bool             `json:"additionalProperties,omitempty"`
@@ -43,11 +45,16 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 			if _, err := ToolArguments(string(raw)); err != nil {
 				return fmt.Errorf("Schema.properties 需要字段名唯一的 JSON 对象")
 			}
+		case "enum":
+			var values []*string
+			if raw[0] != '[' || json.Unmarshal(raw, &values) != nil || slices.Contains(values, nil) {
+				return fmt.Errorf("Schema.enum 需要字符串数组")
+			}
 		case "minimum", "maximum":
 			if raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
 				return fmt.Errorf("Schema.%s 需要 JSON 数值", key)
 			}
-		case "type", "description", "required", "additionalProperties", "items", "minLength", "maxLength", "minItems", "maxItems":
+		case "type", "title", "description", "required", "additionalProperties", "items", "minLength", "maxLength", "minItems", "maxItems":
 		default:
 			return fmt.Errorf("不支持的 Schema 属性 %q", key)
 		}
@@ -72,10 +79,25 @@ func GoName(name string) (string, error) {
 	return result.String(), nil
 }
 
+func (s Schema) checkRoot(path string) error {
+	if s.Type != "string" && s.Type != "object" {
+		return fmt.Errorf("%s 需要 string 或 object 类型", path)
+	}
+	if err := s.check(path); err != nil {
+		return err
+	}
+	for _, value := range s.Enum {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("%s.enum: 顶层文本可选值不能为空或纯空白", path)
+		}
+	}
+	return nil
+}
+
 func (s Schema) check(path string) error {
 	if s.Type != "object" && (s.Properties != nil || s.Required != nil || s.AdditionalProperties != nil) ||
 		s.Type != "array" && (s.Items != nil || s.MinItems != nil || s.MaxItems != nil) ||
-		s.Type != "string" && (s.MinLength != nil || s.MaxLength != nil) ||
+		s.Type != "string" && (s.Enum != nil || s.MinLength != nil || s.MaxLength != nil) ||
 		s.Type != "number" && s.Type != "integer" && (s.Minimum != nil || s.Maximum != nil) {
 		return fmt.Errorf("%s: 字段约束与类型 %q 不匹配", path, s.Type)
 	}
@@ -109,7 +131,22 @@ func (s Schema) check(path string) error {
 		}
 		return checkLengths(path, s.MinItems, s.MaxItems)
 	case "string":
-		return checkLengths(path, s.MinLength, s.MaxLength)
+		if err := checkLengths(path, s.MinLength, s.MaxLength); err != nil {
+			return err
+		}
+		if s.Enum != nil {
+			if len(s.Enum) == 0 {
+				return fmt.Errorf("%s.enum: 至少需要一个可选值", path)
+			}
+			for i, item := range s.Enum {
+				if slices.Contains(s.Enum[:i], item) {
+					return fmt.Errorf("%s.enum: 重复的可选值 %q", path, item)
+				}
+				if err := withinLength(path+".enum", utf8.RuneCountInString(item), s.MinLength, s.MaxLength); err != nil {
+					return err
+				}
+			}
+		}
 	case "integer", "number":
 		for _, bound := range []*json.Number{s.Minimum, s.Maximum} {
 			if bound != nil && decimal(*bound) == nil {
@@ -212,7 +249,7 @@ func (s Schema) value(raw json.RawMessage, path string) (json.RawMessage, error)
 		if raw[0] != '"' || json.Unmarshal(raw, &value) != nil {
 			break
 		}
-		return raw, withinLength(path, utf8.RuneCountInString(value), s.MinLength, s.MaxLength)
+		return raw, s.checkString(path, value)
 	case "boolean":
 		if bytes.Equal(raw, []byte("true")) || bytes.Equal(raw, []byte("false")) {
 			return raw, nil
@@ -237,6 +274,16 @@ func (s Schema) value(raw json.RawMessage, path string) (json.RawMessage, error)
 		return raw, nil
 	}
 	return nil, fmt.Errorf("%s: 需要 %s 类型", path, s.Type)
+}
+
+func (s Schema) checkString(path, value string) error {
+	if err := withinLength(path, utf8.RuneCountInString(value), s.MinLength, s.MaxLength); err != nil {
+		return err
+	}
+	if len(s.Enum) > 0 && !slices.Contains(s.Enum, value) {
+		return fmt.Errorf("%s: 值不在允许范围内", path)
+	}
+	return nil
 }
 
 func withinLength(path string, n int, min, max *int) error {

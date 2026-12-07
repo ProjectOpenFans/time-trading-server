@@ -3,29 +3,103 @@
   "system_prompt": "system.txt",
   "skills": [],
   "tools": [],
-  "input": {"type":"string"},
+  "input": {
+    "type": "string",
+    "title": "谈判消息",
+    "description": "当前用户发给私有谈判经纪人的文本。"
+  },
   "output": {
-    "type":"object",
-    "properties":{
-      "reply":{"type":"string","minLength":1},
-      "changes":{
-        "type":"object",
-        "properties":{
-          "title":{"type":"string"},
-          "details":{"type":"string"},
-          "start_at":{"type":"string"},
-          "end_at":{"type":"string"},
-          "hourly_rate_cents":{"type":"integer","minimum":1},
-          "meeting_mode":{"type":"string"},
-          "location":{"type":"string","description":"线下地点。明确清空时传空字符串。"},
-          "attachments":{"type":"array","maxItems":9,"items":{
-            "type":"object","properties":{"name":{"type":"string"},"url":{"type":"string"},"size_bytes":{"type":"integer","minimum":0}},
-            "required":["name","url","size_bytes"],"additionalProperties":false
-          }}
+    "type": "object",
+    "title": "谈判经纪人回复与合同草稿建议",
+    "properties": {
+      "reply": {
+        "type": "string",
+        "title": "给当前用户的回复",
+        "description": "面向当前用户的中文完整回答。",
+        "minLength": 1
+      },
+      "changes": {
+        "type": "object",
+        "title": "合同草稿修改建议",
+        "description": "仅在 negotiating 状态且用户要求改写条款时填写，包含本次要修改的字段。",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "合同标题"
+          },
+          "details": {
+            "type": "string",
+            "title": "合同详情"
+          },
+          "start_at": {
+            "type": "string",
+            "title": "开始时间",
+            "description": "RFC3339 格式，含时区偏移。"
+          },
+          "end_at": {
+            "type": "string",
+            "title": "结束时间",
+            "description": "RFC3339 格式，含时区偏移。"
+          },
+          "hourly_rate_cents": {
+            "type": "integer",
+            "title": "时价（分/小时）",
+            "description": "人民币分/小时。",
+            "minimum": 1
+          },
+          "meeting_mode": {
+            "type": "string",
+            "title": "会面方式",
+            "description": "online 表示线上，offline 表示线下。",
+            "enum": [
+              "online",
+              "offline"
+            ]
+          },
+          "location": {
+            "type": "string",
+            "title": "线下地点",
+            "description": "线下地点。明确清空时传空字符串。"
+          },
+          "attachments": {
+            "type": "array",
+            "title": "附件列表",
+            "description": "最多 9 个附件，只能使用用户提供的文件信息。",
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "title": "附件",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "title": "文件名"
+                },
+                "url": {
+                  "type": "string",
+                  "title": "文件链接"
+                },
+                "size_bytes": {
+                  "type": "integer",
+                  "title": "文件大小（字节）",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "name",
+                "url",
+                "size_bytes"
+              ],
+              "additionalProperties": false
+            }
+          }
         },
-        "required":[],"additionalProperties":false
+        "required": [],
+        "additionalProperties": false
       }
     },
-    "required":["reply"],"additionalProperties":false
+    "required": [
+      "reply"
+    ],
+    "additionalProperties": false
   }
 }

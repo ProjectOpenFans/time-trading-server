@@ -9,9 +9,13 @@
     "get_self_profile"
   ],
   "input": {
-    "type": "string"
+    "type": "string",
+    "title": "用户提问",
+    "description": "用户发给平台客服的消息文本。"
   },
   "output": {
-    "type": "string"
+    "type": "string",
+    "title": "客服回复",
+    "description": "给用户的简明中文回复文本。"
   }
 }

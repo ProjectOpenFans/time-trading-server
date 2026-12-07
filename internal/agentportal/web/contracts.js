@@ -21,15 +21,27 @@ export function schemaDraft(schema) {
   };
 }
 
-export function schemaValue(node) {
-  const value = {...node.settings};
+function enumProblem({type, enum: values}) {
+  if (values === undefined) return "";
+  if (type !== "string") return "只有文本字段可以设置可选值。";
+  if (!Array.isArray(values) || !values.length || values.some(item => typeof item !== "string")) {
+    return "可选值需要由字符串组成的非空数组。";
+  }
+  if (new Set(values).size !== values.length) return "可选值不能重复。";
+  return "";
+}
+
+export function schemaValue(node, path) {
+  const value = cloneJSON(node.settings);
+  const problem = enumProblem(value);
+  if (problem) throw new Error(path + ".enum · " + problem);
   for (const [key, label] of limits[value.type] || []) {
     if (!Object.hasOwn(node.bounds, key)) continue;
     const raw = node.bounds[key];
     if (!raw.trim()) delete value[key];
     else value[key] = parseJSON(raw, label);
   }
-  if (value.type === "array") value.items = schemaValue(node.item);
+  if (value.type === "array") value.items = schemaValue(node.item, path + ".items");
   if (value.type === "object") {
     value.properties = Object.create(null);
     const required = [];
@@ -37,7 +49,7 @@ export function schemaValue(node) {
       if (!entry.name || Object.hasOwn(value.properties, entry.name)) {
         throw new Error("请填写唯一的契约字段名。");
       }
-      value.properties[entry.name] = schemaValue(entry.node);
+      value.properties[entry.name] = schemaValue(entry.node, path + "." + entry.name);
       if (entry.required) required.push(entry.name);
     }
     if (required.length) value.required = required;
@@ -50,12 +62,37 @@ export function contractEditor(label, root, changed) {
   function update() {
     container.replaceChildren(draw(root, label, true));
   }
+  function enumEditor(settings, top) {
+    const list = stack();
+    function render() {
+      list.replaceChildren();
+      (settings.enum ?? []).forEach((item, index) => {
+        const control = input(item, value => {
+          settings.enum[index] = value; changed();
+        }, {spellcheck: "false", placeholder: top ? "填写非空文本" : "留空表示空字符串"});
+        list.append(el("div", {class: "contract-list-row"}, control, button("移除", () => {
+          settings.enum.splice(index, 1);
+          if (!settings.enum.length) delete settings.enum;
+          changed(); render();
+        }, "small quiet")));
+      });
+    }
+    render();
+    return stack(
+      el("div", {class: "section-heading"}, el("span", {class: "field-label"}, "可选值（enum）"),
+        button("添加可选值", () => {
+          (settings.enum ??= []).push(""); changed(); render();
+        }, "small")),
+      list
+    );
+  }
   function draw(node, title, top = false) {
     const settings = node.settings;
     const options = top ? types.slice(0, 2) : types;
     const choose = select(options, settings.type, type => {
       node.settings = {type};
       node.bounds = {};
+      if (settings.title) node.settings.title = settings.title;
       if (settings.description) node.settings.description = settings.description;
       node.fields = [];
       node.item = type === "array" ? schemaDraft({type:"string"}) : null;
@@ -67,13 +104,23 @@ export function contractEditor(label, root, changed) {
       if (value === "") delete settings[key]; else settings[key] = value;
       changed();
     };
-    const more = stack(field("说明", input(settings.description || "", value => edit("description", value))));
+    const more = stack(
+      field("中文名称", input(settings.title || "", value => edit("title", value))),
+      field("说明", input(settings.description || "", value => edit("description", value)))
+    );
     for (const [key, name] of limits[settings.type] || []) {
       const saved = settings[key] == null ? "" : JSON.stringify(settings[key]);
       const control = input(node.bounds[key] ?? saved, value => {
         node.bounds[key] = value; changed();
       }, {inputmode:signed(key) ? "decimal" : "numeric"});
       more.append(field(name, control));
+    }
+    const problem = enumProblem(settings);
+    if (problem) {
+      body.append(el("p", {class:"local-error"}, problem + " 当前 enum 为 " + JSON.stringify(settings.enum)),
+        button("移除无效枚举", () => { delete settings.enum; changed(); update(); }, "small quiet"));
+    } else if (settings.type === "string") {
+      more.append(enumEditor(settings, top));
     }
     if (settings.type === "object") {
       for (const entry of node.fields) {
@@ -113,6 +160,7 @@ export function numberInputConstraints(schema) {
 }
 
 export function inputForm(schema) {
+  if (schema.type === "string" && !schema.enum) return null;
   function build(s, label) {
     const controls = stack();
     let read;
@@ -164,6 +212,10 @@ export function inputForm(schema) {
       } else if (s.type === "number" || s.type === "integer") {
         control = input("", () => {}, {type:"number", required:true, ...numberInputConstraints(s)});
         read = () => parseJSON(control.value, label);
+      } else if (Array.isArray(s.enum) && s.enum.length > 0) {
+        control = select([["","请选择"], ...s.enum.map((value, i) => [String(i), value === "" ? "（空字符串）" : value])], "", () => {});
+        control.required = true;
+        read = () => s.enum[control.selectedIndex - 1];
       } else {
         control = input("", () => {});
         read = () => control.value;
@@ -171,7 +223,8 @@ export function inputForm(schema) {
       control.setAttribute("aria-label", label);
       controls.append(control);
     }
-    const element = el("fieldset", {class:"contract-field"}, el("legend", {}, label), controls);
+    const heading = s.title ? label + " · " + s.title : label;
+    const element = el("fieldset", {class:"contract-field"}, el("legend", {}, heading), controls);
     return {element, read};
   }
   return build(schema, "本轮输入");

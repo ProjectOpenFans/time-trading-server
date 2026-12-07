@@ -6,12 +6,15 @@
   "tools": [],
   "input": {
     "type": "object",
+    "title": "卖家标签输入",
     "properties": {
       "tags": {
         "type": "array",
+        "title": "公开标签",
         "description": "卖家当前的完整标签，每条标签单独填写。",
         "items": {
-          "type": "string"
+          "type": "string",
+          "title": "标签"
         }
       }
     },
@@ -22,14 +25,17 @@
   },
   "output": {
     "type": "object",
+    "title": "指导时薪估价结果",
     "properties": {
       "suggested_hourly_rate_cents": {
         "type": "integer",
+        "title": "建议时薪（分/小时）",
         "minimum": 0,
         "description": "建议时薪，单位为人民币分/小时。"
       },
       "explanation": {
         "type": "string",
+        "title": "估价说明",
         "minLength": 1,
         "description": "给卖家的估价说明。"
       }

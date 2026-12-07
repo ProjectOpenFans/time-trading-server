@@ -261,10 +261,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 		name   string
 		schema Schema
 	}{{"input", cfg.Input}, {"output", cfg.Output}} {
-		if entry.schema.Type != "string" && entry.schema.Type != "object" {
-			return nil, fmt.Errorf("agent.json: %s 需要 string 或 object 类型", entry.name)
-		}
-		if err := entry.schema.check(entry.name); err != nil {
+		if err := entry.schema.checkRoot(entry.name); err != nil {
 			return nil, fmt.Errorf("agent.json: %w", err)
 		}
 	}
@@ -314,7 +311,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 		title  string
 		schema Schema
 	}{{"输入", cfg.Input}, {"输出", cfg.Output}} {
-		if part.schema.Type == "object" || part.schema.Description != "" || part.schema.MinLength != nil || part.schema.MaxLength != nil {
+		if part.schema.Type == "object" || part.schema.Title != "" || part.schema.Description != "" || len(part.schema.Enum) > 0 || part.schema.MinLength != nil || part.schema.MaxLength != nil {
 			data, err := json.Marshal(part.schema)
 			if err != nil {
 				return nil, err
