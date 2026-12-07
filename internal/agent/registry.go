@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -17,8 +16,6 @@ type Actor struct {
 	UserID int64
 }
 
-type contextProvider func(context.Context, Actor) (json.RawMessage, string, error)
-
 type Tool struct {
 	Parameters   json.RawMessage
 	RequiresUser bool
@@ -26,9 +23,7 @@ type Tool struct {
 }
 
 type Registry struct {
-	providers        map[string]contextProvider
-	tools            map[string]Tool
-	privateProviders map[string]bool
+	tools map[string]Tool
 }
 
 type ProfileReader interface {
@@ -37,9 +32,10 @@ type ProfileReader interface {
 
 func NewRegistry(profiles ProfileReader, now func() time.Time) *Registry {
 	reg := &Registry{
-		providers:        map[string]contextProvider{selfProfile: selfProfileProvider(profiles)},
-		tools:            map[string]Tool{"get_current_time": currentTimeTool(now)},
-		privateProviders: map[string]bool{selfProfile: true},
+		tools: map[string]Tool{
+			"get_current_time": currentTimeTool(now),
+			selfProfile:        selfProfileTool(profiles),
+		},
 	}
 	reg.BindBuyRequests(nil)
 	reg.registerBuyerTools()
@@ -56,7 +52,7 @@ func (r *Registry) ToolParameters() map[string]json.RawMessage {
 }
 
 func (r *Registry) BindTool(name string, tool Tool) error {
-	if name == "" || name == readSkill || r.providers[name] != nil || !llm.ValidJSONObject(tool.Parameters) || tool.Run == nil {
+	if name == "" || name == readSkill || !llm.ValidJSONObject(tool.Parameters) || tool.Run == nil {
 		return fmt.Errorf("invalid tool definition %q", name)
 	}
 	tool.RequiresUser = tool.RequiresUser || r.tools[name].RequiresUser
@@ -65,7 +61,6 @@ func (r *Registry) BindTool(name string, tool Tool) error {
 }
 
 type selfProfileView struct {
-	Status             string   `json:"status"`
 	Nickname           string   `json:"nickname"`
 	Bio                string   `json:"bio"`
 	City               string   `json:"city"`
@@ -74,20 +69,33 @@ type selfProfileView struct {
 	ExpectedHourlyRate string   `json:"expected_hourly_rate,omitempty"`
 }
 
-func selfProfileProvider(profiles ProfileReader) contextProvider {
-	return func(ctx context.Context, actor Actor) (json.RawMessage, string, error) {
-		p, err := profiles.GetByUserID(ctx, actor.UserID)
-		if errors.Is(err, profile.ErrNotFound) {
-			return json.RawMessage(`{"status":"not_set"}`), "not_set", nil
-		}
-		if err != nil {
-			return nil, "", err
-		}
-		view := selfProfileView{Status: "set", Nickname: p.Nickname, Bio: p.Bio, City: p.City, Gender: p.Gender, Tags: p.Tags}
-		if rate := p.ExpectedHourlyRateCents; rate != nil {
-			view.ExpectedHourlyRate = fmt.Sprintf("%d.%02d 元/小时", *rate/100, *rate%100)
-		}
-		raw, err := json.Marshal(view)
-		return raw, view.Status, err
+func selfProfileTool(profiles ProfileReader) Tool {
+	return Tool{
+		Parameters:   json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		RequiresUser: true,
+		Run: func(ctx context.Context, actor Actor, raw string) (json.RawMessage, error) {
+			if actor.UserID <= 0 {
+				return nil, ErrAuthenticationRequired
+			}
+			fields, err := ToolArguments(raw)
+			if err != nil || len(fields) != 0 {
+				return nil, ErrInvalidToolArgs
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if profiles == nil {
+				return nil, ErrForbiddenToolCall
+			}
+			p, err := profiles.GetByUserID(ctx, actor.UserID)
+			if err != nil {
+				return nil, err
+			}
+			view := selfProfileView{Nickname: p.Nickname, Bio: p.Bio, City: p.City, Gender: p.Gender, Tags: p.Tags}
+			if rate := p.ExpectedHourlyRateCents; rate != nil {
+				view.ExpectedHourlyRate = fmt.Sprintf("%d.%02d 元/小时", *rate/100, *rate%100)
+			}
+			return json.Marshal(view)
+		},
 	}
 }

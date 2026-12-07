@@ -78,28 +78,10 @@ type Observation struct {
 	Err       error
 }
 
-func (t *turn) initialize(ctx context.Context, s *scene, reg *Registry, actor Actor) (map[string]json.RawMessage, error) {
-	t.messages = append(t.messages, bytes.Clone(s.system))
-	values := make(map[string]json.RawMessage, len(s.preloads))
-	for _, name := range s.preloads {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		started := time.Now()
-		value, status, err := reg.providers[name](ctx, actor)
-		if t.observe != nil {
-			event := TraceEvent{Kind: "preload", Name: name, Status: status}
-			t.observe(Observation{Event: event, Result: value, Elapsed: time.Since(started), Err: err})
-		}
-		if err != nil {
-			return nil, err
-		}
-		values[name] = value
-	}
-	return values, nil
-}
-
 func (r *Runtime) StartHistory(ctx context.Context, sceneID string, actor Actor) ([]json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s, ok := r.catalog.scenes[sceneID]
 	if !ok {
 		return nil, ErrSceneNotFound
@@ -107,48 +89,18 @@ func (r *Runtime) StartHistory(ctx context.Context, sceneID string, actor Actor)
 	if s.userRequiredBy != "" && actor.UserID <= 0 {
 		return nil, ErrAuthenticationRequired
 	}
-	var t turn
-	values, err := t.initialize(ctx, s, r.catalog.reg, actor)
-	if err != nil {
-		return nil, err
-	}
-	if len(values) > 0 {
-		raw, err := json.Marshal(map[string]any{"preloaded_context": values})
-		if err != nil {
-			return nil, err
-		}
-		t.messages = append(t.messages, llm.NewUserMessage(string(raw)))
-	}
-	return t.messages, nil
+	return []json.RawMessage{bytes.Clone(s.system)}, nil
 }
 
-func (t *turn) start(ctx context.Context, s *scene, reg *Registry, actor Actor, input string) error {
+func (t *turn) start(s *scene, input string) {
 	if len(t.messages) == 0 {
-		values, err := t.initialize(ctx, s, reg, actor)
-		if err != nil {
-			return err
-		}
-		if len(values) > 0 {
-			var message any = input
-			if s.config.Input.Type == "object" {
-				message = json.RawMessage(input)
-			}
-			raw, err := json.Marshal(struct {
-				Context map[string]json.RawMessage `json:"preloaded_context"`
-				Message any                        `json:"user_message"`
-			}{values, message})
-			if err != nil {
-				return err
-			}
-			input = string(raw)
-		}
+		t.messages = append(t.messages, bytes.Clone(s.system))
 	} else {
 		for _, load := range pairedSkillLoads(t.messages) {
 			t.loadedBefore[load.skillID] = true
 		}
 	}
 	t.messages = append(t.messages, llm.NewUserMessage(input))
-	return nil
 }
 
 func (t *turn) execute(ctx context.Context, s *scene, config skillToolConfig, actor Actor, call llm.ToolCall) (err error) {
@@ -250,9 +202,7 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 	}
 	baseLen := len(history)
 	t := turn{messages: slices.Clone(history), loadedBefore: make(map[string]bool), loadedInTurn: make(map[string]bool), observe: observe}
-	if err := t.start(ctx, s, r.catalog.reg, actor, input); err != nil {
-		return RunResult{}, err
-	}
+	t.start(s, input)
 	req := llm.Request{Model: s.config.Model, ExtraBody: s.config.ModelParams, Tools: s.tools}
 	if s.config.Output.Type == "object" {
 		req.ResponseFormat = &llm.ResponseFormat{Type: "json_object"}

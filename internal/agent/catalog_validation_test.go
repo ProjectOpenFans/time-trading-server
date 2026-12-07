@@ -55,7 +55,7 @@ func TestInfraMarkerWhitespace(t *testing.T) {
 func TestCatalogMarkdownLineEndings(t *testing.T) {
 	files := catalogFiles(t)
 	files["infra.md"].Data = []byte(strings.Replace(testInfra, "GUARD", "first guard\nsecond guard", 1))
-	files[promptFile].Data = []byte("first line\n\n{{ctx:get_self_profile}}")
+	files[promptFile].Data = []byte("first line\n\nsecond line")
 	reg := NewRegistry(nil, nil)
 	lf, err := LoadCatalogFromFS(files, reg)
 	if err != nil {
@@ -74,9 +74,9 @@ func TestCatalogMarkdownLineEndings(t *testing.T) {
 	if !bytes.Equal(a.system, b.system) || a.skills[policyID].body != b.skills[policyID].body {
 		t.Fatal("line endings changed the system message or skill body")
 	}
-	files[promptFile].Data = []byte("first line\r\n\r\n{{ctx:unknown}}")
+	files["infra.md"].Data = []byte(strings.ReplaceAll(strings.Replace(testInfra, "GUARD", "first guard\n{{runtime:unknown}}", 1), "\n", "\r\n"))
 	_, err = LoadCatalogFromFS(files, reg)
-	if err == nil || !strings.Contains(err.Error(), promptFile+":3:") {
+	if err == nil || !strings.Contains(err.Error(), "infra.md:11:") {
 		t.Fatalf("CRLF template diagnostic: %v", err)
 	}
 }

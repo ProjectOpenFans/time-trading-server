@@ -1,0 +1,30 @@
+{
+  "samples": [
+    {
+      "name": "仅有基础资料",
+      "arguments": {},
+      "result": {
+        "nickname": "阿晨",
+        "bio": "",
+        "city": "北京",
+        "gender": "male",
+        "tags": []
+      }
+    },
+    {
+      "name": "已上架卖家",
+      "arguments": {},
+      "result": {
+        "nickname": "小林",
+        "bio": "五年独立咖啡店经营者，也常打网球。",
+        "city": "上海",
+        "gender": "female",
+        "tags": [
+          "咖啡店经营",
+          "网球"
+        ],
+        "expected_hourly_rate": "600.00 元/小时"
+      }
+    }
+  ]
+}

@@ -9,14 +9,7 @@ import (
 
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/llm"
-	"time-trading-server/internal/profile"
 )
-
-type noProfile struct{}
-
-func (noProfile) GetByUserID(context.Context, int64) (profile.Profile, error) {
-	return profile.Profile{}, profile.ErrNotFound
-}
 
 type chatSetup struct {
 	SceneID        string              `json:"scene_id"`
@@ -106,7 +99,7 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 		return nil, "", err
 	}
 
-	reg := agent.NewRegistry(noProfile{}, func() time.Time { return clock })
+	reg := agent.NewRegistry(nil, func() time.Time { return clock })
 	tools, err := trialTools(s, h.Tools, input)
 	if err != nil {
 		return nil, "", err

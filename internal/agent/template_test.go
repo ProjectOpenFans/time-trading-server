@@ -1,9 +1,6 @@
 package agent
 
 import (
-	"context"
-	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -51,18 +48,6 @@ func TestTemplateDiagnostics(t *testing.T) {
 		_, err := parseInfra("infra.md", source)
 		if err == nil || !strings.Contains(err.Error(), "infra.md:"+tc.line+":") {
 			t.Errorf("%q: %v (want line %s)", tc.new, err, tc.line)
-		}
-	}
-	reg := NewRegistry(nil, nil)
-	reg.providers["another"] = func(context.Context, Actor) (json.RawMessage, string, error) { panic("preload during catalog load") }
-	prompt, preloads, err := compileScenePrompt(promptFile, "{{ctx:another}}\n{{ctx:get_self_profile}} {{ctx:another}}", reg)
-	if err != nil || !slices.Equal(preloads, []string{"another", "get_self_profile"}) || prompt != "preloaded_context.another\npreloaded_context.get_self_profile preloaded_context.another" {
-		t.Fatalf("%q %v %v", prompt, preloads, err)
-	}
-	for _, value := range []string{"{{ctx:unknown}}", "{{runtime:scene_prompt}}", "{{ctx:a | x}}", "{{ctx:GET}}", "{{.User}}", "{{ctx:get_self_profile", "{{if .User}}"} {
-		_, _, err := compileScenePrompt(promptFile, "first\nsecond\n"+value, reg)
-		if err == nil || !strings.Contains(err.Error(), promptFile+":3:") {
-			t.Errorf("%s: %v", value, err)
 		}
 	}
 }

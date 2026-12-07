@@ -70,7 +70,7 @@ func list(t *testing.T, p *Portal) inventory {
 
 func requireBuiltinTools(t *testing.T, s inventory) {
 	t.Helper()
-	names := []string{"get_current_time", "get_published_buy_request", "get_target_seller", "preview_buy_pricing", "get_my_availability"}
+	names := []string{"get_current_time", "get_self_profile", "get_published_buy_request", "get_target_seller", "preview_buy_pricing", "get_my_availability"}
 	if len(s.Tools) != len(names) {
 		t.Fatalf("unexpected tools: %+v", s.Tools)
 	}
@@ -130,7 +130,7 @@ func TestWorkspaceLifecycleAndRevisions(t *testing.T) {
 	}
 	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "过期"}, 409)
 	rev = list(t, p).Scenes[0].Revision
-	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "{{ctx:missing}}"}, 400)
+	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "   "}, 400)
 	api(t, p, "PUT", "/api/scenes/support/prompt", map[string]string{"revision": rev, "prompt": "合法新稿"}, 204)
 	raw, err := os.ReadFile(filepath.Join(sceneDir, "agent.json"))
 	if err != nil || string(raw) != config {

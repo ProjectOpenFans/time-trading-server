@@ -96,7 +96,6 @@ type sceneConfig struct {
 type scene struct {
 	config         sceneConfig
 	system         json.RawMessage
-	preloads       []string
 	userRequiredBy string
 	tools          []llm.Tool
 	functions      map[string]Tool
@@ -105,7 +104,6 @@ type scene struct {
 
 type Catalog struct {
 	scenes    map[string]*scene
-	reg       *Registry
 	skillTool skillToolConfig
 }
 
@@ -226,7 +224,7 @@ func LoadCatalogFromFS(fsys fs.FS, reg *Registry) (*Catalog, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	catalog := &Catalog{scenes: make(map[string]*scene), reg: reg, skillTool: cfg.SkillTool}
+	catalog := &Catalog{scenes: make(map[string]*scene), skillTool: cfg.SkillTool}
 	names := make(map[string]string)
 	for _, dir := range dirs {
 		if !dir.IsDir() {
@@ -307,10 +305,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 	if strings.TrimSpace(source) == "" {
 		return nil, fmt.Errorf("%s: empty system prompt", cfg.SystemPrompt)
 	}
-	prompt, preloads, err := compileScenePrompt(path.Join(dir, cfg.SystemPrompt), source, reg)
-	if err != nil {
-		return nil, err
-	}
+	prompt := normalizePrompt(source)
 	system, err := assemblePrompt(infra, prompt, cfg, skills)
 	if err != nil {
 		return nil, err
@@ -327,9 +322,8 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 			system += "\n\n" + part.title + " JSON Schema\n" + string(data)
 		}
 	}
-	s.preloads = preloads
-	for _, name := range slices.Concat(preloads, cfg.Tools) {
-		if reg.privateProviders[name] || reg.tools[name].RequiresUser {
+	for _, name := range cfg.Tools {
+		if reg.tools[name].RequiresUser {
 			s.userRequiredBy = name
 			break
 		}

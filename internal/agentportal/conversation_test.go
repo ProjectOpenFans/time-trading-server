@@ -36,12 +36,6 @@ func lastMessage(req llm.Request) (role, content string) {
 	if err := json.Unmarshal(req.Messages[len(req.Messages)-1], &m); err != nil {
 		panic(err)
 	}
-	var envelope struct {
-		Message string `json:"user_message"`
-	}
-	if json.Unmarshal([]byte(m.Content), &envelope) == nil && envelope.Message != "" {
-		m.Content = envelope.Message
-	}
 	return m.Role, m.Content
 }
 
@@ -55,6 +49,8 @@ func fixtureModel(_ context.Context, req llm.Request) (llm.Result, error) {
 		return toolCall("read_skill", `{"id":"rules"}`), nil
 	case "time":
 		return toolCall("get_current_time", "{}"), nil
+	case "profile":
+		return toolCall("get_self_profile", "{}"), nil
 	case "bad":
 		return toolCall("lookup", `{"number":true}`), nil
 	case "missing":
@@ -88,7 +84,7 @@ func TestProposalsSamplesAndSnapshotIsolation(t *testing.T) {
 	dir := assetDir(t)
 	p := openPortal(t, dir, modelFunc(fixtureModel))
 	api(t, p, "POST", "/api/skills", skillInput{ID: "rules", Description: "规则", Body: "磁盘规则"}, 204)
-	newScene(t, p, "support", "磁盘提示 {{ctx:get_self_profile}}", []string{"rules"}, []string{"get_current_time"})
+	newScene(t, p, "support", "磁盘提示", []string{"rules"}, []string{"get_current_time", "get_self_profile"})
 	args := json.RawMessage(`{"number":1,"order":"B101"}`)
 	proposal := proposalInput{Name: "lookup", Description: "查询进度", Fields: []field{{Name: "order", Type: "string", Required: true}, {Name: "number", Type: "integer", Required: true}}, fixtureFile: fixtureFile{Samples: []sample{
 		{"审核中", args, json.RawMessage(`{"status":"pending"}`)}, {"已退款", args, json.RawMessage(`{"status":"refunded"}`)},
@@ -105,6 +101,11 @@ func TestProposalsSamplesAndSnapshotIsolation(t *testing.T) {
 	clock := fixtureInput{fixtureFile: fixtureFile{Samples: []sample{{"边界时间", json.RawMessage("{}"), json.RawMessage(`{"current_time":"2026-02-01T17:00:00Z"}`)}}}}
 	api(t, p, "PUT", "/api/tools/get_current_time/fixtures", clock, 204)
 	api(t, p, "PUT", "/api/tools/get_current_time/fixtures", clock, 409)
+	profileFixtures, err := os.ReadFile(filepath.Join("../agent", fixturePath("get_self_profile")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api(t, p, "PUT", "/api/tools/get_self_profile/fixtures", json.RawMessage(profileFixtures), 204)
 	reopened := openPortal(t, dir, modelFunc(fixtureModel))
 	s := list(t, reopened)
 	doc := s.Scenes[0]
@@ -113,22 +114,29 @@ func TestProposalsSamplesAndSnapshotIsolation(t *testing.T) {
 		t.Fatal(proposed)
 	}
 	api(t, p, "PUT", "/api/scenes/support/settings", settingsInput{doc.Revision, json.RawMessage(`{"id":"support","system_prompt":"system.md","input":{"type":"string"},"output":{"type":"string"},"tools":["lookup"]}`)}, 400)
-	doc.Prompt = "草稿提示 {{ctx:get_self_profile}}"
+	doc.Prompt = "草稿提示"
 	setup := chatSetup{SceneID: "support", Scene: &doc, Skills: []skillDoc{{ID: "rules", Body: "草稿规则", Description: "草稿说明"}}, Proposals: []string{"lookup"}}
 	api(t, p, "POST", "/api/conversations", setup, 400)
-	setup.Selections = map[string][]string{"lookup": {"审核中"}, "get_current_time": {"边界时间"}}
+	setup.Selections = map[string][]string{"lookup": {"审核中"}, "get_current_time": {"边界时间"}, "get_self_profile": {"仅有基础资料"}}
 	old, system := createChat(t, p, setup)
 	if !strings.Contains(system, "草稿提示") || !strings.Contains(system, "草稿说明") {
 		t.Fatal(system)
 	}
 	setup.Selections["lookup"] = []string{"已退款"}
+	setup.Selections["get_self_profile"] = []string{"已上架卖家"}
 	newer, _ := createChat(t, p, setup)
 	if got := list(t, p); got.Scenes[0].Prompt == doc.Prompt || got.Skills[0].Body != "磁盘规则" {
 		t.Fatal("draft written to disk")
 	}
 	reply := turn(t, p, old, "progress")
-	if len(reply.Steps) != 4 || reply.Steps[0].Kind != "preload" || string(reply.Steps[0].Result) != `{"status":"not_set"}` || reply.Steps[2].Sample != "审核中" || reply.Steps[2].CallID != "call-1" || !strings.Contains(reply.Output.Text, "pending") {
+	if len(reply.Steps) != 3 || reply.Steps[1].Kind != "tool_call" || reply.Steps[1].Sample != "审核中" || reply.Steps[1].CallID != "call-1" || !strings.Contains(reply.Output.Text, "pending") {
 		t.Fatalf("%+v", reply)
+	}
+	if got := turn(t, p, old, "profile"); len(got.Steps) != 3 || got.Steps[1].Sample != "仅有基础资料" || !strings.Contains(got.Output.Text, "阿晨") {
+		t.Fatalf("%+v", got)
+	}
+	if got := turn(t, p, newer, "profile"); got.Steps[1].Sample != "已上架卖家" || !strings.Contains(got.Output.Text, "小林") {
+		t.Fatalf("%+v", got)
 	}
 	if got := turn(t, p, newer, "progress"); !strings.Contains(got.Output.Text, "refunded") {
 		t.Fatal(got.Output)
@@ -139,7 +147,7 @@ func TestProposalsSamplesAndSnapshotIsolation(t *testing.T) {
 	if got := turn(t, p, old, "time"); !strings.Contains(got.Output.Text, "17:00:00") {
 		t.Fatal(got.Output)
 	}
-	standalone, _ := createChat(t, p, chatSetup{SceneID: "support"})
+	standalone, _ := createChat(t, p, chatSetup{SceneID: "support", Selections: map[string][]string{"get_self_profile": {"仅有基础资料"}}})
 	if got := turn(t, p, standalone, "time"); !strings.Contains(got.Output.Text, p.clock.Format(time.RFC3339)) {
 		t.Fatal(got.Output)
 	}

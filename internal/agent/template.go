@@ -11,7 +11,7 @@ import (
 var (
 	sectionMarker      = regexp.MustCompile(`^<!--\s*section:\s*([a-zA-Z0-9_-]+)\s*-->$`)
 	sectionMarkerStart = regexp.MustCompile(`<!--\s*section\b`)
-	referenceName      = regexp.MustCompile(`^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$`)
+	referenceName      = regexp.MustCompile(`^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$`)
 )
 
 type promptSection struct {
@@ -24,35 +24,40 @@ func markdownLines(source string) []string {
 	return strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n")
 }
 
-func scanTemplate(file, source string, firstLine int, resolve func(string, string) (string, error)) (string, error) {
-	var out strings.Builder
-	for i, line := range markdownLines(source) {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
+func validatePlaceholders(file string, section promptSection, lines []string) error {
+	var expected string
+	switch section.name {
+	case "skills":
+		expected = "runtime:available_skills"
+	case "scene":
+		expected = "runtime:scene_prompt"
+	}
+	found := false
+	for i, line := range lines {
+		lineNumber := section.line + 1 + i
 		for {
-			literal, after, opened := strings.Cut(line, "{{")
-			out.WriteString(literal)
+			_, after, opened := strings.Cut(line, "{{")
 			if !opened {
 				break
 			}
 			reference, rest, closed := strings.Cut(after, "}}")
 			if !closed {
-				return "", fmt.Errorf("%s:%d: unclosed {{", file, firstLine+i)
+				return fmt.Errorf("%s:%d: unclosed {{", file, lineNumber)
 			}
-			name := referenceName.FindStringSubmatch(reference)
-			if name == nil {
-				return "", fmt.Errorf("%s:%d: invalid placeholder %q", file, firstLine+i, reference)
+			if !referenceName.MatchString(reference) {
+				return fmt.Errorf("%s:%d: invalid placeholder %q", file, lineNumber, reference)
 			}
-			value, err := resolve(name[1], name[2])
-			if err != nil {
-				return "", fmt.Errorf("%s:%d: %w", file, firstLine+i, err)
+			if reference != expected || found {
+				return fmt.Errorf("%s:%d: unexpected placeholder %s in %s", file, lineNumber, reference, section.name)
 			}
-			out.WriteString(value)
+			found = true
 			line = rest
 		}
 	}
-	return out.String(), nil
+	if expected != "" && !found {
+		return fmt.Errorf("%s:%d: missing %s", file, section.line, expected)
+	}
+	return nil
 }
 
 func parseInfra(file, source string) ([]promptSection, error) {
@@ -90,29 +95,11 @@ func parseInfra(file, source string) ([]promptSection, error) {
 		if index+1 < len(sections) {
 			end = sections[index+1].line - 1
 		}
-		section.text = strings.Join(lines[section.line:end], "\n")
-		expected := ""
-		switch section.name {
-		case "skills":
-			expected = "available_skills"
-		case "scene":
-			expected = "scene_prompt"
-		}
-		found := false
-		_, err := scanTemplate(file, section.text, section.line+1, func(namespace, name string) (string, error) {
-			if namespace != "runtime" || name != expected || found {
-				return "", fmt.Errorf("unexpected placeholder %s:%s in %s", namespace, name, section.name)
-			}
-			found = true
-			return "", nil
-		})
-		if err != nil {
+		body := lines[section.line:end]
+		if err := validatePlaceholders(file, *section, body); err != nil {
 			return nil, err
 		}
-		if expected != "" && !found {
-			return nil, fmt.Errorf("%s:%d: missing runtime:%s", file, section.line, expected)
-		}
-		section.text = strings.TrimSpace(section.text)
+		section.text = strings.TrimSpace(strings.Join(body, "\n"))
 		if section.text == "" {
 			return nil, fmt.Errorf("%s:%d: empty section %q", file, section.line, section.name)
 		}
@@ -120,18 +107,8 @@ func parseInfra(file, source string) ([]promptSection, error) {
 	return sections, nil
 }
 
-func compileScenePrompt(file, source string, reg *Registry) (string, []string, error) {
-	var preloads []string
-	prompt, err := scanTemplate(file, source, 1, func(namespace, name string) (string, error) {
-		if namespace != "ctx" || reg.providers[name] == nil {
-			return "", fmt.Errorf("unknown context reference %s:%s", namespace, name)
-		}
-		if !slices.Contains(preloads, name) {
-			preloads = append(preloads, name)
-		}
-		return "preloaded_context." + name, nil
-	})
-	return strings.TrimSpace(prompt), preloads, err
+func normalizePrompt(source string) string {
+	return strings.TrimSpace(strings.ReplaceAll(source, "\r\n", "\n"))
 }
 
 func assemblePrompt(sections []promptSection, scenePrompt string, config sceneConfig, skills map[string]skill) (string, error) {

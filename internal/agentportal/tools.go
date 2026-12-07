@@ -124,7 +124,7 @@ func fixturePath(name string) string  { return path.Join("portal/fixtures", name
 func proposalPath(name string) string { return path.Join("portal/proposed-tools", name+".json") }
 
 func validProposalName(name string) bool {
-	return toolNamePattern.MatchString(name) && name != "read_skill" && name != "get_self_profile"
+	return toolNamePattern.MatchString(name) && name != "read_skill"
 }
 
 func (w *workspace) loadTools(s *inventory) error {

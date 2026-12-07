@@ -19,13 +19,13 @@ func catalogFiles(t *testing.T) fstest.MapFS {
 	t.Helper()
 	return fstest.MapFS{
 		"runtime.json": {Data: []byte(`{
-			"infra_prompt":"infra.md","tools":{"get_current_time":{"description":"clock"},"get_published_buy_request":{"description":"buyer materials"},
+			"infra_prompt":"infra.md","tools":{"get_current_time":{"description":"clock"},"get_self_profile":{"description":"own profile"},"get_published_buy_request":{"description":"buyer materials"},
             "get_target_seller":{"description":"selected seller"},"preview_buy_pricing":{"description":"price preview"},"get_my_availability":{"description":"own calendar"}},
 			"skill_tool":{"description":"read","id_description":"id","already_loaded_message":"loaded","superseded_note":"latest"},
 			"defaults":{"limits":{"max_llm_calls":10,"max_tool_calls":10}}}`)},
 		"infra.md": {Data: []byte(testInfra)},
 		sceneFile:  {Data: []byte(`{"id":"platform-support","system_prompt":"system.md","skills":["platform-policy-guide"],"tools":["get_current_time"],"input":{"type":"string"},"output":{"type":"string"}}`)},
-		promptFile: {Data: []byte("Test scene {{ctx:get_self_profile}}")},
+		promptFile: {Data: []byte("Test scene")},
 		skillFile:  {Data: []byte("---\nname: platform-policy-guide\ndescription: test policy\n---\n\nFirst rule.\n\nSecond rule.\n")},
 	}
 }
@@ -52,7 +52,7 @@ func TestSceneCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := catalog.scenes[supportID]
-	if s == nil || s.config.Output.Type != "string" || s.config.Limits != (limits{10, 10}) || len(s.tools) != 2 || !slices.Equal(s.preloads, []string{"get_self_profile"}) {
+	if s == nil || s.config.Output.Type != "string" || s.config.Limits != (limits{10, 10}) || len(s.tools) != 2 {
 		t.Fatalf("scene = %+v", s)
 	}
 	if s.tools[0].Function.Name != "get_current_time" || s.tools[1].Function.Name != readSkill {

@@ -5,7 +5,8 @@
     "platform-policy-guide"
   ],
   "tools": [
-    "get_current_time"
+    "get_current_time",
+    "get_self_profile"
   ],
   "input": {
     "type": "string"

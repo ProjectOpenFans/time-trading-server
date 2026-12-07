@@ -4,7 +4,7 @@ import {inputForm} from "./contracts.js";
 
 const byID = id => document.getElementById(id);
 const eventNames = {
-  model: "模型调用", llm: "模型调用", preload: "预加载", tool: "工具调用", tool_call: "工具调用",
+  model: "模型调用", llm: "模型调用", tool: "工具调用", tool_call: "工具调用",
   skill: "读取 Skill", skill_load: "读取 Skill", skill_reload: "重读 Skill", skill_reuse: "复用 Skill"
 };
 

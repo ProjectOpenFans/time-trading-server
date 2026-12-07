@@ -317,7 +317,7 @@ func TestAnonymousRunWithPublicTool(t *testing.T) {
 
 func TestSelfProfileRequiresUserOnEveryTurn(t *testing.T) {
 	model := &scriptedModel{}
-	r := testRuntime(t, NewRegistry(nil, nil), model, "{{ctx:get_self_profile}}", nil)
+	r := testRuntime(t, NewRegistry(nil, nil), model, "plain", map[string]any{"tools": []string{selfProfile}})
 	for _, history := range [][]json.RawMessage{nil, {llm.NewSystemMessage("previous turn")}} {
 		result, err := r.Run(t.Context(), supportID, Actor{}, history, "hi")
 		if !errors.Is(err, ErrAuthenticationRequired) || len(result.NewMessages) != 0 || len(model.requests) != 0 {
@@ -348,6 +348,7 @@ func TestPrivateToolRequiresUserAndReceivesActor(t *testing.T) {
 	files[promptFile].Data = []byte("plain")
 	changeConfig(t, files, "runtime.json", map[string]any{"tools": map[string]any{
 		"get_current_time":    map[string]string{"description": "clock"},
+		selfProfile:           map[string]string{"description": "own profile"},
 		publishedBuyRequest:   map[string]string{"description": "buyer materials"},
 		"get_target_seller":   map[string]string{"description": "selected seller"},
 		"preview_buy_pricing": map[string]string{"description": "price preview"},
