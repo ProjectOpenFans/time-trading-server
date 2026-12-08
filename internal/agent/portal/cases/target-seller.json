@@ -1,0 +1,90 @@
+{
+  "scene_id": "buy-request-editor",
+  "title": "买单出价和定向卖家的公开时价不同",
+  "question": "我这份买单每小时出多少钱？卖家公开的时价是多少，明天什么时间可约？",
+  "clock": "2026-12-08T10:00:00+08:00",
+  "user_id": 2,
+  "history": [
+    {
+      "role": "user",
+      "content": "{\"message_id\":1,\"state_update\":{\"object\":\"buy_request\",\"action\":\"edit_draft\",\"changes\":{\"pricing\":{\"basis\":{\"from\":[],\"to\":[\"hourly_rate_cents\"]},\"hourly_rate_cents\":{\"from\":null,\"to\":12300},\"need_one_of\":{\"from\":[\"duration_minutes\",\"hourly_rate_cents\",\"expected_total_price_cents\"],\"to\":[\"duration_minutes\",\"expected_total_price_cents\"]},\"rate_source\":{\"to\":\"seller\"}},\"target_user_id\":{\"from\":null,\"to\":1}},\"actor\":\"user\"}}"
+    },
+    {
+      "role": "user",
+      "content": "{\"message_id\":2,\"state_update\":{\"object\":\"buy_request\",\"action\":\"edit_pricing\",\"changes\":{\"pricing\":{\"hourly_rate_cents\":{\"from\":12300,\"to\":16000},\"rate_source\":{\"from\":\"seller\",\"to\":\"buyer\"}}},\"actor\":\"user\"}}"
+    },
+    {
+      "role": "user",
+      "content": "{\"message_id\":3,\"text\":\"我想约这位卖家聊摄影。\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "{\"message_id\":4,\"text\":\"已记下，你可以再核对时价和空档。\",\"reply_to_id\":3}"
+    }
+  ],
+  "snapshot": {
+    "server_time": "2026-12-08T10:00:00+08:00",
+    "current_state": [
+      {
+        "type": "buy_request",
+        "data": {
+          "publish_check": {
+            "requires_login": false,
+            "invalid_field": "title"
+          },
+          "attachments": [],
+          "hourly_rate_cents": 16000,
+          "id": 1,
+          "buyer_id": 2,
+          "target_user_id": 1,
+          "title": "",
+          "details": "",
+          "counterparty_requirements": "",
+          "expected_total_price_cents": null,
+          "duration_minutes": null,
+          "time_windows": [],
+          "private_notes": "",
+          "status": "draft",
+          "created_at": "2026-12-08T02:00:00Z",
+          "updated_at": "2026-12-08T02:00:00Z",
+          "published_at": null,
+          "pricing": {
+            "duration_minutes": null,
+            "hourly_rate_cents": 16000,
+            "expected_total_price_cents": null,
+            "basis": [
+              "hourly_rate_cents"
+            ],
+            "rate_source": "buyer",
+            "need_one_of": [
+              "duration_minutes",
+              "expected_total_price_cents"
+            ],
+            "issue": "needs_input",
+            "confirmed": false
+          },
+          "time_selection": {
+            "time_windows": [],
+            "confirmed": false
+          }
+        }
+      }
+    ]
+  },
+  "tool_results": {
+    "get_target_seller": {
+      "target_seller": {
+        "user_id": 1,
+        "handle": "QIU",
+        "nickname": "小邱",
+        "hourly_rate_cents": 12300,
+        "available_slots": [
+          {
+            "start_at": "2026-12-09T02:00:00Z",
+            "end_at": "2026-12-09T04:00:00Z"
+          }
+        ]
+      }
+    }
+  }
+}

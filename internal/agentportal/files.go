@@ -59,6 +59,7 @@ type inventory struct {
 	Scenes    []sceneDoc   `json:"scenes"`
 	Skills    []skillDoc   `json:"skills"`
 	Tools     []toolDoc    `json:"tools"`
+	Cases     []*sceneCase `json:"cases"`
 	Terms     []termGroup  `json:"terms"`
 	SkillTool llm.Function `json:"skill_tool"`
 	files     fstest.MapFS
@@ -197,7 +198,7 @@ func (s *inventory) put(name string, data []byte) {
 }
 
 func (w *workspace) snapshot() (*inventory, error) {
-	s := &inventory{Scenes: []sceneDoc{}, Skills: []skillDoc{}, Tools: []toolDoc{}, files: fstest.MapFS{
+	s := &inventory{Scenes: []sceneDoc{}, Skills: []skillDoc{}, Tools: []toolDoc{}, Cases: []*sceneCase{}, files: fstest.MapFS{
 		"scenes": {Mode: fs.ModeDir | 0755}, "skills": {Mode: fs.ModeDir | 0755},
 	}}
 	runtime, err := w.readFile("runtime.json")
@@ -278,6 +279,9 @@ func (w *workspace) snapshot() (*inventory, error) {
 		}
 	}
 	if err := w.loadTools(s); err != nil {
+		return nil, err
+	}
+	if err := w.loadCases(s); err != nil {
 		return nil, err
 	}
 	return s, nil

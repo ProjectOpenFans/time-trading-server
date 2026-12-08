@@ -320,7 +320,11 @@ func (p *Portal) createChat(c *gin.Context) {
 	p.mu.Lock()
 	p.chats[id] = chat
 	p.mu.Unlock()
-	c.JSON(201, gin.H{"id": id, "system": prompt, "input": chat.input, "single_turn": chat.catalog.IsSingleTurn(chat.id)})
+	result := gin.H{"id": id, "system": prompt, "input": chat.input, "single_turn": chat.catalog.IsSingleTurn(chat.id)}
+	if chat.fixed != nil {
+		result["case"] = chat.fixed
+	}
+	c.JSON(201, result)
 }
 
 func (p *Portal) send(c *gin.Context) {

@@ -13,6 +13,7 @@ import (
 
 type chatSetup struct {
 	SceneID        string              `json:"scene_id"`
+	CaseID         string              `json:"case_id,omitempty"`
 	Scene          *sceneDoc           `json:"scene,omitempty"`
 	Skills         []skillDoc          `json:"skills,omitempty"`
 	Proposals      []string            `json:"proposals,omitempty"`
@@ -28,6 +29,7 @@ type conversation struct {
 	banks   map[string]*sampleBank
 	gate    chan struct{}
 	history []json.RawMessage
+	fixed   *caseTurn
 }
 
 func setJSONField(raw json.RawMessage, name string, value any) (json.RawMessage, error) {
@@ -99,6 +101,19 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 		return nil, "", err
 	}
 
+	var fixed *sceneCase
+	if input.CaseID != "" {
+		for _, c := range s.Cases {
+			if c.ID == input.CaseID && c.SceneID == doc.ID {
+				fixed = c
+				break
+			}
+		}
+		if fixed == nil {
+			return nil, "", invalid("当前 Agent 没有此业务回合 " + input.CaseID)
+		}
+		clock = fixed.clock
+	}
 	reg := agent.NewRegistry(nil, func() time.Time { return clock })
 	tools, err := trialTools(s, h.Tools, input)
 	if err != nil {
@@ -120,6 +135,12 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 	}
 	banks := map[string]*sampleBank{}
 	for _, name := range names {
+		if fixed != nil && slices.Contains(fixed.Tools, name) {
+			if len(input.Selections[name]) > 0 || input.FixtureDrafts[name] != nil {
+				return nil, "", invalid("此工具使用固定业务回合的数据 " + name)
+			}
+			continue
+		}
 		if name == "get_current_time" && len(input.Selections[name]) == 0 {
 			continue
 		}
@@ -157,7 +178,11 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 	if err != nil {
 		return nil, "", invalid(err.Error())
 	}
-	system, err := catalog.SystemPrompt(doc.ID)
+	prompt := catalog.SystemPrompt
+	if fixed != nil {
+		prompt = catalog.SnapshotSystemPrompt
+	}
+	system, err := prompt(doc.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -165,7 +190,10 @@ func prepareConversation(s *inventory, input chatSetup, clock time.Time) (*conve
 	if err != nil {
 		return nil, "", err
 	}
-	return &conversation{id: doc.ID, input: def.Input, catalog: catalog, banks: banks, gate: make(chan struct{}, 1)}, system, nil
+	if fixed != nil && def.Input.Type != "string" {
+		return nil, "", invalid("固定业务回合需要文本输入")
+	}
+	return &conversation{id: doc.ID, input: def.Input, catalog: catalog, banks: banks, gate: make(chan struct{}, 1), fixed: fixed.start(catalog.IsSingleTurn(doc.ID))}, system, nil
 }
 
 type step struct {
@@ -260,7 +288,16 @@ func (c *conversation) run(ctx context.Context, client agent.Completer, message 
 	if !c.catalog.AllowsAnonymous(c.id) {
 		actor.UserID = 1
 	}
-	result, err := runtime.RunObserved(ctx, c.id, actor, c.history, message, record.observe)
+	var result agent.RunResult
+	var err error
+	if fixed := c.fixed; fixed != nil {
+		if fixed.withData != nil {
+			ctx = fixed.withData(ctx)
+		}
+		result, err = runtime.RunWithSnapshot(ctx, c.id, fixed.actor, fixed.History, fixed.Snapshot, message, record.observe)
+	} else {
+		result, err = runtime.RunObserved(ctx, c.id, actor, c.history, message, record.observe)
+	}
 	reply := turnReply{Steps: record.steps, DurationMS: time.Since(started).Milliseconds()}
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -271,7 +308,7 @@ func (c *conversation) run(ctx context.Context, client agent.Completer, message 
 		}
 		return reply, err
 	}
-	if !c.catalog.IsSingleTurn(c.id) {
+	if c.fixed == nil && !c.catalog.IsSingleTurn(c.id) {
 		c.history = append(c.history, result.NewMessages...)
 	}
 	reply.Output = &result.Output

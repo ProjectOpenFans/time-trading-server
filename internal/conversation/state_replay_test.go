@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,20 @@ func TestEditorHistoryReplay(t *testing.T) {
 			t.Fatal("seller snapshot must include the editable preview and omit the public schedule")
 		}
 		run.compareHistory(t, s, id, history)
+		panel := sellerPanel(t, s, a, id)
+		connectModel(t, s, func(_ context.Context, req llm.Request) (llm.Result, error) {
+			role, content := readModelMessage(t, req.Messages[len(req.Messages)-1])
+			if role == "user" {
+				return requestLookup(t, "get_my_availability"), nil
+			}
+			var published calendar.Rules
+			if role != "tool" || json.Unmarshal([]byte(content), &published) != nil || len(published.Availabilities) != 80 ||
+				!published.Availabilities[0].EndAt.Equal(start.Add(time.Hour)) || !reflect.DeepEqual(published, panel.Current.Rules) {
+				t.Fatal("public query differs from the saved calendar", content)
+			}
+			return modelAnswer(`{"reply":"已核对公开排班。"}`), nil
+		})
+		sendTurn(t, s, a, id, "public-rules", "请核对我已公开的排班。")
 	})
 	t.Run("mixed_chat", func(t *testing.T) {
 		t.Parallel()

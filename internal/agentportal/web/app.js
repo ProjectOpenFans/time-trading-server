@@ -87,6 +87,7 @@ function applyWorkspace(data) {
 const trial = createTrial({
   sceneOptions: () => list("scene").map(item => [item.key, label(item)]),
   scene: sceneForKey, tools: trialTools,
+  cases: () => workspace.cases || [],
   skillDrafts: () => [...drafts.values()].filter(draft => draft.kind === "skill"), notify
 });
 

@@ -34,6 +34,22 @@ function labelStep(step) {
   return kind + (step.name ? " · " + step.name : "");
 }
 
+function casePreview(fixed) {
+  const content = el("div", {class:"step-data"},
+    el("strong", {}, "当前状态快照"), el("pre", {}, printJSON(fixed.snapshot)),
+    el("strong", {}, "业务历史（" + fixed.history.length + " 条）"));
+  for (const message of fixed.history) {
+    let body;
+    try {
+      body = printJSON(parseJSON(message.content, "消息正文", true));
+    } catch {
+      body = message.content;
+    }
+    content.append(el("div", {}, el("small", {}, "消息角色 · " + message.role), el("pre", {}, body)));
+  }
+  return section("查看起始快照与历史", content);
+}
+
 function stepView(steps, duration) {
   if (!steps?.length) return null;
   const labels = steps.slice(0, 3).map(labelStep);
@@ -68,6 +84,7 @@ function stepView(steps, duration) {
 
 export function createTrial(source) {
   const options = byID("trial-options");
+  const casePicker = byID("trial-case");
   const question = byID("question");
   const structured = byID("structured-input");
   const start = byID("start-chat");
@@ -82,7 +99,7 @@ export function createTrial(source) {
   let starting = false;
 
   function targetState() {
-    if (!settings.has(target)) settings.set(target, {proposals: new Set(), samples: new Map()});
+    if (!settings.has(target)) settings.set(target, {proposals:new Set(), samples:new Map()});
     return settings.get(target);
   }
 
@@ -90,6 +107,11 @@ export function createTrial(source) {
     const enabled = new Set(draft.config.tools || []);
     return source.tools().filter(tool => tool.proposed
       ? targetState().proposals.has(tool.key) : enabled.has(tool.name));
+  }
+
+  function availableCases(draft) {
+    const schema = draft.editedContracts.has("input") ? draft.contracts.input.settings : draft.config.input;
+    return schema?.type === "string" ? source.cases().filter(item => item.scene_id === draft.id) : [];
   }
 
   function updateControls() {
@@ -106,8 +128,8 @@ export function createTrial(source) {
     } else {
       structured.replaceChildren();
     }
-    question.placeholder = active ? "给 Agent 发消息…" : "先用草稿开启试聊";
-    send.textContent = active?.singleTurn ? "独立运行" : "发送";
+    question.placeholder = active?.fixed?.question || (active ? "给 Agent 发消息…" : "先用草稿开启试聊");
+    send.textContent = active?.fixed ? "从样例回合运行" : active?.singleTurn ? "独立运行" : "发送";
     send.disabled = disabled;
     stop.hidden = !pending;
   }
@@ -123,6 +145,8 @@ export function createTrial(source) {
     const d = target && source.scene(target);
     byID("trial-target").textContent = d ? d.id || "未命名草稿" : "";
     options.replaceChildren();
+    casePicker.replaceChildren();
+    casePicker.hidden = true;
     if (!d) {
       options.append(el("p", {class: "hint"}, "新建 Agent 后即可试聊。"));
       updateControls(); return;
@@ -130,6 +154,17 @@ export function createTrial(source) {
     options.append(field("试聊 Agent", select(scenes, target, value => { target = value; updateOptions(); })));
     const proposed = source.tools().filter(tool => tool.proposed);
     const state = targetState();
+    const cases = availableCases(d);
+    if (cases.length && (state.caseID === undefined || state.caseID && !cases.some(item => item.id === state.caseID))) {
+      state.caseID = cases[0].id;
+    }
+    const fixed = cases.find(item => item.id === state.caseID);
+    if (cases.length) {
+      casePicker.hidden = false;
+      casePicker.append(field("起始回合", select([["","普通试聊"], ...cases.map(item => [item.id, item.title])],
+        state.caseID, value => { state.caseID = value; updateOptions(); })));
+      casePicker.append(el("p", {class:"hint"}, fixed ? "每次提问都从同一份业务状态开始，结果可在下方对照。" : "普通试聊从空白对话开始。"));
+    }
     if (proposed.length) {
       const group = el("div", {class: "options"}, el("span", {class: "field-label"}, "本次试用的提案工具"));
       for (const tool of proposed) {
@@ -142,6 +177,7 @@ export function createTrial(source) {
       options.append(group);
     }
     for (const tool of enabledTools(d)) {
+      if (fixed?.tools.includes(tool.name)) continue;
       const library = el("div", {class: "stack"});
       const groups = sampleGroups(previewSamples(tool));
       if (!groups.size) continue;
@@ -172,6 +208,8 @@ export function createTrial(source) {
     const state = targetState();
     const tools = enabledTools(draft);
     const result = {scene_id: draft.id, proposals: tools.filter(t => t.proposed).map(t => t.name)};
+    const fixed = availableCases(draft).find(item => item.id === state.caseID);
+    if (fixed) result.case_id = fixed.id;
     if (draft.origin == null || draft.dirty.size) result.scene = sceneValue(draft);
     const used = new Set(draft.config.skills || []);
     result.skills = source.skillDrafts().filter(skill =>
@@ -180,6 +218,7 @@ export function createTrial(source) {
     result.fixture_drafts = Object.create(null);
     result.proposal_drafts = [];
     for (const tool of tools) {
+      if (fixed?.tools.includes(tool.name)) continue;
       const clock = !tool.proposed && tool.name === "get_current_time";
       if (clock && !state.samples.has(tool.key + "/{}")) continue;
       let samples = tool.samples || [];
@@ -224,6 +263,9 @@ export function createTrial(source) {
       } else {
         head.append(el("h3", {}, "当前会话 · " + active.scene));
       }
+      if (active.fixed) {
+        head.append(el("p", {class:"hint"}, active.fixed.title + " · 每次提问独立运行"), casePreview(active.fixed));
+      }
       head.append(section("查看本次完整 system", el("pre", {}, active.system || "")));
       history.append(head);
       for (const turn of active.turns) {
@@ -252,10 +294,11 @@ export function createTrial(source) {
       const body = payload();
       const result = await api("/api/conversations", "POST", body);
       if (active) active.question = question.value;
-      active = {id: result.id, system: result.system, singleTurn: result.single_turn, scene: body.scene_id, question: "", turns: [],
+      active = {id: result.id, system: result.system, singleTurn: result.single_turn, scene: body.scene_id,
+        fixed:result.case, question: result.case?.question || "", turns: [],
         form: inputForm(result.input)};
       sessions.push(active);
-      question.value = "";
+      question.value = active.question;
       byID("trial-setup").open = false;
       source.notify("");
     } catch (error) {

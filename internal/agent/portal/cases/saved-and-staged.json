@@ -1,0 +1,79 @@
+{
+  "scene_id": "seller-profile-editor",
+  "title": "上午时段仍公开，下午替换时段已暂存",
+  "question": "我公开的是上午还是下午？刚暂存的那条是几点？",
+  "clock": "2026-12-08T10:00:00+08:00",
+  "user_id": 1,
+  "history": [
+    {
+      "role": "user",
+      "content": "{\"message_id\":1,\"text\":\"把明天上午十点的时段换成下午两点到三点，先暂存。\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "{\"message_id\":2,\"text\":\"上午时段已在预览中替换为下午时段，等待保存。\",\"reply_to_id\":1}"
+    },
+    {
+      "role": "user",
+      "content": "{\"message_id\":2,\"state_update\":{\"object\":\"seller_profile\",\"action\":\"edit_seller_preview\",\"changes\":{\"preview\":{\"availabilities\":[{\"id\":-1,\"op\":\"add\",\"changes\":{\"end_at\":{\"to\":\"2026-12-09T07:00:00Z\"},\"start_at\":{\"to\":\"2026-12-09T06:00:00Z\"}}},{\"id\":2,\"op\":\"remove\",\"changes\":{\"end_at\":{\"from\":\"2026-12-09T03:00:00Z\"},\"start_at\":{\"from\":\"2026-12-09T02:00:00Z\"}}}]}},\"actor\":\"agent\"}}"
+    }
+  ],
+  "snapshot": {
+    "server_time": "2026-12-08T10:00:00+08:00",
+    "current_state": [
+      {
+        "type": "seller_profile",
+        "data": {
+          "current": {
+            "tags": [
+              "摄影"
+            ]
+          },
+          "preview": {
+            "tags": [
+              "摄影"
+            ],
+            "availabilities": [
+              {
+                "id": -1,
+                "start_at": "2026-12-09T06:00:00Z",
+                "end_at": "2026-12-09T07:00:00Z",
+                "created_at": "0001-01-01T00:00:00Z",
+                "updated_at": "0001-01-01T00:00:00Z"
+              }
+            ],
+            "date_overrides": []
+          },
+          "pending": {
+            "availability_changes": [
+              {
+                "id": 2
+              },
+              {
+                "id": -1,
+                "after": {
+                  "start_at": "2026-12-09T06:00:00Z",
+                  "end_at": "2026-12-09T07:00:00Z"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "tool_results": {
+    "get_my_availability": {
+      "availabilities": [
+        {
+          "id": 2,
+          "start_at": "2026-12-09T02:00:00Z",
+          "end_at": "2026-12-09T03:00:00Z",
+          "created_at": "2026-12-08T02:00:00Z",
+          "updated_at": "2026-12-08T02:00:00Z"
+        }
+      ],
+      "date_overrides": []
+    }
+  }
+}
