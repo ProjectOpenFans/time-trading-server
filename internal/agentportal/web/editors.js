@@ -1,5 +1,6 @@
 import {element as el, button, field, input, area, select, checkbox, section, parseJSON, printJSON, cloneJSON} from "./ui.js";
 import {contractEditor, schemaDraft, schemaValue} from "./contracts.js";
+import {sceneTerms, termReference} from "./terms.js";
 
 const scalarTypes = [["string","文本"], ["integer","整数"], ["number","数值"], ["boolean","布尔"]];
 const newConfig = () => ({system_prompt: "system.md", input: {type: "string"}, output: {type: "string"}});
@@ -122,8 +123,10 @@ function drawScene(d, ui, root) {
     tabs.append(tab);
   }
   root.append(tabs, d.tab === "prompt"
-    ? field("Agent 提示词", area(d.prompt, value => mark(d, ui, "prompt", value, "prompt"),
-        {class: "prompt-input", placeholder: "描述这个 Agent 的角色、任务和回答要求"}))
+    ? el("div", {class:"prompt-workspace"},
+        field("Agent 提示词", area(d.prompt, value => mark(d, ui, "prompt", value, "prompt"),
+          {class: "prompt-input", placeholder: "描述这个 Agent 的角色、任务和回答要求"})),
+        termReference(sceneTerms(d, ui.reference)))
     : sceneSettings(d, ui));
   const action = d.origin == null ? "创建 Agent" : d.tab === "prompt" ? "保存提示词" : "保存设置";
   root.append(actions(d, ui, action, d.tab));

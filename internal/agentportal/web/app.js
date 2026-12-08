@@ -68,7 +68,7 @@ function trialTools() {
 }
 
 function applyWorkspace(data) {
-  workspace = {scenes:data.scenes || [],skills:data.skills || [],tools:data.tools || []};
+  workspace = {...data, scenes:data.scenes || [],skills:data.skills || [],tools:data.tools || []};
   for (const [key, draft] of drafts) {
     if (draft.origin == null) continue;
     const fresh = stored(draft.kind, draft.origin);
@@ -146,6 +146,8 @@ function draw() {
   const skillIDs = list("skill").map(item => drafts.get(item.key)?.id || item.id).filter(Boolean);
   drawEditor(byID("editor"), d, {
     tools:workspace.tools, skillIDs, redraw:draw,
+    reference:{groups:workspace.terms || [], tools:trialTools(), skillTool:workspace.skill_tool,
+      skills:list("skill").map(item => drafts.get(item.key) || item.value)},
     changed(part) {
       d.dirty.add(part);
       drawLibrary();

@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"time-trading-server/internal/agent"
+	"time-trading-server/internal/llm"
 )
 
 type workspace struct {
@@ -44,14 +45,30 @@ type toolDescription struct {
 	Description string `json:"description"`
 }
 
+type termGroup struct {
+	Source string   `json:"source"`
+	Scenes []string `json:"scenes,omitempty"`
+	Terms  []struct {
+		Path        string `json:"path"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+	} `json:"terms"`
+}
+
 type inventory struct {
-	Scenes  []sceneDoc `json:"scenes"`
-	Skills  []skillDoc `json:"skills"`
-	Tools   []toolDoc  `json:"tools"`
-	files   fstest.MapFS
-	runtime struct {
+	Scenes    []sceneDoc   `json:"scenes"`
+	Skills    []skillDoc   `json:"skills"`
+	Tools     []toolDoc    `json:"tools"`
+	Terms     []termGroup  `json:"terms"`
+	SkillTool llm.Function `json:"skill_tool"`
+	files     fstest.MapFS
+	runtime   struct {
 		InfraPrompt string                     `json:"infra_prompt"`
 		Tools       map[string]toolDescription `json:"tools"`
+		SkillTool   struct {
+			Description   string `json:"description"`
+			IDDescription string `json:"id_description"`
+		} `json:"skill_tool"`
 	}
 }
 
@@ -191,6 +208,16 @@ func (w *workspace) snapshot() (*inventory, error) {
 		return nil, invalid("runtime.json 无效")
 	}
 	s.put("runtime.json", runtime)
+	s.SkillTool = agent.SkillFunction(s.runtime.SkillTool.Description, s.runtime.SkillTool.IDDescription, []string{})
+	s.Terms = []termGroup{}
+	terms, err := w.readFile("portal/terms.json")
+	if err == nil {
+		if err := json.Unmarshal(terms, &s.Terms); err != nil {
+			return nil, invalid("portal/terms.json · " + err.Error())
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	infra, err := w.readFile(s.runtime.InfraPrompt)
 	if err != nil {
 		return nil, err

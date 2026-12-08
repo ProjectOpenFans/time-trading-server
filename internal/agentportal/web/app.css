@@ -54,7 +54,26 @@
 .draft-mark, .dirty-note { margin-left: auto; color: var(--warn); }
 .dirty-note:empty { display: none; }
 
-#editor { min-width: 0; padding: var(--pane-space); }
+#editor { min-width: 0; padding: var(--pane-space); container-type: inline-size; }
+.prompt-workspace { display: grid; gap: 1rem; align-items: start; }
+.term-reference { min-width: 0; display: grid; gap: .5rem; }
+.term-reference h3 { font-size: .88rem; }
+.term-groups { max-height: 22rem; overflow: auto; overscroll-behavior: contain; }
+.term-groups > details + details { margin-top: .3rem; }
+.term { position: relative; padding: .65rem 0; overflow-wrap: anywhere; font-size: .85rem; }
+.term + .term { border-top: 1px solid var(--line); }
+.term > strong, .term > code { display: block; padding-right: 3rem; }
+.term code { font-size: .78rem; color: var(--accent); user-select: all; }
+.term > button { position: absolute; top: .5rem; right: 0; }
+.term > p { margin: .3rem 0; }
+.term small, .term-status { color: var(--muted); font-size: .78rem; }
+.term-status { overflow-wrap: anywhere; }
+.term-status:empty { display: none; }
+.term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-arguments { display: grid; gap: .65rem; }
+@container (min-width: 38rem) {
+  .prompt-workspace { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
 .editor-heading { margin-bottom: 1.25rem; }
 .kind-line { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .84rem; margin-bottom: .3rem; }
 .id-field { margin-bottom: 1rem; }
