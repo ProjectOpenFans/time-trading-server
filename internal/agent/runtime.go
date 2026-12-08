@@ -198,7 +198,7 @@ func (r *Runtime) run(ctx context.Context, sceneID string, actor Actor, history 
 		history = nil
 	}
 	if snapshot != nil {
-		history = append([]json.RawMessage{bytes.Clone(s.system)}, history...)
+		history = append([]json.RawMessage{bytes.Clone(s.turnSystem(true))}, history...)
 		history = append(history, llm.NewUserMessage(string(snapshot)))
 	}
 	baseLen := len(history)

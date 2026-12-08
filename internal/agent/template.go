@@ -78,7 +78,7 @@ func parseInfra(file, source string) ([]promptSection, error) {
 			continue
 		}
 		name := match[1]
-		if !slices.Contains(required, name) || seen[name] {
+		if (name != "editor_history" && !slices.Contains(required, name)) || seen[name] {
 			return nil, fmt.Errorf("%s:%d: unknown or duplicate section %q", file, index+1, name)
 		}
 		seen[name] = true
@@ -116,6 +116,10 @@ func assemblePrompt(sections []promptSection, scenePrompt string, config sceneCo
 	for _, section := range sections {
 		block := section.text
 		switch section.name {
+		case "editor_history":
+			if !config.EditorHistory {
+				continue
+			}
 		case "tools":
 			if len(config.Tools)+len(config.Skills) == 0 {
 				continue

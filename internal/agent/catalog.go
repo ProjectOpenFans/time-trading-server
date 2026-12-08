@@ -84,18 +84,20 @@ type Definition struct {
 
 type sceneConfig struct {
 	Definition
-	SystemPrompt string                     `json:"system_prompt"`
-	SingleTurn   bool                       `json:"single_turn,omitempty"`
-	Skills       []string                   `json:"skills"`
-	Tools        []string                   `json:"tools"`
-	Model        string                     `json:"model"`
-	ModelParams  map[string]json.RawMessage `json:"model_params"`
-	Limits       limits                     `json:"limits"`
+	SystemPrompt  string                     `json:"system_prompt"`
+	EditorHistory bool                       `json:"editor_history,omitempty"`
+	SingleTurn    bool                       `json:"single_turn,omitempty"`
+	Skills        []string                   `json:"skills"`
+	Tools         []string                   `json:"tools"`
+	Model         string                     `json:"model"`
+	ModelParams   map[string]json.RawMessage `json:"model_params"`
+	Limits        limits                     `json:"limits"`
 }
 
 type scene struct {
 	config         sceneConfig
 	system         json.RawMessage
+	snapshotSystem json.RawMessage
 	userRequiredBy string
 	tools          []llm.Tool
 	functions      map[string]Tool
@@ -136,12 +138,27 @@ func (c *Catalog) IsSingleTurn(id string) bool {
 }
 
 func (c *Catalog) SystemPrompt(id string) (string, error) {
+	return c.turnPrompt(id, false)
+}
+
+func (c *Catalog) SnapshotSystemPrompt(id string) (string, error) {
+	return c.turnPrompt(id, true)
+}
+
+func (s *scene) turnSystem(withSnapshot bool) json.RawMessage {
+	if withSnapshot && s.snapshotSystem != nil {
+		return s.snapshotSystem
+	}
+	return s.system
+}
+
+func (c *Catalog) turnPrompt(id string, withSnapshot bool) (string, error) {
 	s, ok := c.scenes[id]
 	if !ok {
 		return "", ErrSceneNotFound
 	}
 	var message struct{ Content string }
-	err := json.Unmarshal(s.system, &message)
+	err := json.Unmarshal(s.turnSystem(withSnapshot), &message)
 	return message.Content, err
 }
 
@@ -303,6 +320,30 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 		return nil, fmt.Errorf("%s: empty system prompt", cfg.SystemPrompt)
 	}
 	prompt := normalizePrompt(source)
+	if cfg.EditorHistory {
+		if !slices.ContainsFunc(infra, func(section promptSection) bool { return section.name == "editor_history" }) {
+			return nil, fmt.Errorf("editor_history requires an editor_history section in %s", runtime.InfraPrompt)
+		}
+		s.snapshotSystem, err = compileSystem(infra, prompt, cfg, skills)
+		if err != nil {
+			return nil, err
+		}
+	}
+	cfg.EditorHistory = false
+	s.system, err = compileSystem(infra, prompt, cfg, skills)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range cfg.Tools {
+		if reg.tools[name].RequiresUser {
+			s.userRequiredBy = name
+			break
+		}
+	}
+	return s, nil
+}
+
+func compileSystem(infra []promptSection, prompt string, cfg sceneConfig, skills map[string]skill) (json.RawMessage, error) {
 	system, err := assemblePrompt(infra, prompt, cfg, skills)
 	if err != nil {
 		return nil, err
@@ -319,12 +360,5 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 			system += "\n\n" + part.title + " JSON Schema\n" + string(data)
 		}
 	}
-	for _, name := range cfg.Tools {
-		if reg.tools[name].RequiresUser {
-			s.userRequiredBy = name
-			break
-		}
-	}
-	s.system = llm.NewSystemMessage(system)
-	return s, nil
+	return llm.NewSystemMessage(system), nil
 }

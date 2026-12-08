@@ -107,9 +107,31 @@ func TestFirstHistoryContainsAuthorizedPanel(t *testing.T) {
 		}
 		role, entry := readEntry(t, history[0])
 		card := panel.PinnedCards[0]
-		if role != "user" || len(entry.State) != 1 || entry.State[0].Type != card.Type || !bytes.Equal(entry.State[0].Data, card.Data) {
-			t.Fatal("first snapshot differs from the visible panel")
+		if role != "user" || len(entry.State) != 1 || entry.State[0].Type != card.Type {
+			t.Fatal("first snapshot is missing the authorized editor")
 		}
+		var panelData map[string]any
+		decoder := json.NewDecoder(bytes.NewReader(card.Data))
+		decoder.UseNumber()
+		if err := decoder.Decode(&panelData); err != nil {
+			t.Fatal(err)
+		}
+		switch card.Type {
+		case BuyRequest:
+			delete(panelData["time_selection"].(map[string]any), "target_seller")
+		case "seller_profile":
+			current := panelData["current"].(map[string]any)
+			if current["availabilities"] == nil || current["date_overrides"] == nil {
+				t.Fatal("public rules missing from the seller panel")
+			}
+			delete(current, "availabilities")
+			delete(current, "date_overrides")
+		}
+		want, err := json.Marshal(panelData)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireJSON(t, entry.State[0].Data, string(want))
 		_, leaked, err := s.replyHistory(t.Context(), Actor{UserID: a.UserID + 1}, id, 0)
 		if !errors.Is(err, ErrNotFound) || len(leaked) != 0 {
 			t.Fatal("another user could read editor history", err)

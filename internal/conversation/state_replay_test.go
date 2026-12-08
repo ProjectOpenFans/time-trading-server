@@ -172,8 +172,8 @@ func TestEditorHistoryReplay(t *testing.T) {
 		_, snapshot := readEntry(t, history[len(history)-1])
 		var editor sellerprofile.Editor
 		if len(snapshot.State) != 1 || json.Unmarshal(snapshot.State[0].Data, &editor) != nil ||
-			len(editor.Preview.Availabilities) != 80 || len(editor.Current.Availabilities) != 80 {
-			t.Fatal("incomplete seller snapshot")
+			len(editor.Preview.Availabilities) != 80 || editor.Current.Availabilities != nil || editor.Current.DateOverrides != nil {
+			t.Fatal("seller snapshot must include the editable preview and omit the public schedule")
 		}
 		run.compareHistory(t, s, id, history)
 	})

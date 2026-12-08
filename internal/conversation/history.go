@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"time-trading-server/internal/booking"
@@ -134,6 +135,32 @@ func (entry historyEntry) message() (json.RawMessage, error) {
 	}{role, string(content)})
 }
 
+func editorSnapshotCard(card Card) (Card, error) {
+	switch card.Type {
+	case BuyRequest:
+		var editor buyrequest.Editor
+		if err := json.Unmarshal(card.Data, &editor); err != nil {
+			return Card{}, err
+		}
+		editor.TimeSelection.Target = nil
+		return makeCard(card.Type, editor)
+	case "seller_profile":
+		var view struct {
+			Current struct {
+				Tags []string `json:"tags"`
+			} `json:"current"`
+			Preview json.RawMessage `json:"preview"`
+			Pending json.RawMessage `json:"pending,omitempty"`
+		}
+		if err := json.Unmarshal(card.Data, &view); err != nil {
+			return Card{}, err
+		}
+		return makeCard(card.Type, view)
+	default:
+		return Card{}, fmt.Errorf("unexpected editor card %q", card.Type)
+	}
+}
+
 func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -197,10 +224,18 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 			}
 		}
 	}
+	cards := make([]Card, len(state.cards))
+	for i, card := range state.cards {
+		cards[i], err = editorSnapshotCard(card)
+		if err != nil {
+			return state, nil, err
+		}
+	}
 	state.snapshot, err = json.Marshal(struct {
-		InputID int64  `json:"responding_to_message_id,omitempty"`
-		Cards   []Card `json:"current_state"`
-	}{delayedID, state.cards})
+		ServerTime time.Time `json:"server_time"`
+		InputID    int64     `json:"responding_to_message_id,omitempty"`
+		Cards      []Card    `json:"current_state"`
+	}{state.at, delayedID, cards})
 	if err != nil {
 		return state, nil, err
 	}

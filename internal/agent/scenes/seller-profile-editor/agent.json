@@ -1,10 +1,10 @@
 {
   "id": "seller-profile-editor",
   "system_prompt": "system.md",
+  "editor_history": true,
   "single_turn": false,
   "skills": [],
   "tools": [
-    "get_current_time",
     "get_my_availability"
   ],
   "input": {
