@@ -82,11 +82,11 @@ func currentTimeTool(now func() time.Time) Tool {
 	}
 }
 
-func skillFunction(config skillToolConfig, ids []string) llm.Function {
+func SkillFunction(description, idDescription string, ids []string) llm.Function {
 	parameters, _ := json.Marshal(map[string]any{
 		"type": "object", "additionalProperties": false,
-		"properties": map[string]any{"id": map[string]any{"type": "string", "description": config.IDDescription, "enum": ids}},
+		"properties": map[string]any{"id": map[string]any{"type": "string", "title": "Skill 标识", "description": idDescription, "enum": ids}},
 		"required":   []string{"id"},
 	})
-	return llm.Function{Name: readSkill, Description: config.Description, Parameters: parameters}
+	return llm.Function{Name: readSkill, Description: description, Parameters: parameters}
 }

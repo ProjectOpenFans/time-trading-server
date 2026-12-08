@@ -14,7 +14,10 @@ func (r *Registry) BindBuyRequests(requests *buyrequest.Service) {
 	schema := Schema{
 		Type: "object",
 		Properties: map[string]Schema{
-			"id": {Type: "integer", Minimum: new(json.Number("1")), Maximum: new(json.Number("9223372036854775807"))},
+			"id": {
+				Type: "integer", Title: "已发布买单编号", Description: "当前买家已发布的买单 ID，填正整数。",
+				Minimum: new(json.Number("1")), Maximum: new(json.Number("9223372036854775807")),
+			},
 		},
 		Required:             []string{"id"},
 		AdditionalProperties: new(false),

@@ -14,6 +14,19 @@ func WithBuyerEditor(ctx context.Context, editor buyrequest.Editor) context.Cont
 	return context.WithValue(ctx, buyerStateKey{}, editor)
 }
 
+func pricingToolParameters(basisOptions ...string) Schema {
+	minimum := new(json.Number("1"))
+	return Schema{Type: "object", AdditionalProperties: new(false), Properties: map[string]Schema{
+		buyrequest.Duration: {Type: "integer", Minimum: minimum, Title: "服务时长", Description: "本次试算的时长，单位为分钟。"},
+		buyrequest.Rate:     {Type: "integer", Minimum: minimum, Title: "每小时价格", Description: "每小时的价格，单位为分。例如 100 元/小时填 10000。"},
+		buyrequest.Total:    {Type: "integer", Minimum: minimum, Title: "预期总价", Description: "整次服务的预算，单位为分。例如 500 元填 50000。"},
+		"basis": {
+			Type: "array", Title: "计算依据", Description: "要指定计算依据时，填写 1 至 2 个不同的定价字段名。",
+			Items: &Schema{Type: "string", Enum: basisOptions}, MinItems: new(1), MaxItems: new(2),
+		},
+	}}
+}
+
 func (r *Registry) registerBuyerTools() {
 	empty := Schema{Type: "object", AdditionalProperties: new(false)}
 	noArgs, _ := json.Marshal(empty)
@@ -29,14 +42,10 @@ func (r *Registry) registerBuyerTools() {
 			Target *buyrequest.TargetSeller `json:"target_seller"`
 		}{editor.TimeSelection.Target})
 	}}
-	number := Schema{Type: "integer", Minimum: new(json.Number("1"))}
-	params := Schema{Type: "object", AdditionalProperties: new(false), Properties: map[string]Schema{
-		buyrequest.Duration: number, buyrequest.Rate: number, buyrequest.Total: number,
-		"basis": {Type: "array", Items: &Schema{Type: "string"}, MinItems: new(1), MaxItems: new(2)},
-	}}
-	schema, _ := json.Marshal(params)
+	argumentShape := pricingToolParameters()
+	schema, _ := json.Marshal(pricingToolParameters(buyrequest.Duration, buyrequest.Rate, buyrequest.Total))
 	r.tools["preview_buy_pricing"] = Tool{Parameters: schema, Run: func(ctx context.Context, _ Actor, raw string) (json.RawMessage, error) {
-		data, err := params.NormalizeToolArguments(raw)
+		data, err := argumentShape.NormalizeToolArguments(raw)
 		if err != nil {
 			return nil, err
 		}

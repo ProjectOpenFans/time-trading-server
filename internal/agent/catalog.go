@@ -293,7 +293,7 @@ func loadScene(fsys fs.FS, id string, reg *Registry, runtime runtimeConfig, infr
 		s.skills[id] = skill
 	}
 	if len(cfg.Skills) > 0 {
-		s.tools = append(s.tools, llm.Tool{Type: "function", Function: skillFunction(runtime.SkillTool, cfg.Skills)})
+		s.tools = append(s.tools, llm.Tool{Type: "function", Function: SkillFunction(runtime.SkillTool.Description, runtime.SkillTool.IDDescription, cfg.Skills)})
 	}
 	source, err := readText(fsys, dir, cfg.SystemPrompt)
 	if err != nil {
