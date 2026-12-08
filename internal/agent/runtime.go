@@ -78,20 +78,6 @@ type Observation struct {
 	Err       error
 }
 
-func (r *Runtime) StartHistory(ctx context.Context, sceneID string, actor Actor) ([]json.RawMessage, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s, ok := r.catalog.scenes[sceneID]
-	if !ok {
-		return nil, ErrSceneNotFound
-	}
-	if s.userRequiredBy != "" && actor.UserID <= 0 {
-		return nil, ErrAuthenticationRequired
-	}
-	return []json.RawMessage{bytes.Clone(s.system)}, nil
-}
-
 func (t *turn) start(s *scene, input string) {
 	if len(t.messages) == 0 {
 		t.messages = append(t.messages, bytes.Clone(s.system))
@@ -175,6 +161,17 @@ func (r *Runtime) Run(ctx context.Context, sceneID string, actor Actor, history 
 }
 
 func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, history []json.RawMessage, input string, observe func(Observation)) (RunResult, error) {
+	return r.run(ctx, sceneID, actor, history, nil, input, observe)
+}
+
+func (r *Runtime) RunWithSnapshot(ctx context.Context, sceneID string, actor Actor, businessHistory []json.RawMessage, snapshot json.RawMessage, input string, observe func(Observation)) (RunResult, error) {
+	if !llm.ValidJSONObject(snapshot) {
+		return RunResult{}, ErrInvalidRequest
+	}
+	return r.run(ctx, sceneID, actor, businessHistory, snapshot, input, observe)
+}
+
+func (r *Runtime) run(ctx context.Context, sceneID string, actor Actor, history []json.RawMessage, snapshot json.RawMessage, input string, observe func(Observation)) (RunResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RunResult{}, err
 	}
@@ -199,6 +196,10 @@ func (r *Runtime) RunObserved(ctx context.Context, sceneID string, actor Actor, 
 	}
 	if s.config.SingleTurn {
 		history = nil
+	}
+	if snapshot != nil {
+		history = append([]json.RawMessage{bytes.Clone(s.system)}, history...)
+		history = append(history, llm.NewUserMessage(string(snapshot)))
 	}
 	baseLen := len(history)
 	t := turn{messages: slices.Clone(history), loadedBefore: make(map[string]bool), loadedInTurn: make(map[string]bool), observe: observe}

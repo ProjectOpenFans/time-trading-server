@@ -14,7 +14,7 @@ import (
 
 func (s *Service) UseAgents(runtime *agent.Runtime) {
 	s.PrepareReply = func(ctx context.Context, scene string, actor Actor, id int64, m Message) (ApplyReply, error) {
-		state, history, err := s.replyHistory(ctx, actor, id, m.ID)
+		state, history, err := s.readReplyInputs(ctx, actor, id, m.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -61,11 +61,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		default:
 			return nil, nil
 		}
-		initial, err := runtime.StartHistory(ctx, agentID, identity)
-		if err != nil {
-			return nil, err
-		}
-		result, err := runtime.Run(ctx, agentID, identity, append(initial, history...), m.Text)
+		result, err := runtime.RunWithSnapshot(ctx, agentID, identity, history, state.snapshot, m.Text, nil)
 		if err != nil {
 			return nil, err
 		}

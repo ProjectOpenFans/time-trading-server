@@ -11,7 +11,6 @@ import (
 
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/booking"
-	"time-trading-server/internal/llm"
 )
 
 const draftPatch = "contract_draft_patch"
@@ -74,12 +73,7 @@ func prepareNegotiation(ctx context.Context, runtime *agent.Runtime, actor Actor
 		return nil, err
 	}
 	identity := agent.Actor{UserID: actor.UserID}
-	initial, err := runtime.StartHistory(ctx, "booking-negotiation", identity)
-	if err != nil {
-		return nil, err
-	}
-	messages := append(initial, history...)
-	result, err := runtime.Run(ctx, "booking-negotiation", identity, append(messages, llm.NewUserMessage(string(facts))), m.Text)
+	result, err := runtime.RunWithSnapshot(ctx, "booking-negotiation", identity, history, facts, m.Text, nil)
 	if err != nil {
 		return nil, err
 	}

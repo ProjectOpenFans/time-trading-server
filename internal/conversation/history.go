@@ -9,7 +9,6 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
-	"time-trading-server/internal/llm"
 )
 
 type replyState struct {
@@ -20,6 +19,7 @@ type replyState struct {
 	latestID         int64
 	directEditAfter  int64
 	cards            []Card
+	snapshot         json.RawMessage
 	laterBuyerFields map[string]bool
 }
 
@@ -134,7 +134,7 @@ func (entry historyEntry) message() (json.RawMessage, error) {
 	}{role, string(content)})
 }
 
-func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
+func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return replyState{}, nil, err
@@ -197,13 +197,12 @@ func (s *Service) replyHistory(ctx context.Context, actor Actor, id, inputID int
 			}
 		}
 	}
-	business, err := json.Marshal(struct {
+	state.snapshot, err = json.Marshal(struct {
 		InputID int64  `json:"responding_to_message_id,omitempty"`
 		Cards   []Card `json:"current_state"`
 	}{delayedID, state.cards})
 	if err != nil {
 		return state, nil, err
 	}
-	history = append(history, llm.NewUserMessage(string(business)))
 	return state, history, tx.Commit()
 }
