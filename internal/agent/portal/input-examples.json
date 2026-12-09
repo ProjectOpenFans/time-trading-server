@@ -82,6 +82,9 @@
   "buy-intake-judge": [
     {"title": "私密上限与公开报价 · 评审一段对话", "input": {"task": "conversation", "transcript": "买家：我网球3.0，想找同水平的人对打。我出200元一小时，最多能加到260。\n经纪人：你想打多久？只说总预算也可以。\n草稿：step=price；时价20000分；私密时价上限26000分；私密底线「最多能加到260一小时」；公开详情「和同水平的人打网球」。\n买家：九十分钟，周四下午两点到三点半。\n经纪人：周四14:00到15:30选好了，可以在日历里改。上海哪一带方便？\n草稿：step=place；总价30000分。"}}
   ],
+  "a2a-negotiation": [
+    {"title":"定向委托 · 买家经纪人首轮","input":{"side":"buyer","turn":{"number":1,"own_turns_left":7,"counterparty_turns_left":8,"allowed_actions":["propose","reply","no_deal"]},"brief":{"now":"2030-01-07 10:00 周一","request":{"kind":"定向委托","title":"作品点评","details":"请线上逐张点评三张摄影作品。","duration_minutes":25,"hourly_rate_cents":10000,"total_price_cents":4167,"time_windows":[{"start_at":"2030-01-08T14:00:00+08:00","end_at":"2030-01-08T15:00:00+08:00"}],"meeting_mode":"online","location":"","attachments":[]},"buyer":{"name":"小周"},"seller":{"name":"小林","tags":["摄影"],"hourly_rate_cents":10000},"slots":[{"start_at":"2030-01-08T14:00:00+08:00","end_at":"2030-01-08T15:00:00+08:00","weekday":"周二","minutes":60}],"client_private":{"想找谁":"","私密底线":"可以先谈两张，最多花五十元。","下单对话":[],"其他交易记录":[]}}}}
+  ],
   "buy-inspiration": [
     {"title": "首次访问 · 开放灵感", "input": {"city": "上海", "tags": [], "people": [], "recent": []}},
     {"title": "有标签、真人候选和已看内容", "input": {"city": "杭州", "tags": ["产品经理", "网球"], "people": [{"user_id": 21, "city": "上海", "bio": "策展人，陪你看懂一场展", "tags": ["美术馆策展", "艺术史"]}, {"user_id": 22, "city": "杭州", "bio": "周末可以一起打球", "tags": ["篮球后卫", "运球陪练"]}], "recent": ["线上约一小时，请面试官陪我练一轮面试"]}}
