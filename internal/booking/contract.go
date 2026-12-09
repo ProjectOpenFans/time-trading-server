@@ -11,6 +11,7 @@ import (
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/files"
+	"time-trading-server/internal/tradeprice"
 )
 
 type VersionInput struct {
@@ -43,16 +44,16 @@ type ContractVersion struct {
 	Terms      ContractTerms `json:"terms"`
 }
 
-func (in VersionInput) normalize() (ContractTerms, error) {
+func (in VersionInput) ContractTerms() (ContractTerms, error) {
 	if !in.Slot.Valid(24*time.Hour) || in.HourlyRateCents <= 0 || in.HourlyRateCents > 100_000_000*12 {
 		return ContractTerms{}, ErrInvalidRequest
 	}
 	minutes := int64(in.EndAt.Sub(in.StartAt) / time.Minute)
-	product := minutes * in.HourlyRateCents
-	if product%60 != 0 {
+	total := tradeprice.Total(minutes, in.HourlyRateCents)
+	if total == 0 {
 		return ContractTerms{}, ErrInvalidRequest
 	}
-	terms, err := (Terms{Slot: in.Slot, Title: in.Title, PriceCents: product / 60}).normalize()
+	terms, err := (Terms{Slot: in.Slot, Title: in.Title, PriceCents: total}).normalize()
 	if err != nil {
 		return ContractTerms{}, err
 	}
@@ -87,7 +88,7 @@ func (t *ContractTerms) ResolveFiles(ctx context.Context, q files.Reader, actor,
 }
 
 func (s *Service) Propose(ctx context.Context, actor, id, revision int64, base int, in VersionInput) (Booking, error) {
-	terms, err := in.normalize()
+	terms, err := in.ContractTerms()
 	if err != nil {
 		return Booking{}, err
 	}

@@ -18,7 +18,9 @@ type Service struct {
 	now func() time.Time
 }
 
-func New(db *sql.DB) *Service { return &Service{db: db, now: time.Now} }
+func New(db *sql.DB) *Service { return NewWithClock(db, time.Now) }
+
+func NewWithClock(db *sql.DB, now func() time.Time) *Service { return &Service{db: db, now: now} }
 
 type Person struct {
 	UserID   int64   `json:"user_id"`
@@ -93,7 +95,7 @@ type Contract struct {
 
 type Matching struct {
 	Open        bool       `json:"open"`
-	DeadlineAt  time.Time  `json:"deadline_at"`
+	DeadlineAt  *time.Time `json:"deadline_at"`
 	ClosedAt    *time.Time `json:"closed_at"`
 	CloseReason *string    `json:"close_reason"`
 	SlotsUsed   int        `json:"slots_used"`

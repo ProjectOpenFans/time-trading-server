@@ -7,9 +7,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"regexp"
-	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -21,27 +18,13 @@ type calendarHandlers struct {
 	service *calendar.Service
 }
 
-var calendarTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,9})?([Zz]|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
-
-func parseCalendarTime(value string) (time.Time, bool) {
-	if !calendarTimestamp.MatchString(value) {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339, strings.ToUpper(value))
-	if err != nil {
-		return time.Time{}, false
-	}
-	t = t.UTC()
-	return t, t.Year() >= 0 && t.Year() <= 9999
-}
-
 func parseCalendarWindow(raw string) (calendar.Window, error) {
 	values, err := url.ParseQuery(raw)
 	if err != nil || len(values) != 2 || len(values["from"]) != 1 || len(values["to"]) != 1 {
 		return calendar.Window{}, calendar.ErrInvalidRequest
 	}
-	from, startOK := parseCalendarTime(values.Get("from"))
-	to, endOK := parseCalendarTime(values.Get("to"))
+	from, startOK := calendar.ParseTime(values.Get("from"))
+	to, endOK := calendar.ParseTime(values.Get("to"))
 	if !startOK || !endOK {
 		return calendar.Window{}, calendar.ErrInvalidRequest
 	}
@@ -57,8 +40,8 @@ func decodeAvailability(body io.Reader) (calendar.AvailabilityInput, error) {
 	if !decodeJSONBody(body, &input) || input.StartAt == nil || input.EndAt == nil {
 		return calendar.AvailabilityInput{}, calendar.ErrInvalidRequest
 	}
-	start, startOK := parseCalendarTime(*input.StartAt)
-	end, endOK := parseCalendarTime(*input.EndAt)
+	start, startOK := calendar.ParseTime(*input.StartAt)
+	end, endOK := calendar.ParseTime(*input.EndAt)
 	if !startOK || !endOK {
 		return calendar.AvailabilityInput{}, calendar.ErrInvalidRequest
 	}
@@ -118,8 +101,8 @@ func (h calendarHandlers) setDateOverride(c *gin.Context) {
 		writeCalendarError(c, calendar.ErrInvalidRequest)
 		return
 	}
-	start, startOK := parseCalendarTime(body.StartAt)
-	end, endOK := parseCalendarTime(body.EndAt)
+	start, startOK := calendar.ParseTime(body.StartAt)
+	end, endOK := calendar.ParseTime(body.EndAt)
 	if !startOK || !endOK {
 		writeCalendarError(c, calendar.ErrInvalidRequest)
 		return

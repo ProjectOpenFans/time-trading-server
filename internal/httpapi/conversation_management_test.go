@@ -258,10 +258,10 @@ func TestDeleteSellConversationDropsPreviewAndKeepsListing(t *testing.T) {
 }
 
 func TestDeleteConversationLeavesDiscussionAccessible(t *testing.T) {
-	h, _ := bookingConsoleRouter(t)
+	h, db := bookingConsoleRouter(t)
 	first, _ := profileAccount(t, h, "discussion-first@example.test")
 	second, secondID := profileAccount(t, h, "discussion-second@example.test")
-	d := paidDiscussion(t, h, first, second, secondID)
+	d := paidDiscussion(t, h, db, first, second, secondID)
 	path := fmt.Sprintf("%s/%d", chatsPath, d.Conversation.ID)
 	for _, member := range []*http.Cookie{first, second} {
 		expectAuthError(t, chatRequest(h, "DELETE", path, "", member), 404, "conversation_not_found")

@@ -157,6 +157,13 @@ func HasFutureAvailability(ctx context.Context, tx *sql.Tx, userID int64, now ti
 func hasAvailableMinutes(ctx context.Context, exec Executor, userID int64, window Window, minutes int64, now time.Time) (bool, error) {
 	var continuousStart, lastEnd time.Time
 	for from := window.From; from.Before(window.To); {
+		earliest := from
+		if lastEnd.Equal(from) {
+			earliest = continuousStart
+		}
+		if (window.To.Unix()-earliest.Unix())/60 < minutes {
+			return false, nil
+		}
 		to := from.Add(maxWindowSpan)
 		if to.After(window.To) {
 			to = window.To
@@ -351,4 +358,37 @@ func deleteRecord(ctx context.Context, exec Executor, userID, id int64) error {
 		return ErrAvailabilityNotFound
 	}
 	return nil
+}
+
+func NegotiationSlots(ctx context.Context, db Executor, buyer, seller int64, window Window, now time.Time) ([]Slot, error) {
+	earliest := now.Truncate(time.Minute).Add(time.Minute)
+	if window.From.Before(earliest) {
+		window.From = earliest
+	}
+	if !window.From.Before(window.To) {
+		return []Slot{}, nil
+	}
+	open, occupied, err := readCalendarSlots(ctx, db, seller, window, now)
+	if err != nil {
+		return nil, err
+	}
+	buyerEvents, err := readEventSlots(ctx, db, buyer, window, now)
+	if err != nil {
+		return nil, err
+	}
+	slots := window.availableSlots(subtractSlots(open, occupied), buyerEvents...)
+	days := []Slot{}
+	for _, slot := range slots {
+		for slot.StartAt.Before(slot.EndAt) {
+			end := beijingMidnight(slot.StartAt, 1)
+			if end.After(slot.EndAt) {
+				end = slot.EndAt
+			}
+			if end.Sub(slot.StartAt) >= minSlotDuration {
+				days = append(days, Slot{slot.StartAt, end})
+			}
+			slot.StartAt = end
+		}
+	}
+	return days, nil
 }

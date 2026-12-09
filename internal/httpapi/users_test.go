@@ -189,7 +189,7 @@ func TestDiscoveryMinutesFollowBookingOnBothCalendars(t *testing.T) {
 	}
 	hold := func() httpBooking {
 		t.Helper()
-		b := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(t, router, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
+		b := expectHTTPBooking(t, recordedBooking(t, router, db, bookingBody(t, router, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
 		check(60)
 		b = signFirst(t, router, buyer, b)
 		path := fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, b.ID)

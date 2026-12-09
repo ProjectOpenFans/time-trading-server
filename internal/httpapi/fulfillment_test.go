@@ -38,7 +38,8 @@ func TestFulfillmentHTTPContract(t *testing.T) {
 	start := now.Truncate(time.Minute).Add(72 * time.Hour)
 	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
 	expectAvailability(t, profileRequest(router, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
-	initial := expectHTTPBooking(t, profileRequest(router, "POST", bookingsPath, bookingBody(t, router, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
+	initial := expectHTTPBooking(t, recordedBooking(t, router, db, bookingBody(t, router, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
+	now = time.Now().UTC()
 	path := fmt.Sprintf("%s/%d", bookingsPath, initial.ID)
 	run := func(suffix, body string, cookie *http.Cookie, status int) booking.Detail {
 		t.Helper()
@@ -111,4 +112,72 @@ func TestFulfillmentHTTPContract(t *testing.T) {
 		t.Fatal(resp.Code, resp.Body)
 	}
 	expectAuthError(t, profileRequest(router, "POST", path+"/rebook", key, buyer, ""), 410, "rebook_draft_deleted")
+}
+
+func TestStopMatchingAndCancelRequestHTTP(t *testing.T) {
+	h, db := bookingConsoleRouter(t)
+	buyer, _ := profileAccount(t, h, "request-owner@example.test")
+	seller, sellerID := profileAccount(t, h, "request-seller@example.test")
+	enableTestCalendar(t, h, seller)
+	start := time.Now().UTC().Truncate(time.Minute).Add(96 * time.Hour)
+	slot := calendar.Slot{StartAt: start, EndAt: start.Add(time.Hour)}
+	expectAvailability(t, profileRequest(h, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
+	requestPath := func(id int64) string { return fmt.Sprintf("/api/buy-requests/%d", id) }
+	detail := func(id int64) trademanagement.Detail {
+		t.Helper()
+		return tradeGet[trademanagement.Detail](t, h, buyer, fmt.Sprintf("/buy-requests/%d", id))
+	}
+	publish := func() trademanagement.Detail {
+		t.Helper()
+		r := readBuyRequest(t, callBuyRequest(h, "POST", "", contractBody("委托结案", slot), buyer), 201)
+		readBuyRequest(t, callBuyRequest(h, "POST", fmt.Sprintf("/%d/publish", r.ID), "", buyer), 200)
+		return detail(r.ID)
+	}
+	empty := publish()
+	body := fmt.Sprintf(`{"expected_revision":%d,"cancel_booking_ids":[]}`, empty.BuyRequest.Revision)
+	url := requestPath(empty.BuyRequest.ID) + "/cancel"
+	expectAuthError(t, profileRequest(h, "POST", url, body, nil, ""), 401, "unauthorized")
+	expectAuthError(t, profileRequest(h, "POST", url, body, seller, ""), 404, "buy_request_not_found")
+	expectAuthError(t, profileRequest(h, "POST", url, versionBody(empty.BuyRequest.Revision), buyer, ""), 400, "invalid_request")
+	cancelled := chatJSON[trademanagement.Detail](t, profileRequest(h, "POST", url, body, buyer, ""), 200)
+	if cancelled.BuyRequest.Status != "cancelled" || cancelled.Matching.Open || cancelled.Actions.CanReissue {
+		t.Fatal(cancelled)
+	}
+	stopped := publish()
+	body = fmt.Sprintf(`{"expected_revision":%d,"stop_matching":true,"cancel_booking_ids":[]}`, stopped.BuyRequest.Revision)
+	stopped = chatJSON[trademanagement.Detail](t, profileRequest(h, "PATCH", requestPath(stopped.BuyRequest.ID)+"/matching", body, buyer, ""), 200)
+	if stopped.BuyRequest.Status != "no_deal" || stopped.Matching.Open || !stopped.Actions.CanReissue {
+		t.Fatal(stopped)
+	}
+
+	payable := expectHTTPBooking(t, recordedBooking(t, h, db, bookingBody(t, h, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
+	other := expectHTTPBooking(t, recordedBooking(t, h, db, bookingBody(t, h, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
+	payable = signFirst(t, h, seller, payable)
+	payable = expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, payable.ID), versionBody(payable.Version), buyer, ""), 200, booking.AwaitingPayment)
+	paid := simulateBookingPayment(t, h, buyer, payable)
+	d := detail(paid.BuyRequestID)
+	url = requestPath(paid.BuyRequestID) + "/cancel"
+	for _, ids := range []string{fmt.Sprintf("[%d,%d]", paid.ID, other.ID), fmt.Sprintf("[%d]", other.ID)} {
+		body = fmt.Sprintf(`{"expected_revision":%d,"cancel_booking_ids":%s}`, d.BuyRequest.Revision, ids)
+		expectAuthError(t, profileRequest(h, "POST", url, body, buyer, ""), 409, "buy_request_revision_conflict")
+	}
+	if unchanged := detail(paid.BuyRequestID); unchanged.BuyRequest.Revision != d.BuyRequest.Revision || unchanged.Bookings[0].Status != "scheduled" {
+		t.Fatal(unchanged)
+	}
+	body = fmt.Sprintf(`{"expected_revision":%d,"stop_matching":false,"cancel_booking_ids":[%d]}`, d.BuyRequest.Revision, paid.ID)
+	expectAuthError(t, profileRequest(h, "PATCH", requestPath(paid.BuyRequestID)+"/matching", body, buyer, ""), 409, "buy_request_revision_conflict")
+	body = fmt.Sprintf(`{"expected_revision":%d,"cancel_booking_ids":[%d]}`, d.BuyRequest.Revision, paid.ID)
+	cancelled = chatJSON[trademanagement.Detail](t, profileRequest(h, "POST", url, body, buyer, ""), 200)
+	if cancelled.BuyRequest.Status != "cancelled" || cancelled.Outcome == nil || cancelled.Outcome.Reason != "buyer_cancelled" || cancelled.Matching.SlotsUsed != 0 {
+		t.Fatal(cancelled)
+	}
+	expectAuthError(t, profileRequest(h, "POST", url, body, buyer, ""), 409, "buy_request_revision_conflict")
+	b := chatJSON[struct{ Booking booking.Detail }](t, profileRequest(h, "GET", fmt.Sprintf("%s/%d", bookingsPath, paid.ID), "", seller, ""), 200).Booking
+	if b.Status != booking.Cancelled || b.Settlement == nil || b.Settlement.Basis != "cancel_refund" || b.Settlement.BuyerRefundCents != 20000 {
+		t.Fatal(b)
+	}
+	var held int
+	if err := db.QueryRow("SELECT count(*) FROM calendar_events WHERE booking_id=?", paid.ID).Scan(&held); err != nil || held != 0 {
+		t.Fatal(held, err)
+	}
 }

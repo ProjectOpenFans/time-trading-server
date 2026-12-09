@@ -230,9 +230,9 @@ func TestGuestFileClaimAndContractAccess(t *testing.T) {
 	expectAuthError(t, chatRequest(h, "GET", f.URL, "", guest), 404, "file_not_found")
 	expectAuthError(t, chatRequest(h, "GET", f.URL, "", seller), 404, "file_not_found")
 	payload := fmt.Sprintf(`{"buy_request_id":%d,"seller_id":%d,"start_at":%q,"end_at":%q,"price_cents":20000,"title":"图片参考"}`, draft.ID, sellerID, slot.StartAt.Format(time.RFC3339), slot.EndAt.Format(time.RFC3339))
-	response := chatRequest(h, "POST", bookingsPath, payload, buyer)
-	expectHTTPBooking(t, response, 201, booking.Negotiating)
-	detail := chatJSON[struct{ Booking booking.Detail }](t, response, 201).Booking
+	response := recordedBooking(t, h, db, payload, buyer)
+	expectHTTPBooking(t, response, 200, booking.Negotiating)
+	detail := chatJSON[struct{ Booking booking.Detail }](t, response, 200).Booking
 	attachments := detail.Contract.Versions[0].Terms.Attachments
 	if len(attachments) != 1 || attachments[0] != f {
 		t.Fatal(attachments)

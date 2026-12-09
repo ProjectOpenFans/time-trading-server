@@ -46,24 +46,20 @@ const requestFacts = `WITH activity AS (
 ), requests AS (
  SELECT r.id,r.target_user_id,r.title,r.details,r.attachments,r.duration_minutes,r.hourly_rate_cents,r.expected_total_price_cents,
     r.meeting_mode,nullif(r.location,'') AS location,nullif(r.counterparty_requirements,'') AS requirements,nullif(r.private_notes,'') AS notes,
-    p.published_at,p.matching_deadline_at,p.ended_at,p.end_stage,p.end_reason,p.feedback_blocker,p.feedback_suggestion,
-    p.revision + (p.matching_deadline_at<=:now AND (p.matching_closed_at IS NULL OR p.matching_closed_at>p.matching_deadline_at)) AS revision,
-    max(p.updated_at,CASE WHEN p.matching_deadline_at<=:now AND (p.matching_closed_at IS NULL OR p.matching_closed_at>p.matching_deadline_at) THEN p.matching_deadline_at ELSE p.updated_at END) AS updated_at,
-    CASE WHEN p.matching_closed_at<=p.matching_deadline_at THEN p.matching_closed_at
-         WHEN p.matching_deadline_at<=:now THEN p.matching_deadline_at END AS closed_at,
-    CASE WHEN p.matching_closed_at<=p.matching_deadline_at THEN p.matching_close_reason
-         WHEN p.matching_deadline_at<=:now THEN 'deadline' END AS close_reason,
+    p.published_at,(SELECT due_at FROM matching_scans s WHERE s.buy_request_id=r.id AND s.round='final') AS matching_deadline_at,
+    p.ended_at,p.end_stage,p.end_reason,p.feedback_blocker,p.feedback_suggestion,p.revision,p.updated_at,
+    p.matching_closed_at AS closed_at,p.matching_close_reason AS close_reason,
     coalesce(a.used,0) AS used,coalesce(a.paid_remaining,0) AS paid_remaining,coalesce(a.negotiating,0) AS negotiating,a.first_version,a.first_paid,a.last_decision,
     (SELECT min(w.start_at) FROM buy_request_time_windows w WHERE w.buy_request_id=r.id) AS scheduled_at
  FROM buy_requests r JOIN buy_request_publications p ON p.buy_request_id=r.id LEFT JOIN activity a ON a.buy_request_id=r.id
  WHERE r.buyer_id=:viewer
 ), states AS (
  SELECT requests.*,
-    CASE WHEN end_reason='booked' THEN 'booked' WHEN end_reason IN ('no_match','no_deal') THEN 'no_deal'
+    CASE WHEN end_reason IN ('no_match','no_deal','a2a_failed') THEN 'no_deal'
          WHEN end_reason IS NOT NULL THEN 'cancelled'
          WHEN negotiating>0 THEN 'in_progress'
-         WHEN closed_at IS NULL THEN CASE WHEN paid_remaining>0 THEN 'in_progress' ELSE 'matching' END
-         WHEN first_paid IS NOT NULL THEN 'booked'
+         WHEN closed_at IS NULL THEN CASE WHEN used>0 THEN 'in_progress' ELSE 'matching' END
+         WHEN paid_remaining>0 THEN 'booked'
          WHEN close_reason='cancelled' OR (target_user_id IS NOT NULL AND first_version IS NOT NULL) THEN 'cancelled'
          ELSE 'no_deal' END AS status
  FROM requests

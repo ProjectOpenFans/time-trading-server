@@ -191,14 +191,14 @@ CREATE TABLE IF NOT EXISTS buy_request_time_windows (
 CREATE TABLE IF NOT EXISTS buy_request_publications (
     buy_request_id INTEGER PRIMARY KEY REFERENCES buy_requests(id) ON DELETE RESTRICT,
     published_at INTEGER NOT NULL,
-    matching_deadline_at INTEGER NOT NULL CHECK (matching_deadline_at > published_at),
     matching_closed_at INTEGER,
-    matching_close_reason TEXT CHECK (matching_close_reason IN ('stopped','target_matched','no_match','cancelled')),
+    matching_close_reason TEXT CHECK (matching_close_reason IN ('stopped','target_matched','no_match','cancelled','a2a_failed','deadline')),
     ended_at INTEGER,
     end_stage TEXT CHECK (end_stage IN ('published','matching','negotiating','booked')),
-    end_reason TEXT CHECK (end_reason IN ('booked','no_match','no_deal','buyer_cancelled','seller_cancelled','payment_expired','negotiation_expired')),
+    end_reason TEXT CHECK (end_reason IN ('no_match','no_deal','a2a_failed','buyer_cancelled','seller_cancelled','payment_expired','negotiation_expired')),
     feedback_blocker TEXT,
     feedback_suggestion TEXT,
+    order_dialogue TEXT NOT NULL DEFAULT '[]' CHECK (json_type(order_dialogue) = 'array'),
     pricing_basis TEXT NOT NULL DEFAULT '[]' CHECK (json_type(pricing_basis) = 'array'),
     rate_source TEXT NOT NULL DEFAULT '',
     pricing_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (pricing_confirmed IN (0,1)),
@@ -212,6 +212,83 @@ CREATE TABLE IF NOT EXISTS buy_request_publications (
 
 CREATE INDEX IF NOT EXISTS idx_publications_updated ON buy_request_publications(updated_at DESC, buy_request_id DESC);
 
+CREATE TABLE IF NOT EXISTS a2a_jobs (
+    buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id),
+    seller_id INTEGER NOT NULL REFERENCES users(id),
+    scan_id INTEGER REFERENCES matching_scans(id),
+    angle TEXT NOT NULL DEFAULT '',
+    claim TEXT,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    PRIMARY KEY (buy_request_id, seller_id)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_a2a_jobs_ready ON a2a_jobs(lease_until, buy_request_id);
+
+CREATE INDEX IF NOT EXISTS idx_a2a_jobs_scan ON a2a_jobs(scan_id) WHERE scan_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS matching_scans (
+    id INTEGER PRIMARY KEY,
+    buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id),
+    seller_id INTEGER REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    round TEXT NOT NULL CHECK (round IN ('initial','followup','final','reverse')),
+    due_at INTEGER NOT NULL,
+    started_at INTEGER,
+    release_limit INTEGER CHECK (release_limit BETWEEN 0 AND 5),
+    released INTEGER NOT NULL DEFAULT 0 CHECK (released BETWEEN 0 AND release_limit),
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','done','failed','expired')),
+    claim TEXT,
+    lease_until INTEGER NOT NULL DEFAULT 0,
+    CHECK ((round='reverse') = (seller_id IS NOT NULL))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_matching_request_round ON matching_scans(buy_request_id,round);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_matching_forward ON matching_scans(buy_request_id,due_at) WHERE seller_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_matching_reverse ON matching_scans(buy_request_id,seller_id) WHERE seller_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_matching_ready ON matching_scans(due_at,lease_until) WHERE state='pending';
+
+CREATE TABLE IF NOT EXISTS matching_candidates (
+    buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id),
+    seller_id INTEGER NOT NULL REFERENCES users(id),
+    state TEXT NOT NULL CHECK (state IN ('no_slots','blocked','failed','passed','negotiating','booked','declined','price','lost_slots','a2a_failed','full')),
+    what TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    material_hash TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (buy_request_id,seller_id)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS queue_publication AFTER INSERT ON buy_request_publications
+BEGIN
+    UPDATE buy_request_publications SET order_dialogue=(
+        SELECT json_group_array(json_object('role',p.kind,'text',m.text) ORDER BY m.id)
+        FROM buy_request_conversations c JOIN conversation_messages m ON m.conversation_id=c.conversation_id
+        JOIN conversation_participants p ON p.id=m.sender_participant_id
+        WHERE c.buy_request_id=NEW.buy_request_id AND m.client_action_id IS NULL AND m.text!=''
+    ) WHERE buy_request_id=NEW.buy_request_id;
+    INSERT INTO a2a_jobs(buy_request_id,seller_id)
+        SELECT id,target_user_id FROM buy_requests WHERE id=NEW.buy_request_id AND target_user_id IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS schedule_open_publication AFTER INSERT ON buy_request_publications
+WHEN (SELECT target_user_id FROM buy_requests WHERE id=NEW.buy_request_id) IS NULL
+BEGIN
+    INSERT INTO matching_scans(buy_request_id,round,due_at) VALUES(NEW.buy_request_id,'initial',NEW.published_at);
+    INSERT INTO matching_scans(buy_request_id,round,due_at)
+        SELECT NEW.buy_request_id,'final',min(NEW.published_at+172800,max(start_at)-86400)
+        FROM buy_request_time_windows WHERE buy_request_id=NEW.buy_request_id
+        HAVING max(start_at)-86400>NEW.published_at;
+    INSERT INTO matching_scans(buy_request_id,round,due_at)
+        SELECT NEW.buy_request_id,'followup',NEW.published_at+86400 FROM matching_scans
+        WHERE buy_request_id=NEW.buy_request_id AND round='final' AND due_at>NEW.published_at+86400;
+END;
+
+CREATE TRIGGER IF NOT EXISTS retire_broker_jobs AFTER UPDATE OF matching_closed_at ON buy_request_publications
+WHEN NEW.matching_closed_at IS NOT NULL
+BEGIN
+    DELETE FROM a2a_jobs WHERE buy_request_id=NEW.buy_request_id;
+    UPDATE matching_scans SET state='expired',claim=NULL,lease_until=0 WHERE buy_request_id=NEW.buy_request_id AND state='pending';
+END;
+
 CREATE TRIGGER IF NOT EXISTS publication_requires_contract
 BEFORE INSERT ON buy_request_publications
 WHEN NOT EXISTS (
@@ -223,7 +300,7 @@ WHEN NOT EXISTS (
             OR (r.duration_minutes IS NOT NULL AND r.hourly_rate_cents IS NOT NULL
                 AND r.expected_total_price_cents = r.duration_minutes * (r.hourly_rate_cents / 60) + (r.duration_minutes / 60) * (r.hourly_rate_cents % 60) + ((r.duration_minutes % 60) * (r.hourly_rate_cents % 60) + 30) / 60))
         AND (r.target_user_id IS NULL OR (SELECT count(*) FROM buy_request_time_windows WHERE buy_request_id = r.id) = 1)
-        AND NEW.matching_deadline_at = (SELECT max(end_at) FROM buy_request_time_windows WHERE buy_request_id = r.id)
+        AND EXISTS (SELECT 1 FROM buy_request_time_windows WHERE buy_request_id=r.id AND end_at>NEW.published_at)
 )
 BEGIN
     SELECT RAISE(ABORT, 'publication requires a complete contract');
@@ -235,7 +312,7 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS publication_terms_immutable
-BEFORE UPDATE OF buy_request_id, published_at, matching_deadline_at, pricing_basis, rate_source, pricing_confirmed, time_confirmed ON buy_request_publications
+BEFORE UPDATE OF buy_request_id, published_at, pricing_basis, rate_source, pricing_confirmed, time_confirmed ON buy_request_publications
 BEGIN
     SELECT RAISE(ABORT, 'publication terms are immutable');
 END;
@@ -296,14 +373,41 @@ CREATE INDEX IF NOT EXISTS idx_bookings_request ON bookings(buy_request_id, upda
 CREATE INDEX IF NOT EXISTS idx_bookings_seller ON bookings(seller_id, updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_bookings_deadline ON bookings(next_deadline_at) WHERE next_deadline_at IS NOT NULL;
 
+CREATE TRIGGER IF NOT EXISTS match_new_listing AFTER INSERT ON seller_listings
+BEGIN
+    INSERT INTO matching_scans(buy_request_id,seller_id,round,due_at)
+    SELECT p.buy_request_id,NEW.user_id,'reverse',NEW.first_listed_at/1000000 FROM buy_request_publications p
+    JOIN buy_requests r ON r.id=p.buy_request_id
+    WHERE r.target_user_id IS NULL AND r.buyer_id!=NEW.user_id AND p.matching_closed_at IS NULL
+        AND NEW.first_listed_at/1000000>=p.published_at AND EXISTS (
+            SELECT 1 FROM matching_scans f WHERE f.buy_request_id=r.id AND f.round='final' AND f.due_at>NEW.first_listed_at/1000000)
+        AND EXISTS (SELECT 1 FROM buy_request_time_windows w WHERE w.buy_request_id=r.id AND w.start_at>=NEW.first_listed_at/60000000*60+86400)
+        AND NOT EXISTS (SELECT 1 FROM matching_candidates c WHERE c.buy_request_id=r.id AND c.seller_id=NEW.user_id
+            AND c.state NOT IN ('no_slots','passed','failed'))
+        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id=r.id AND b.state!='cancelled'
+            AND (b.state NOT IN ('negotiating','awaiting_payment') OR b.next_deadline_at IS NULL OR b.next_deadline_at>NEW.first_listed_at))<3;
+END;
+
+CREATE VIEW IF NOT EXISTS broker_job_capacity AS
+SELECT j.buy_request_id,j.seller_id,j.attempts,
+    CASE WHEN s.round='initial' THEN 5 ELSE 3 END AS slot_limit,
+    s.released>=s.release_limit AS round_full
+FROM a2a_jobs j JOIN matching_scans s ON s.id=j.scan_id;
+
+CREATE VIEW IF NOT EXISTS full_broker_jobs AS
+SELECT j.buy_request_id,j.seller_id,j.attempts FROM broker_job_capacity j
+WHERE j.round_full OR (SELECT count(*) FROM bookings b WHERE b.buy_request_id=j.buy_request_id AND b.state!='cancelled')>=j.slot_limit;
+
 CREATE TRIGGER IF NOT EXISTS booking_requires_matching
 BEFORE INSERT ON bookings
 WHEN NOT EXISTS (
     SELECT 1 FROM buy_request_publications p JOIN buy_requests r ON r.id = p.buy_request_id
     WHERE r.id = NEW.buy_request_id AND r.buyer_id != NEW.seller_id
         AND (r.target_user_id IS NULL OR r.target_user_id = NEW.seller_id)
-        AND p.ended_at IS NULL AND p.matching_closed_at IS NULL AND NEW.created_at >= p.published_at*1000000 AND NEW.created_at < p.matching_deadline_at*1000000
-        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id = r.id AND b.state != 'cancelled') < 3
+        AND p.ended_at IS NULL AND p.matching_closed_at IS NULL AND NEW.created_at >= p.published_at*1000000
+        AND (SELECT count(*) FROM bookings b WHERE b.buy_request_id=r.id AND b.state!='cancelled') <
+            coalesce((SELECT slot_limit FROM broker_job_capacity WHERE buy_request_id=r.id AND seller_id=NEW.seller_id),3)
+        AND NOT EXISTS (SELECT 1 FROM full_broker_jobs WHERE buy_request_id=r.id AND seller_id=NEW.seller_id)
 )
 BEGIN
     SELECT RAISE(ABORT, 'booking source not available');
@@ -323,6 +427,16 @@ BEGIN
     SELECT RAISE(ABORT, 'booking participants are immutable');
 END;
 
+CREATE TABLE IF NOT EXISTS booking_broker_messages (
+    booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+    round_no INTEGER NOT NULL CHECK (round_no > 0),
+    side TEXT NOT NULL CHECK (side IN ('buyer','seller')),
+    said_at INTEGER NOT NULL,
+    summary TEXT NOT NULL CHECK (trim(summary) != ''),
+    message TEXT NOT NULL CHECK (trim(message) != ''),
+    PRIMARY KEY(booking_id,round_no,side)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS booking_contract_versions (
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
     version_no INTEGER NOT NULL CHECK (version_no >= 1),
@@ -330,7 +444,7 @@ CREATE TABLE IF NOT EXISTS booking_contract_versions (
     start_at INTEGER NOT NULL CHECK (start_at % 60 = 0),
     end_at INTEGER NOT NULL CHECK (end_at % 60 = 0),
     total_price_cents INTEGER NOT NULL CHECK (total_price_cents BETWEEN 1 AND 100000000),
-    hourly_rate_cents INTEGER NOT NULL CHECK (hourly_rate_cents > 0),
+    hourly_rate_cents INTEGER NOT NULL CHECK (hourly_rate_cents >= 100 AND hourly_rate_cents % 100 = 0),
     title TEXT NOT NULL CHECK (trim(title) != ''),
     details TEXT NOT NULL CHECK (trim(details) != ''),
     meeting_mode TEXT NOT NULL CHECK (meeting_mode IN ('online','offline')),
@@ -340,7 +454,7 @@ CREATE TABLE IF NOT EXISTS booking_contract_versions (
     PRIMARY KEY (booking_id, version_no),
     CHECK ((version_no = 1) = (proposed_by = 'broker')),
     CHECK (end_at - start_at BETWEEN 300 AND 86400),
-    CHECK (total_price_cents * 3600 = hourly_rate_cents * (end_at - start_at)),
+    CHECK (total_price_cents = (hourly_rate_cents * ((end_at - start_at) / 60) + 30) / 60),
     CHECK ((meeting_mode = 'offline') = (trim(location) != ''))
 ) STRICT;
 
@@ -394,6 +508,15 @@ END;
 
 CREATE TRIGGER IF NOT EXISTS booking_created_publication AFTER INSERT ON bookings
 BEGIN
+    UPDATE matching_scans SET released=released+1 WHERE id=(
+        SELECT scan_id FROM a2a_jobs WHERE buy_request_id=NEW.buy_request_id AND seller_id=NEW.seller_id);
+    UPDATE matching_candidates SET state='booked' WHERE buy_request_id=NEW.buy_request_id AND seller_id=NEW.seller_id;
+    DELETE FROM a2a_jobs WHERE buy_request_id=NEW.buy_request_id AND seller_id=NEW.seller_id;
+    UPDATE matching_candidates SET state=CASE WHEN (SELECT attempts FROM full_broker_jobs j
+        WHERE j.buy_request_id=matching_candidates.buy_request_id AND j.seller_id=matching_candidates.seller_id)=0 THEN 'passed' ELSE 'full' END
+        WHERE buy_request_id=NEW.buy_request_id AND seller_id IN (SELECT seller_id FROM full_broker_jobs WHERE buy_request_id=NEW.buy_request_id);
+    DELETE FROM a2a_jobs WHERE buy_request_id=NEW.buy_request_id AND seller_id IN (
+        SELECT seller_id FROM full_broker_jobs WHERE buy_request_id=NEW.buy_request_id);
     UPDATE buy_request_publications SET revision = revision + 1, updated_at = max(updated_at, NEW.created_at/1000000),
         matching_closed_at = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN NEW.created_at/1000000 ELSE matching_closed_at END,
         matching_close_reason = CASE WHEN (SELECT target_user_id FROM buy_requests WHERE id = NEW.buy_request_id) IS NOT NULL THEN 'target_matched' ELSE matching_close_reason END
@@ -470,6 +593,13 @@ CREATE TRIGGER IF NOT EXISTS settlement_no_update BEFORE UPDATE ON booking_settl
 BEGIN SELECT RAISE(ABORT, 'settlements are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS settlement_no_delete BEFORE DELETE ON booking_settlements
 BEGIN SELECT RAISE(ABORT, 'settlements are permanent'); END;
+
+CREATE TABLE IF NOT EXISTS buy_request_reissue_receipts (
+    source_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id),
+    client_request_id TEXT NOT NULL CHECK (trim(client_request_id) != ''),
+    buy_request_id INTEGER UNIQUE REFERENCES buy_requests(id) ON DELETE SET NULL,
+    PRIMARY KEY (source_request_id,client_request_id)
+) STRICT;
 
 CREATE TABLE IF NOT EXISTS buy_request_rebook_receipts (
     source_booking_id INTEGER NOT NULL REFERENCES bookings(id),

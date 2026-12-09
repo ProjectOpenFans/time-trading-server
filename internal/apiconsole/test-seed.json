@@ -176,7 +176,8 @@
           {"days_ahead": 4, "start_hour": 14, "end_hour": 17}
         ],
         "date_overrides": [
-          {"days_ahead": 2, "start_hour": 10, "end_hour": 11, "state": "unavailable"}
+          {"days_ahead": 2, "start_hour": 10, "end_hour": 11, "state": "unavailable"},
+          {"days_ahead": 4, "start_hour": 16, "end_hour": 16, "end_minute": 25, "state": "unavailable"}
         ]
       }
     },
@@ -280,7 +281,12 @@
       "key":"interview", "buyer":"buyer", "published":true,
       "fields":{"title":"设计面试练习","details":"练习介绍作品集并讨论面试反馈。","duration_minutes":60,"hourly_rate_cents":30000,"meeting_mode":"online"},
       "time_windows":[{"days_ahead":5,"start_hour":10,"end_hour":12}]
-    }
+    },
+    {"key":"stop-empty","buyer":"designer","published":true,"matching_action":"stop","fields":{"title":"配色交流 · 只停止匹配","details":"讨论色彩搭配。","expected_total_price_cents":50000,"meeting_mode":"online"},"time_windows":[{"days_ahead":3,"start_hour":14,"end_hour":16}]},
+    {"key":"cancel-empty","buyer":"designer","published":true,"matching_action":"cancel","fields":{"title":"展览交流 · 取消整份委托","details":"讨论展览体验。","expected_total_price_cents":50000,"meeting_mode":"online"},"time_windows":[{"days_ahead":3,"start_hour":14,"end_hour":16}]},
+    {"key": "no-slots", "buyer": "designer", "target": "photographer", "published": true, "fields": {"title": "选片交流 · 无共同档期", "details": "约定主题与时长，点评三张摄影作品。", "duration_minutes": 25, "hourly_rate_cents": 10000, "meeting_mode": "online"}, "time_windows": [{"days_ahead": 4, "start_hour": 16, "end_hour": 16, "end_minute": 25}], "outcome": {"reason": "no_match", "blocker": "所选时间内没有双方都可用的连续时段。", "suggestion": "换一个可约时段，再向同一人发出委托。"}},
+    {"key": "declined", "buyer": "designer", "target": "photographer", "published": true, "fields": {"title": "线下构图练习 · 未谈拢", "details": "约定主题与时长，点评三张摄影作品。", "duration_minutes": 25, "hourly_rate_cents": 10000, "meeting_mode": "online"}, "time_windows": [{"days_ahead": 4, "start_hour": 14, "end_hour": 17}], "outcome": {"reason": "no_deal", "blocker": "双方提出的总价不同，未谈定合同。", "suggestion": "可以调整出价、时长或服务范围，再发一份委托。"}},
+    {"key": "system", "buyer": "designer", "target": "photographer", "published": true, "fields": {"title": "线上作品点评 · 系统未完成", "details": "约定主题与时长，点评三张摄影作品。", "duration_minutes": 25, "hourly_rate_cents": 10000, "meeting_mode": "online"}, "time_windows": [{"days_ahead": 4, "start_hour": 14, "end_hour": 17}], "outcome": {"reason": "a2a_failed", "blocker": "系统未能完成本次协商。", "suggestion": "请稍后重新发起委托。"}}
   ],
   "trade_history": [
     {"buyer":"runner","seller":"guide","title":"旧城走读 · 已退款","result":"refunded","price_cents":80000,"window":{"days_ahead":-3,"start_hour":10,"end_hour":13},"slot":{"days_ahead":-3,"start_hour":10,"end_hour":11}},
@@ -290,9 +296,18 @@
     {"buyer":"photographer","seller":"runner","title":"跑前热身 · 截止后继续谈","result":"negotiating","price_cents":12000,"window":{"days_ahead":-1,"start_hour":6,"end_hour":8},"slot":{"days_ahead":2,"start_hour":5,"end_hour":6}},
     {"buyer":"designer","seller":"photographer","title":"作品讲评 · 等买家回应","result":"countered","price_cents":30000,"window":{"days_ahead":-1,"start_hour":11,"end_hour":13},"slot":{"days_ahead":-1,"start_hour":11,"end_hour":12}},
     {"buyer":"photographer","seller":"designer","title":"设计交流 · 待放款","result":"awaiting_release","price_cents":24000,"window":{"days_ahead":-1,"start_hour":15,"end_hour":17},"slot":{"days_ahead":-1,"start_hour":15,"end_hour":16}},
-    {"buyer":"runner","title":"独立书店访谈 · 匹配到期","result":"no_match","price_cents":20000,"window":{"days_ahead":-2,"start_hour":14,"end_hour":16}}
+    {"buyer":"runner","seller":"guide","title":"独立书店访谈 · 匹配到期","result":"no_match","price_cents":20000,"window":{"days_ahead":-2,"start_hour":14,"end_hour":16}},
+    {"buyer":"designer","seller":"photographer","title":"线上选片交流 · 开放匹配未完成","result":"a2a_failed","price_cents":30000,"window":{"days_ahead":-3,"start_hour":14,"end_hour":16}}
   ],
   "bookings": [
+    {
+      "request":"directed-photo","buyer":"buyer","seller":"photographer","title":"西湖街头摄影练习","price_cents":20000,
+      "slot":{"days_ahead":4,"start_hour":14,"end_hour":15},
+      "transcript":[
+        {"round_no":1,"side":"buyer","summary":"提议在西湖练习街拍一小时，总价200元。","message":"下午两点在西湖附近集合，练一小时人像构图和用光，按200元结算，可以吗？"},
+        {"round_no":1,"side":"seller","summary":"接受当前提案，形成第1版合同。","message":"可以，两点见，先拍摄再一起选片。"}
+      ]
+    },
     {
       "request":"creative","buyer":"buyer","seller":"photographer","title":"街拍外景 · 已取消","price_cents":18000,
       "slot":{"days_ahead":2,"start_hour":12,"end_hour":13},"cancelled":true

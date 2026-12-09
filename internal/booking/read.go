@@ -1,6 +1,7 @@
 package booking
 
 import (
+	"context"
 	"database/sql"
 	"time"
 )
@@ -45,4 +46,39 @@ func scanSummary(row *sql.Rows) (Summary, error) {
 		b.AwaitingRole = &recipient
 	}
 	return b, nil
+}
+
+type PastTrade struct {
+	Role            Role   `json:"role"`
+	DurationMinutes int64  `json:"duration_minutes"`
+	HourlyRateCents int64  `json:"hourly_rate_cents"`
+	MeetingMode     string `json:"meeting_mode"`
+}
+
+func RecentTrades(ctx context.Context, tx *sql.Tx, user int64) ([]PastTrade, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT CASE WHEN r.buyer_id=? THEN 'buyer' ELSE 'seller' END,(v.end_at-v.start_at)/60,v.hourly_rate_cents,v.meeting_mode
+        FROM bookings b JOIN buy_requests r ON r.id=b.buy_request_id JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no
+        WHERE (r.buyer_id=? OR b.seller_id=?) AND b.paid_at IS NOT NULL AND b.state!='cancelled' ORDER BY b.paid_at DESC,b.id DESC LIMIT 5`, user, user, user)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PastTrade{}
+	for rows.Next() {
+		var t PastTrade
+		if err := rows.Scan(&t.Role, &t.DurationMinutes, &t.HourlyRateCents, &t.MeetingMode); err != nil {
+			return nil, err
+		}
+		items = append(items, t)
+	}
+	return items, rows.Err()
+}
+
+func SoldMinutes(ctx context.Context, tx *sql.Tx, seller int64, from, to time.Time) (int64, error) {
+	var minutes int64
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(sum((min(v.end_at,?)-max(v.start_at,?))/60),0)
+        FROM bookings b JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no
+        WHERE b.seller_id=? AND b.paid_at IS NOT NULL AND b.state!='cancelled' AND v.start_at<? AND v.end_at>?`,
+		to.Unix(), from.Unix(), seller, to.Unix(), from.Unix()).Scan(&minutes)
+	return minutes, err
 }

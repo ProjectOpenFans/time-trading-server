@@ -134,10 +134,12 @@ func Resolve(ctx context.Context, q Reader, b Binding, ids []string) ([]File, er
 		err := q.QueryRowContext(ctx, `SELECT f.id,f.name,f.size_bytes,f.content_type FROM media_files f
 			WHERE f.id=? AND f.state='ready' AND f.purpose=? AND (
 			f.owner_id=? OR f.draft_id=? OR `+contractReference+` OR EXISTS (
+                SELECT 1 FROM buy_request_reissue_receipts receipt JOIN buy_requests source ON source.id=receipt.source_request_id,json_each(source.attachments) a
+                WHERE receipt.buy_request_id=? AND source.buyer_id=? AND source.target_user_id IS ? AND a.value->>'$.file_id'=f.id) OR EXISTS (
 				SELECT 1 FROM buy_request_rebook_receipts receipt JOIN bookings b ON b.id=receipt.source_booking_id
 				JOIN booking_contract_versions v ON v.booking_id=b.id AND v.version_no=b.final_version_no,json_each(v.attachments) a
 				WHERE receipt.buy_request_id=? AND b.seller_id=? AND a.value->>'$.file_id'=f.id))`,
-			id, b.Purpose, b.UserID, b.DraftID, b.BookingID, b.DraftID, b.TargetID).Scan(&f.FileID, &f.Name, &f.SizeBytes, &f.ContentType)
+			id, b.Purpose, b.UserID, b.DraftID, b.BookingID, b.DraftID, b.UserID, b.TargetID, b.DraftID, b.TargetID).Scan(&f.FileID, &f.Name, &f.SizeBytes, &f.ContentType)
 		if errors.Is(err, sql.ErrNoRows) {
 			if slices.ContainsFunc(b.BeforeRetarget, func(f File) bool { return f.FileID == id }) {
 				continue

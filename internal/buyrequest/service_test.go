@@ -14,6 +14,7 @@ import (
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
 	"time-trading-server/internal/testfixture"
+	"time-trading-server/internal/testfixture/brokerdeal"
 )
 
 func number(n int64) Change[*int64] { return Set(&n) }
@@ -229,8 +230,7 @@ func TestTargetPublishUsesCurrentWeeklyCalendarWithoutReserving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := bookings.Create(ctx, 3, booking.Input{BuyRequestID: source, SellerID: 2, Terms: booking.Terms{Title: "已约", PriceCents: 100,
-		Slot: calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}}})
+	b, err := brokerdeal.Record(ctx, s.db, bookings, s.now(), 3, 2, source, calendar.Slot{StartAt: start.Add(time.Hour), EndAt: start.Add(2 * time.Hour)}, "已约", 100)
 	if err != nil {
 		t.Fatal(err)
 	}

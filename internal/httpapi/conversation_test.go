@@ -158,12 +158,12 @@ func TestGuestClaimFailureRollsBackAuthenticationAndDraft(t *testing.T) {
 	}
 }
 
-func negotiateTestBooking(t *testing.T, h http.Handler, buyer, seller *http.Cookie, sellerID int64) httpBooking {
+func negotiateTestBooking(t *testing.T, h http.Handler, db *sql.DB, buyer, seller *http.Cookie, sellerID int64) httpBooking {
 	t.Helper()
 	enableTestCalendar(t, h, seller)
 	slot := futureWindow()
 	expectAvailability(t, profileRequest(h, "POST", availabilityPath, availabilityBody(slot), seller, ""), 201, slot)
-	return expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(t, h, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
+	return expectHTTPBooking(t, recordedBooking(t, h, db, bookingBody(t, h, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
 }
 
 func finalizeTestBooking(t *testing.T, h http.Handler, buyer, seller *http.Cookie, b httpBooking) httpBooking {
@@ -172,19 +172,19 @@ func finalizeTestBooking(t *testing.T, h http.Handler, buyer, seller *http.Cooki
 	return expectHTTPBooking(t, profileRequest(h, "POST", fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, b.ID), versionBody(b.Version), buyer, ""), 200, booking.AwaitingPayment)
 }
 
-func paidDiscussion(t *testing.T, h http.Handler, buyer, seller *http.Cookie, sellerID int64) conversation.Detail {
+func paidDiscussion(t *testing.T, h http.Handler, db *sql.DB, buyer, seller *http.Cookie, sellerID int64) conversation.Detail {
 	t.Helper()
-	held := finalizeTestBooking(t, h, buyer, seller, negotiateTestBooking(t, h, buyer, seller, sellerID))
+	held := finalizeTestBooking(t, h, buyer, seller, negotiateTestBooking(t, h, db, buyer, seller, sellerID))
 	paid := simulateBookingPayment(t, h, buyer, held)
 	return chatJSON[conversation.Detail](t, chatRequest(h, "GET", fmt.Sprintf("%s/%d", chatsPath, *paid.ChatConversationID), "", buyer), 200)
 }
 
 func TestDiscussionHTTPMembershipAndMessageContract(t *testing.T) {
-	h, _ := bookingConsoleRouter(t)
+	h, db := bookingConsoleRouter(t)
 	a, _ := profileAccount(t, h, "first@example.test")
 	b, second := profileAccount(t, h, "second@example.test")
 	outside, _ := profileAccount(t, h, "outside@example.test")
-	d := paidDiscussion(t, h, a, b, second)
+	d := paidDiscussion(t, h, db, a, b, second)
 	path := fmt.Sprintf("%s/%d", chatsPath, d.Conversation.ID)
 	expectAuthError(t, chatRequest(h, "POST", chatsPath, `{"scene":"discussion"}`, a), 400, "invalid_request")
 	expectAuthError(t, chatRequest(h, "POST", chatsPath, `{"scene":"time_listing","participants":[1,2]}`, a), 400, "invalid_request")

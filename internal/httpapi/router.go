@@ -78,6 +78,8 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	requestWrites.PATCH("/:id", requestAPI.update)
 	requestWrites.POST("/:id/publish", requestAPI.publish)
 	requestWrites.DELETE("/:id", requestAPI.delete)
+	router.POST("/api/buy-requests/:id/reissue", checkOrigin(), authenticated, reissue(trades))
+	router.POST("/api/buy-requests/:id/cancel", checkOrigin(), authenticated, cancelRequest(trades))
 	router.PATCH("/api/buy-requests/:id/matching", checkOrigin(), authenticated, updateMatching(trades))
 
 	registerConversations(router, service, conversations, secureCookie)
@@ -87,7 +89,7 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	bookingRoutes.GET("", authenticated, bookingAPI.list)
 	bookingRoutes.GET("/:bookingId", authenticated, bookingAPI.get)
 	bookingWrites := bookingRoutes.Group("", checkOrigin(), authenticated)
-	bookingWrites.POST("", bookingAPI.create)
+	bookingRoutes.GET("/:bookingId/a2a-transcript", authenticated, bookingAPI.transcript)
 	bookingWrites.POST("/:bookingId/contract-versions", bookingAPI.propose)
 	bookingWrites.POST("/:bookingId/contract-versions/:versionNo/accept", bookingAPI.sign)
 	bookingWrites.POST("/:bookingId/cancel", bookingDecision(bookings.Cancel))

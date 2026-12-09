@@ -18,7 +18,7 @@ func TestNegotiationMessageDraftContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	seller, sellerID := profileAccount(t, h, "room-seller@example.test")
-	b := negotiateTestBooking(t, h, buyer, seller, sellerID)
+	b := negotiateTestBooking(t, h, db, buyer, seller, sellerID)
 	bookingPath := fmt.Sprintf("%s/%d", bookingsPath, b.ID)
 	detail := func(c *http.Cookie) booking.Detail {
 		t.Helper()

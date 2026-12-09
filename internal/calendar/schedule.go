@@ -2,7 +2,9 @@ package calendar
 
 import (
 	"errors"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -224,4 +226,18 @@ func (w Window) freeSlots(ordered, occupied []Slot, minimum time.Duration) []Slo
 		}
 	}
 	return result
+}
+
+var calendarTimestamp = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d{1,9})?([Zz]|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
+
+func ParseTime(value string) (time.Time, bool) {
+	if !calendarTimestamp.MatchString(value) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, strings.ToUpper(value))
+	if err != nil {
+		return time.Time{}, false
+	}
+	t = t.UTC()
+	return t, t.Year() >= 0 && t.Year() <= 9999
 }

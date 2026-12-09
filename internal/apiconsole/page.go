@@ -26,14 +26,20 @@ import (
 //go:embed web
 var webFiles embed.FS
 
+type matchingExample struct {
+	ID                 int64
+	Title, Email, Kind string
+}
+
 type pageData struct {
-	HomeExamples  []homeExample
-	Password      string
-	Accounts      []auth.User
-	Cities        []string
-	Bookings      []booking.Summary
-	LLMExamples   []llmExample
-	Conversations []conversationExample
+	MatchingExamples []matchingExample
+	HomeExamples     []homeExample
+	Password         string
+	Accounts         []auth.User
+	Cities           []string
+	Bookings         []booking.Summary
+	LLMExamples      []llmExample
+	Conversations    []conversationExample
 }
 
 func Enable(ctx context.Context, db *sql.DB, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service, store *files.COS) error {

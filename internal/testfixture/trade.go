@@ -23,12 +23,12 @@ func Publication(ctx context.Context, db Writer, buyer int64, now time.Time) (in
 		return 0, err
 	}
 	start := now.Truncate(time.Minute).Add(time.Hour)
-	deadline := start.AddDate(0, 1, 0).Unix()
-	_, err = db.ExecContext(ctx, `INSERT INTO buy_request_time_windows(buy_request_id,start_at,end_at) VALUES(?,?,?)`, id, start.Unix(), deadline)
+	end := start.AddDate(0, 1, 0).Unix()
+	_, err = db.ExecContext(ctx, `INSERT INTO buy_request_time_windows(buy_request_id,start_at,end_at) VALUES(?,?,?)`, id, start.Unix(), end)
 	if err != nil {
 		return 0, err
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO buy_request_publications(buy_request_id,published_at,matching_deadline_at,updated_at) VALUES(?,?,?,?)`, id, now.Unix(), deadline, now.Unix())
+	_, err = db.ExecContext(ctx, `INSERT INTO buy_request_publications(buy_request_id,published_at,updated_at) VALUES(?,?,?)`, id, now.Unix(), now.Unix())
 	return id, err
 }
 

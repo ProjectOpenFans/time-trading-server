@@ -44,8 +44,8 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 	}
 	expectAuthError(t, profileRequest(h, "GET", managementPath+path, "", buyer, ""), 404, "buy_request_not_found")
 	payload := fmt.Sprintf(`{"buy_request_id":%d,"seller_id":%d,"start_at":%q,"end_at":%q,"price_cents":135000,"title":"和创业者聊 90 分钟"}`, draft.ID, sellerID, start.Format(time.RFC3339), slot.EndAt.Format(time.RFC3339))
-	expectAuthError(t, profileRequest(h, "POST", bookingsPath, "{"+strings.SplitN(payload, ",", 2)[1], buyer, ""), 400, "invalid_request")
-	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 404, "booking_not_found")
+	expectAuthError(t, profileRequest(h, "POST", bookingsPath, "{"+strings.SplitN(payload, ",", 2)[1], buyer, ""), 405, "method_not_allowed")
+	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 405, "method_not_allowed")
 	readBuyRequest(t, callBuyRequest(h, "PATCH", id, `{"expected_total_price_cents":120000,"duration_minutes":90,"counterparty_requirements":"有创业经验","private_notes":"只告诉经纪人","attachment_file_ids":["intro"]}`, buyer), 200)
 	readBuyRequest(t, callBuyRequest(h, "POST", id+"/publish", "", buyer), 200)
 	for _, who := range []*http.Cookie{seller, outsider} {
@@ -54,8 +54,8 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
-	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, outsider, ""), 404, "booking_not_found")
-	first := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 201, booking.Negotiating)
+	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, outsider, ""), 405, "method_not_allowed")
+	first := expectHTTPBooking(t, recordedBooking(t, h, db, payload, buyer), 200, booking.Negotiating)
 	checkCard := func(who *http.Cookie, role string, peer int64, status, action string) tm.BookingCard {
 		t.Helper()
 		page := tradeGet[tm.Page[tm.BookingCard]](t, h, who, "/bookings?role="+role)
@@ -92,7 +92,7 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 		t.Fatal(card)
 	}
 	d := tradeGet[tm.Detail](t, h, buyer, path)
-	if !d.Matching.Open || d.Matching.SlotsUsed != 1 || d.Matching.SlotsLimit != 3 || d.BuyRequest.Status != "in_progress" || d.Progress.Stage != "booked" || d.Progress.FirstPaidAt == nil || d.Progress.FirstVersionAt == nil || d.Outcome != nil || d.Actions.Primary == nil || *d.Actions.Primary != "end_request" || len(d.Actions.CancelableBookingIDs) != 0 || !reflect.DeepEqual(d.Bookings, []tm.BookingCard{card}) {
+	if !d.Matching.Open || d.Matching.SlotsUsed != 1 || d.Matching.SlotsLimit != 5 || d.BuyRequest.Status != "in_progress" || d.Progress.Stage != "booked" || d.Progress.FirstPaidAt == nil || d.Progress.FirstVersionAt == nil || d.Outcome != nil || d.Actions.Primary == nil || *d.Actions.Primary != "end_request" || !reflect.DeepEqual(d.Actions.CancelableBookingIDs, []int64{first.ID}) || !reflect.DeepEqual(d.Bookings, []tm.BookingCard{card}) {
 		t.Fatal(d)
 	}
 	if d.Contract.ExpectedTotalPriceCents != 120000 || d.Contract.HourlyRateCents == nil || *d.Contract.HourlyRateCents != 80000 || d.Contract.BrokerOnly.PrivateNotes == nil || *d.Contract.BrokerOnly.PrivateNotes != "只告诉经纪人" || len(d.Contract.Attachments) != 1 {
@@ -137,7 +137,7 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 }
 
 func TestTradeManagementFiltersAndCursor(t *testing.T) {
-	h, _ := authRouter(t, false)
+	h, db := authRouter(t, false)
 	buyer, _ := profileAccount(t, h, "paging-buyer@example.test")
 	other, _ := profileAccount(t, h, "paging-other@example.test")
 	seller, sellerID := profileAccount(t, h, "paging-seller@example.test")
@@ -151,7 +151,7 @@ func TestTradeManagementFiltersAndCursor(t *testing.T) {
 		r := readBuyRequest(t, callBuyRequest(h, "POST", "", contractBody(title, slot), buyer), 201)
 		readBuyRequest(t, callBuyRequest(h, "POST", fmt.Sprintf("/%d/publish", r.ID), "", buyer), 200)
 		in := fmt.Sprintf(`{"buy_request_id":%d,"seller_id":%d,"title":%q,"price_cents":5000,"start_at":%q,"end_at":%q}`, r.ID, sellerID, title, from.Format(time.RFC3339), slot.EndAt.Format(time.RFC3339))
-		expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, in, buyer, ""), 201, booking.Negotiating)
+		expectHTTPBooking(t, recordedBooking(t, h, db, in, buyer), 200, booking.Negotiating)
 		ids = append(ids, r.ID)
 	}
 	for _, path := range []string{"/bookings", "/buy-requests"} {

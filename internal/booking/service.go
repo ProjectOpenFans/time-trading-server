@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"time-trading-server/internal/booking/negotiation"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation/bookingroom"
 )
@@ -85,15 +86,16 @@ func oneRow(result sql.Result, err error) error {
 	return nil
 }
 
-func checkSource(ctx context.Context, conn *sql.Conn, buyer int64, in Input, now time.Time) error {
+func checkSource(ctx context.Context, conn *sql.Conn, buyer int64, in Agreement, now time.Time) error {
 	var target *int64
 	var open bool
-	var used int
+	var used, limit int
 	err := conn.QueryRowContext(ctx, `SELECT r.target_user_id,
-        p.matching_closed_at IS NULL AND p.ended_at IS NULL AND p.published_at<=? AND p.matching_deadline_at>?,
-        (SELECT count(*) FROM bookings WHERE buy_request_id=r.id AND state != 'cancelled')
+        p.matching_closed_at IS NULL AND p.ended_at IS NULL AND p.published_at<=?,
+        (SELECT count(*) FROM bookings WHERE buy_request_id=r.id AND state != 'cancelled'),
+        coalesce((SELECT slot_limit FROM broker_job_capacity WHERE buy_request_id=r.id AND seller_id=?),3)
         FROM buy_request_publications p JOIN buy_requests r ON r.id=p.buy_request_id WHERE r.id=? AND r.buyer_id=?`,
-		now.Unix(), now.Unix(), in.BuyRequestID, buyer).Scan(&target, &open, &used)
+		now.Unix(), in.SellerID, in.BuyRequestID, buyer).Scan(&target, &open, &used, &limit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -106,45 +108,54 @@ func checkSource(ctx context.Context, conn *sql.Conn, buyer int64, in Input, now
 	if !open {
 		return ErrSourceClosed
 	}
-	if used >= 3 {
+	if used >= limit {
 		return ErrSourceFull
 	}
 	return nil
 }
 
-func (s *Service) Create(ctx context.Context, buyer int64, in Input) (Booking, error) {
-	in, err := in.normalize(buyer)
+func (s *Service) CreateAgreement(ctx context.Context, conn *sql.Conn, buyer int64, in Agreement, now time.Time) (Booking, error) {
+	terms, err := in.terms(buyer)
 	if err != nil {
 		return Booking{}, err
 	}
-	var result Booking
-	err = WithCurrent(ctx, s.db, s.now, func(conn *sql.Conn, now time.Time) error {
-		if err := checkSource(ctx, conn, buyer, in, now); err != nil {
-			return err
-		}
-		b := Booking{Summary: Summary{BuyerID: buyer, SellerID: in.SellerID, BuyRequestID: in.BuyRequestID}}
-		if err := s.prepareOfferSlot(ctx, conn, b, Buyer, in.Slot, now); err != nil {
-			return err
-		}
-		err := conn.QueryRowContext(ctx, `INSERT INTO bookings(buy_request_id,seller_id,state,revision,next_deadline_at,created_at,updated_at)
-            VALUES(?,?,'negotiating',1,?,?,?) RETURNING id`, in.BuyRequestID, in.SellerID, in.StartAt.UnixMicro(), now.UnixMicro(), now.UnixMicro()).Scan(&b.ID)
+	if err = checkSource(ctx, conn, buyer, in, now); err != nil {
+		return Booking{}, err
+	}
+	b := Booking{Summary: Summary{BuyerID: buyer, SellerID: in.SellerID, BuyRequestID: in.BuyRequestID}}
+	if err := s.prepareOfferSlot(ctx, conn, b, Buyer, terms.Slot, now); err != nil {
+		return Booking{}, err
+	}
+	busy, err := s.calendars.HasEventConflict(ctx, conn, buyer, terms.Slot, now)
+	if err != nil {
+		return Booking{}, err
+	}
+	if busy {
+		return Booking{}, ErrBuyerCalendarConflict
+	}
+	err = conn.QueryRowContext(ctx, `INSERT INTO bookings(buy_request_id,seller_id,state,revision,next_deadline_at,created_at,updated_at)
+        VALUES(?,?,'negotiating',1,?,?,?) RETURNING id`, in.BuyRequestID, in.SellerID, terms.StartAt.UnixMicro(), now.UnixMicro(), now.UnixMicro()).Scan(&b.ID)
+	if err != nil {
+		return Booking{}, err
+	}
+	err = oneRow(conn.ExecContext(ctx, `INSERT INTO booking_contract_versions
+        (booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,details,meeting_mode,location,attachments,created_at)
+        SELECT ?,1,'broker',?,?,?,?,?,?,?,coalesce(?,''),attachments,? FROM buy_requests WHERE id=?`,
+		b.ID, terms.StartAt.Unix(), terms.EndAt.Unix(), terms.TotalPriceCents, terms.HourlyRateCents, terms.Title, terms.Details, terms.MeetingMode, terms.Location, now.UnixMicro(), in.BuyRequestID))
+	if err != nil {
+		return Booking{}, err
+	}
+	for _, m := range in.Transcript {
+		_, err := conn.ExecContext(ctx, `INSERT INTO booking_broker_messages(booking_id,round_no,side,said_at,summary,message) VALUES(?,?,?,?,?,?)`,
+			b.ID, m.RoundNo, m.Side, m.At.UnixMicro(), m.Summary, m.Message)
 		if err != nil {
-			return err
+			return Booking{}, err
 		}
-		err = oneRow(conn.ExecContext(ctx, `INSERT INTO booking_contract_versions
-            (booking_id,version_no,proposed_by,start_at,end_at,total_price_cents,hourly_rate_cents,title,details,meeting_mode,location,attachments,created_at)
-            SELECT ?,1,'broker',?,?,?,?,?,details,meeting_mode,location,attachments,? FROM buy_requests WHERE id=?`,
-			b.ID, in.StartAt.Unix(), in.EndAt.Unix(), in.PriceCents, in.PriceCents*60/int64(in.EndAt.Sub(in.StartAt)/time.Minute), in.Title, now.UnixMicro(), in.BuyRequestID))
-		if err != nil {
-			return err
-		}
-		if err := bookingroom.OpenNegotiations(ctx, conn, b.ID, buyer, in.SellerID, now); err != nil {
-			return err
-		}
-		result, err = s.load(ctx, conn, buyer, b.ID, now)
-		return err
-	})
-	return result, err
+	}
+	if err := bookingroom.OpenNegotiations(ctx, conn, b.ID, buyer, in.SellerID, now); err != nil {
+		return Booking{}, err
+	}
+	return s.load(ctx, conn, buyer, b.ID, now)
 }
 
 type mutation func(*sql.Conn, Booking, Role, time.Time) error
@@ -205,11 +216,19 @@ func (s *Service) ConfirmPayment(ctx context.Context, actor, id, revision int64)
 }
 
 func (b Booking) canCancel(role Role, now time.Time) error {
-	switch b.Status {
+	return cancellationAllowed(role, b.Status, b.LatestOffer.StartAt, now)
+}
+
+func BuyerCanCancel(state Status, start, now time.Time) bool {
+	return cancellationAllowed(Buyer, state, start, now) == nil
+}
+
+func cancellationAllowed(role Role, state Status, start, now time.Time) error {
+	switch state {
 	case Negotiating, AwaitingPayment:
 		return nil
 	case Paid, Disputed:
-		if role == Buyer && now.After(b.LatestOffer.StartAt.Add(-24*time.Hour)) {
+		if role == Buyer && (state == Disputed || !now.Before(start.Add(-24*time.Hour))) {
 			return ErrCancelDeadlinePassed
 		}
 		return nil
@@ -241,13 +260,22 @@ func cancelBooking(ctx context.Context, conn *sql.Conn, id int64, hasEvents bool
 	return oneRow(conn.ExecContext(ctx, `UPDATE bookings SET state='cancelled',next_deadline_at=NULL,ended_at=?1,updated_at=?1,cancelled_by=?2,cancel_reason=?3,revision=revision+1 WHERE id=?4`, at.UnixMicro(), by, reason, id))
 }
 
-func CancelUnpaid(ctx context.Context, conn *sql.Conn, requestID, bookingID int64, now time.Time) error {
+func CancelFromRequest(ctx context.Context, conn *sql.Conn, requestID, bookingID int64, includePaid bool, now time.Time) error {
 	var finalized bool
-	err := conn.QueryRowContext(ctx, `SELECT final_version_no IS NOT NULL FROM bookings WHERE id=? AND buy_request_id=? AND state IN ('negotiating','awaiting_payment')`, bookingID, requestID).Scan(&finalized)
+	var state Status
+	var start int64
+	err := conn.QueryRowContext(ctx, `SELECT b.state,b.final_version_no IS NOT NULL,o.start_at FROM bookings b `+negotiation.LatestOfferJoin+`
+		WHERE b.id=? AND b.buy_request_id=?`, bookingID, requestID).Scan(&state, &finalized, &start)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrInvalidBookingState
 	}
 	if err != nil {
+		return err
+	}
+	if !includePaid && state != Negotiating && state != AwaitingPayment {
+		return ErrInvalidBookingState
+	}
+	if err = cancellationAllowed(Buyer, state, time.Unix(start, 0), now); err != nil {
 		return err
 	}
 	return cancelBooking(ctx, conn, bookingID, finalized, Buyer, "party_cancelled", now)

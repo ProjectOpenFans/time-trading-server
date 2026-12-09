@@ -29,5 +29,5 @@ func (in VersionInput) WithChanges(changes DraftChanges) (ContractTerms, error) 
 			return ContractTerms{}, ErrInvalidRequest
 		}
 	}
-	return in.normalize()
+	return in.ContractTerms()
 }

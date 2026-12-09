@@ -54,10 +54,19 @@ type Terms struct {
 	Title      string `json:"title"`
 }
 
-type Input struct {
-	BuyRequestID int64 `json:"buy_request_id"`
-	SellerID     int64 `json:"seller_id"`
-	Terms
+type Agreement struct {
+	BuyRequestID int64
+	SellerID     int64
+	VersionInput
+	Transcript []BrokerMessage
+}
+
+func (in Agreement) terms(buyer int64) (ContractTerms, error) {
+	if in.BuyRequestID <= 0 || buyer <= 0 || in.SellerID <= 0 || in.SellerID == buyer {
+		return ContractTerms{}, ErrInvalidRequest
+	}
+	in.AttachmentFileIDs = []string{}
+	return in.VersionInput.ContractTerms()
 }
 
 type Offer struct {
@@ -91,22 +100,13 @@ type Summary struct {
 	UpdatedAt          time.Time   `json:"updated_at"`
 }
 
-func (in Input) normalize(buyerID int64) (Input, error) {
-	if in.BuyRequestID <= 0 || buyerID <= 0 || in.SellerID <= 0 || in.SellerID == buyerID {
-		return Input{}, ErrInvalidRequest
-	}
-	terms, err := in.Terms.normalize()
-	in.Terms = terms
-	return in, err
-}
-
 func (terms Terms) normalize() (Terms, error) {
 	terms.StartAt = terms.StartAt.UTC()
 	terms.EndAt = terms.EndAt.UTC()
 	if !terms.Slot.Valid(24 * time.Hour) {
 		return Terms{}, ErrInvalidRequest
 	}
-	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 || terms.PriceCents*3600%int64(terms.EndAt.Sub(terms.StartAt)/time.Second) != 0 {
+	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 {
 		return Terms{}, ErrInvalidRequest
 	}
 	if !utf8.ValidString(terms.Title) || strings.IndexFunc(terms.Title, func(r rune) bool {

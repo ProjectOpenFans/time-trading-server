@@ -161,7 +161,7 @@ func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
 		accepted bool
 	}{{"four minutes", 4, false}, {"exactly five minutes", 5, true}, {"six minutes", 6, true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, _ := authRouter(t, false)
+			h, db := authRouter(t, false)
 			buyer, buyerID := profileAccount(t, h, "listing-buyer@example.test")
 			seller, sellerID := profileAccount(t, h, "listing-seller@example.test")
 			input := sampleListingRequest()
@@ -172,7 +172,7 @@ func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
 			input.Availabilities = []calendar.AvailabilityInput{{Slot: slot(-10, 20)}}
 			createTestListing(t, h, seller, input)
 			for _, busy := range []calendar.Slot{slot(-8, 2), slot(2+tc.gap, 18)} {
-				order := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(t, h, buyer, sellerID, busy), buyer, ""), 201, booking.Negotiating)
+				order := expectHTTPBooking(t, recordedBooking(t, h, db, bookingBody(t, h, buyer, sellerID, busy), buyer), 200, booking.Negotiating)
 				order = signFirst(t, h, buyer, order)
 				accept := fmt.Sprintf("%s/%d/contract-versions/1/accept", bookingsPath, order.ID)
 				expectHTTPBooking(t, profileRequest(h, "POST", accept, versionBody(order.Version), seller, ""), 200, booking.AwaitingPayment)

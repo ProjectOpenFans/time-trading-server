@@ -21,6 +21,8 @@ import (
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/testfixture/brokerdeal"
+	"time-trading-server/internal/trademanagement"
 )
 
 //go:embed test-seed.json
@@ -105,25 +107,32 @@ type testSeed struct {
 		Listing *seedListing     `json:"listing"`
 	} `json:"accounts"`
 	Bookings []struct {
-		Key             string    `json:"key"`
-		Request         string    `json:"request"`
-		Buyer           string    `json:"buyer"`
-		Seller          string    `json:"seller"`
-		Title           string    `json:"title"`
-		PriceCents      int64     `json:"price_cents"`
-		Slot            seedSlot  `json:"slot"`
-		SellerOfferSlot *seedSlot `json:"seller_offer_slot"`
-		Finalized       bool      `json:"finalized"`
-		Paid            bool      `json:"paid"`
-		Cancelled       bool      `json:"cancelled"`
+		Key             string                  `json:"key"`
+		Request         string                  `json:"request"`
+		Buyer           string                  `json:"buyer"`
+		Seller          string                  `json:"seller"`
+		Title           string                  `json:"title"`
+		PriceCents      int64                   `json:"price_cents"`
+		Slot            seedSlot                `json:"slot"`
+		Transcript      []booking.BrokerMessage `json:"transcript"`
+		SellerOfferSlot *seedSlot               `json:"seller_offer_slot"`
+		Finalized       bool                    `json:"finalized"`
+		Paid            bool                    `json:"paid"`
+		Cancelled       bool                    `json:"cancelled"`
 	} `json:"bookings"`
 	BuyRequests []struct {
-		Key         string           `json:"key"`
-		Buyer       string           `json:"buyer"`
-		Target      string           `json:"target"`
-		Fields      buyrequest.Patch `json:"fields"`
-		TimeWindows []seedSlot       `json:"time_windows"`
-		Published   bool             `json:"published"`
+		Key            string           `json:"key"`
+		Buyer          string           `json:"buyer"`
+		Target         string           `json:"target"`
+		Fields         buyrequest.Patch `json:"fields"`
+		TimeWindows    []seedSlot       `json:"time_windows"`
+		Published      bool             `json:"published"`
+		MatchingAction string           `json:"matching_action"`
+		Outcome        *struct {
+			Reason     string
+			Blocker    string
+			Suggestion string
+		} `json:"outcome"`
 	} `json:"buy_requests"`
 }
 
@@ -140,6 +149,7 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 	now := time.Now().In(time.FixedZone("北京时间", 8*60*60))
 	examples := pageData{Password: seed.Password, LLMExamples: seed.LLMExamples, HomeExamples: seed.HomeExamples}
 	userIDs := make(map[string]int64)
+	emails := make(map[string]string)
 	for _, account := range seed.Accounts {
 		if account.Key == "" || userIDs[account.Key] != 0 {
 			return pageData{}, fmt.Errorf("missing or duplicate test account key %q", account.Key)
@@ -192,6 +202,7 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 			}
 		}
 		userIDs[account.Key] = id
+		emails[account.Key] = account.Email
 		examples.Accounts = append(examples.Accounts, session.User)
 	}
 
@@ -235,6 +246,39 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 			if _, err := requests.Publish(ctx, owner, request.ID); err != nil {
 				return pageData{}, fmt.Errorf("publish seed buy request: %w", err)
 			}
+			kind := "开放"
+			if sample.Target != "" {
+				kind = "定向"
+			}
+			examples.MatchingExamples = append(examples.MatchingExamples, matchingExample{request.ID, request.Title, emails[sample.Buyer], kind})
+			if sample.MatchingAction != "" {
+				trades := trademanagement.New(db)
+				d, err := trades.Detail(ctx, owner.UserID, request.ID)
+				if err != nil {
+					return pageData{}, err
+				}
+				switch sample.MatchingAction {
+				case "stop":
+					_, err = trades.UpdateMatching(ctx, owner.UserID, request.ID, d.BuyRequest.Revision, true, []int64{})
+				case "cancel":
+					_, err = trades.CancelRequest(ctx, owner.UserID, request.ID, d.BuyRequest.Revision, []int64{})
+				default:
+					return pageData{}, fmt.Errorf("unknown matching action %q", sample.MatchingAction)
+				}
+				if err != nil {
+					return pageData{}, err
+				}
+			}
+			if outcome := sample.Outcome; outcome != nil {
+				closeReason := "no_match"
+				if outcome.Reason == "a2a_failed" {
+					closeReason = outcome.Reason
+				}
+				_, err := db.ExecContext(ctx, `UPDATE buy_request_publications SET matching_closed_at=published_at,matching_close_reason=?,ended_at=published_at,end_reason=?,end_stage='matching',feedback_blocker=?,feedback_suggestion=?,revision=revision+1 WHERE buy_request_id=?`, closeReason, outcome.Reason, outcome.Blocker, outcome.Suggestion, request.ID)
+				if err != nil {
+					return pageData{}, err
+				}
+			}
 		}
 	}
 	bookingSamples := make(map[string]booking.Booking)
@@ -243,13 +287,11 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		if buyer == 0 || seller == 0 {
 			return pageData{}, fmt.Errorf("unknown participant in test booking %q", sample.Title)
 		}
-		input := booking.Input{
-			BuyRequestID: published[sample.Request], SellerID: seller,
-			Terms: booking.Terms{
-				Slot: sample.Slot.relativeTo(now), Title: sample.Title, PriceCents: sample.PriceCents,
-			},
+		at := time.Now()
+		for i := range sample.Transcript {
+			sample.Transcript[i].At = at
 		}
-		b, err := bookings.Create(ctx, buyer, input)
+		b, err := brokerdeal.Record(ctx, db, bookings, at, buyer, seller, published[sample.Request], sample.Slot.relativeTo(now), sample.Title, sample.PriceCents, sample.Transcript...)
 		if err != nil {
 			return pageData{}, fmt.Errorf("create test booking %q: %w", sample.Title, err)
 		}
@@ -295,6 +337,12 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		}
 		examples.Bookings = append(examples.Bookings, b.Summary)
 	}
+	for _, id := range published {
+		if _, err := db.ExecContext(ctx, `UPDATE matching_scans SET state='done',started_at=due_at WHERE buy_request_id=?1 AND round='initial' AND state='pending'
+			AND EXISTS(SELECT 1 FROM bookings WHERE buy_request_id=?1)`, id); err != nil {
+			return pageData{}, err
+		}
+	}
 	for _, account := range seed.Accounts {
 		if account.Listing == nil {
 			continue
@@ -307,8 +355,15 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		}
 	}
 	for _, history := range seed.TradeHistory {
-		if err := history.create(ctx, db, userIDs, now); err != nil {
+		id, err := history.create(ctx, db, userIDs, now)
+		if err != nil {
 			return pageData{}, fmt.Errorf("seed trade %q: %w", history.Title, err)
+		}
+		if err := finishHistoricalMatching(ctx, db, id); err != nil {
+			return pageData{}, err
+		}
+		if history.Result == "no_match" || history.Result == "a2a_failed" {
+			examples.MatchingExamples = append(examples.MatchingExamples, matchingExample{id, history.Title, emails[history.Buyer], "开放"})
 		}
 	}
 	if conversations != nil {

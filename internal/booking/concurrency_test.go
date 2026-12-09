@@ -183,14 +183,14 @@ func TestBookingConcurrentOffers(t *testing.T) {
 			b := f.create(t, 1, 2, f.slot)
 			actors := []int64{1, 2}
 			buyerTerms := b.LatestOffer.Terms
-			buyerTerms.PriceCents++
+			buyerTerms.PriceCents += int64(buyerTerms.EndAt.Sub(buyerTerms.StartAt)/time.Minute) * 100
 			if tc.finalBuyerOffer {
 				b = f.propose(t, b, 1, buyerTerms)
-				buyerTerms.PriceCents++
+				buyerTerms.PriceCents += int64(buyerTerms.EndAt.Sub(buyerTerms.StartAt)/time.Minute) * 100
 				b = f.propose(t, b, 1, buyerTerms)
 				actors[1] = 1
 			}
-			buyerTerms.PriceCents++
+			buyerTerms.PriceCents += int64(buyerTerms.EndAt.Sub(buyerTerms.StartAt)/time.Minute) * 100
 			secondTerms := buyerTerms
 			if actors[1] == 2 {
 				secondTerms.Title = "卖方出价"

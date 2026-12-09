@@ -24,7 +24,7 @@ func TestCloseTimeListsOnlyOverlappingLatestOffers(t *testing.T) {
 	first := f.create(t, 1, 2, f.slot)
 	terms := first.LatestOffer.Terms
 	terms.Title = "摄影改价"
-	terms.PriceCents++
+	terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 	first = f.propose(t, first, 2, terms)
 
 	expectBoundBookings(t, closeTime(minutes(59, 60)), first, second)

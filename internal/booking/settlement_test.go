@@ -9,9 +9,10 @@ import (
 func fundedContract(t *testing.T, f *bookingFixture) Booking {
 	t.Helper()
 	ctx := t.Context()
+	f.slot.EndAt = f.slot.StartAt.Add(23 * time.Minute)
 	f.open(t, 2, f.slot)
 	in := f.offer(t, 1, 2, f.slot)
-	in.PriceCents = 10001
+	in.HourlyRateCents = 26100
 	b, err := f.Create(ctx, 1, in)
 	if err != nil {
 		t.Fatal(err)
@@ -34,13 +35,13 @@ func TestDisputeRoundsAndOutcomes(t *testing.T) {
 		round         int
 		state         Status
 	}{
-		{"seller accepts", false, "accept", "proposal_accepted", 10001, 1, Settled},
-		{"seller silent", false, "timeout", "response_timeout", 10001, 1, Settled},
+		{"seller accepts", false, "accept", "proposal_accepted", 10005, 1, Settled},
+		{"seller silent", false, "timeout", "response_timeout", 10005, 1, Settled},
 		{"buyer accepts zero refund", true, "accept", "proposal_accepted", 0, 2, Settled},
 		{"buyer silent", true, "timeout", "response_timeout", 0, 2, Settled},
-		{"buyer explicitly splits odd cent", true, "equal", "equal_split", 5001, 2, Settled},
-		{"seller cancels first round", false, "cancel", "cancel_refund", 10001, 0, Cancelled},
-		{"seller cancels second round", true, "cancel", "cancel_refund", 10001, 0, Cancelled},
+		{"buyer explicitly splits odd cent", true, "equal", "equal_split", 5003, 2, Settled},
+		{"seller cancels first round", false, "cancel", "cancel_refund", 10005, 0, Cancelled},
+		{"seller cancels second round", true, "cancel", "cancel_refund", 10005, 0, Cancelled},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newBookingFixture(t)
@@ -94,13 +95,13 @@ func TestDisputeRoundsAndOutcomes(t *testing.T) {
 			}
 			d := b.Detail(1)
 			s := d.Settlement
-			if d.Status != tc.state || s == nil || s.Basis != tc.basis || s.BuyerRefundCents != tc.refund || s.SellerPayoutCents != 10001-tc.refund || s.SettledAt != ended || d.NextDeadline != nil || *d.ChatClosesAt != ended.Add(24*time.Hour) {
+			if d.Status != tc.state || s == nil || s.Basis != tc.basis || s.BuyerRefundCents != tc.refund || s.SellerPayoutCents != 10005-tc.refund || s.SettledAt != ended || d.NextDeadline != nil || *d.ChatClosesAt != ended.Add(24*time.Hour) {
 				t.Fatal(d)
 			}
 			if tc.round == 0 && s.ProposalRoundNo != nil || tc.round != 0 && (s.ProposalRoundNo == nil || *s.ProposalRoundNo != tc.round) {
 				t.Fatal(s)
 			}
-			if d.Dispute.Reason != "时长不足" || d.Dispute.Proposals[0].BuyerRefundCents != 10001 || len(d.Dispute.Proposals) != map[bool]int{true: 2, false: 1}[tc.counter] {
+			if d.Dispute.Reason != "时长不足" || d.Dispute.Proposals[0].BuyerRefundCents != 10005 || len(d.Dispute.Proposals) != map[bool]int{true: 2, false: 1}[tc.counter] {
 				t.Fatal(d.Dispute)
 			}
 			if _, err := f.OpenDispute(ctx, 1, b.ID, b.Version, "再申请", Allocation{BuyerRefundCents: new(int64(1))}); !errors.Is(err, ErrInvalidBookingState) {
@@ -142,7 +143,7 @@ func TestCompletionWindowAndAutomaticRelease(t *testing.T) {
 		} else {
 			b, err = f.Complete(ctx, 1, b.ID, b.Version)
 		}
-		if err != nil || b.Status != Completed || b.settlement.SellerPayoutCents != 10001 || b.settlement.Basis != basis || b.settlement.SettledAt != at {
+		if err != nil || b.Status != Completed || b.settlement.SellerPayoutCents != 10005 || b.settlement.Basis != basis || b.settlement.SettledAt != at {
 			t.Fatal(b, err)
 		}
 		var n int
@@ -157,7 +158,7 @@ func TestAllocationValidationAndRacingSettlement(t *testing.T) {
 	ctx := t.Context()
 	b := fundedContract(t, f)
 	f.clock = f.slot.StartAt
-	for _, a := range []Allocation{{}, {BuyerRefundCents: new(int64(-1))}, {BuyerRefundCents: new(int64(10002))}, {BuyerRefundBPS: new(int64(10001))}, {BuyerRefundCents: new(int64(1)), BuyerRefundBPS: new(int64(1))}} {
+	for _, a := range []Allocation{{}, {BuyerRefundCents: new(int64(-1))}, {BuyerRefundCents: new(int64(10006))}, {BuyerRefundBPS: new(int64(10001))}, {BuyerRefundCents: new(int64(1)), BuyerRefundBPS: new(int64(1))}} {
 		if _, err := f.OpenDispute(ctx, 1, b.ID, b.Version, "原因", a); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatal(a, err)
 		}
@@ -170,7 +171,7 @@ func TestAllocationValidationAndRacingSettlement(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := f.OpenDispute(ctx, 1, b.ID, b.Version, "原因", a)
-	if err != nil || b.dispute.latest().BuyerRefundCents != 5001 {
+	if err != nil || b.dispute.latest().BuyerRefundCents != 5003 {
 		t.Fatal(b, err)
 	}
 	if _, err := f.AcceptProposal(ctx, 1, b.ID, b.Version, 1); !errors.Is(err, ErrForbidden) {

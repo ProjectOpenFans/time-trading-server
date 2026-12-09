@@ -60,3 +60,34 @@ func (s *Service) Rebook(ctx context.Context, actor, id int64, key string) (int6
 	})
 	return draftID, created, err
 }
+
+var ErrReissueDraftDeleted = errors.New("reissued draft was deleted")
+
+func CopyForReissue(ctx context.Context, conn *sql.Conn, buyer, source int64, key string, now time.Time) (int64, bool, error) {
+	var prior *int64
+	err := conn.QueryRowContext(ctx, "SELECT buy_request_id FROM buy_request_reissue_receipts WHERE source_request_id=? AND client_request_id=?", source, key).Scan(&prior)
+	if err == nil {
+		if prior == nil {
+			return 0, false, ErrReissueDraftDeleted
+		}
+		return *prior, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, err
+	}
+	var id int64
+	err = conn.QueryRowContext(ctx, `INSERT INTO buy_requests
+   (buyer_id,target_user_id,title,details,counterparty_requirements,private_notes,meeting_mode,location,attachments,duration_minutes,hourly_rate_cents,expected_total_price_cents,created_at,updated_at)
+   SELECT buyer_id,target_user_id,title,details,counterparty_requirements,private_notes,meeting_mode,location,attachments,duration_minutes,hourly_rate_cents,expected_total_price_cents,?,?
+   FROM buy_requests WHERE id=? AND buyer_id=? RETURNING id`, now.Unix(), now.Unix(), source, buyer).Scan(&id)
+	if err != nil {
+		return 0, false, err
+	}
+	_, err = conn.ExecContext(ctx, `INSERT INTO buy_request_time_windows(buy_request_id,start_at,end_at)
+  SELECT ?,start_at,end_at FROM buy_request_time_windows WHERE buy_request_id=? AND end_at>?`, id, source, now.Unix())
+	if err != nil {
+		return 0, false, err
+	}
+	_, err = conn.ExecContext(ctx, "INSERT INTO buy_request_reissue_receipts(source_request_id,client_request_id,buy_request_id) VALUES(?,?,?)", source, key, id)
+	return id, true, err
+}

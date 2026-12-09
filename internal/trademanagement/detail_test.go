@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
+	"time-trading-server/internal/testfixture/brokerdeal"
 )
 
 type trades struct {
@@ -67,7 +68,7 @@ func (f *trades) publish(t *testing.T, target *int64, w calendar.Slot, fileIDs .
 
 func (f *trades) create(t *testing.T, id, seller int64, want error) booking.Booking {
 	t.Helper()
-	b, err := f.bookings.Create(t.Context(), 1, booking.Input{BuyRequestID: id, SellerID: seller, Terms: booking.Terms{Slot: f.slot, Title: "摄影", PriceCents: 6550}})
+	b, err := brokerdeal.Record(t.Context(), f.db, f.bookings, f.now, 1, seller, id, f.slot, "摄影", 6500)
 	if !errors.Is(err, want) {
 		t.Fatalf("create booking for %d: %v, want %v", id, err, want)
 	}
@@ -105,9 +106,14 @@ func TestSlotReleaseAndStoppedMatchingWithPaidBooking(t *testing.T) {
 	if _, err := f.bookings.Cancel(ctx, 3, b.ID, b.Version); err != nil {
 		t.Fatal(err)
 	}
+	f.create(t, id, 3, booking.ErrBuyerCalendarConflict)
+	f.slot = calendar.Slot{StartAt: f.slot.EndAt, EndAt: f.slot.EndAt.Add(time.Hour)}
+	if _, err := calendar.NewServiceWithClock(f.db, func() time.Time { return f.now }).Create(ctx, 3, calendar.AvailabilityInput{Slot: f.slot}); err != nil {
+		t.Fatal(err)
+	}
 	replacement := f.create(t, id, 3, nil)
 	d := f.detail(t, id)
-	if d.Matching.SlotsUsed != 3 || !d.Matching.Open || d.Progress.Stage != "booked" || d.BuyRequest.Status != "in_progress" || !slices.Equal(d.Actions.CancelableBookingIDs, []int64{c.ID, replacement.ID}) || len(d.Bookings) != 4 {
+	if d.Matching.SlotsUsed != 3 || !d.Matching.Open || d.Progress.Stage != "booked" || d.BuyRequest.Status != "in_progress" || !slices.Equal(d.Actions.CancelableBookingIDs, []int64{a.ID, c.ID, replacement.ID}) || len(d.Bookings) != 4 {
 		t.Fatal(d)
 	}
 	if _, err := f.db.ExecContext(ctx, "UPDATE buy_request_publications SET matching_closed_at=?,matching_close_reason='stopped',updated_at=?,revision=revision+1 WHERE buy_request_id=?", f.now.Unix(), f.now.Unix(), id); err != nil {
@@ -127,11 +133,11 @@ func TestSlotReleaseAndStoppedMatchingWithPaidBooking(t *testing.T) {
 	if d.BuyRequest.Group != "ended" || d.BuyRequest.Status != "booked" || d.Bookings[0].Status != "scheduled" || d.Outcome == nil || d.Outcome.Reason != "booked" || !d.Outcome.EndedAt.Equal(f.now) || d.Actions.Primary != nil {
 		t.Fatal(d)
 	}
-	f.now = f.slot.StartAt
+	f.now = a.LatestOffer.StartAt
 	if c := f.detail(t, id).Bookings[0]; c.Status != "in_progress" {
 		t.Fatal(c)
 	}
-	f.now = f.slot.EndAt
+	f.now = a.LatestOffer.EndAt
 	if c := f.detail(t, id).Bookings[0]; c.Status != "awaiting_release" {
 		t.Fatal(c)
 	}
@@ -164,6 +170,9 @@ func TestMatchingDeadlineAndDirectedCancellation(t *testing.T) {
 		t.Fatal(d)
 	}
 	f.now = w.EndAt
+	if _, err := f.db.ExecContext(ctx, "UPDATE buy_request_publications SET matching_closed_at=?,matching_close_reason='deadline' WHERE buy_request_id IN (?,?)", f.now.Unix(), negotiating, empty); err != nil {
+		t.Fatal(err)
+	}
 	f.create(t, negotiating, 2, booking.ErrSourceClosed)
 	d = f.detail(t, negotiating)
 	if d.Matching.Open || !d.Matching.ClosedAt.Equal(w.EndAt) || *d.Matching.CloseReason != "deadline" || d.BuyRequest.Status != "in_progress" || d.Actions.CanStopMatching || d.Bookings[0].MyAction == nil {
@@ -231,7 +240,7 @@ func TestPaidContractsCountIndividuallyUnderOneRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	booked := Amount{Minutes: 120, AmountCents: 13100}
+	booked := Amount{Minutes: 120, AmountCents: 13000}
 	if s.Bookings.Totals.Booked != booked || s.BuyRequests.Totals.Booked != booked || s.BuyRequests.Totals.Active.AmountCents.Int64() != 5000 || s.BuyRequests.Counts["in_progress"] != 1 {
 		t.Fatal(s)
 	}

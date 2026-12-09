@@ -62,7 +62,13 @@ func scanRequest(row interface{ Scan(...any) error }) (BuyRequest, error) {
 	return r, nil
 }
 
-func loadWindows(ctx context.Context, tx *sql.Tx, records []BuyRequest) error {
+func TimeWindows(ctx context.Context, tx calendar.Executor, id int64) ([]calendar.Slot, error) {
+	records := []BuyRequest{{ID: id}}
+	err := loadWindows(ctx, tx, records)
+	return records[0].TimeWindows, err
+}
+
+func loadWindows(ctx context.Context, tx calendar.Executor, records []BuyRequest) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -195,4 +201,14 @@ func (s *Service) List(ctx context.Context, owner Owner, filter ListFilter) (Lis
 		return ListPage{}, err
 	}
 	return page, nil
+}
+
+func PublishedInTx(ctx context.Context, tx *sql.Tx, buyer, id int64) (BuyRequest, error) {
+	return readRequest(ctx, tx, tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+"id=? AND buyer_id=? AND published_at IS NOT NULL", id, buyer))
+}
+
+func PublishedRate(ctx context.Context, tx *sql.Tx, id int64) (*int64, error) {
+	var rate *int64
+	err := tx.QueryRowContext(ctx, "SELECT r.hourly_rate_cents FROM buy_requests r JOIN buy_request_publications p ON p.buy_request_id=r.id WHERE r.id=?", id).Scan(&rate)
+	return rate, err
 }

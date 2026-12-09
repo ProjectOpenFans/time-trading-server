@@ -2,7 +2,6 @@ package booking
 
 import (
 	"errors"
-
 	"slices"
 	"testing"
 	"time"
@@ -72,7 +71,7 @@ func TestBookingSixOffers(t *testing.T) {
 			}
 			for _, actor := range []int64{1, 2} {
 				terms := b.LatestOffer.Terms
-				terms.PriceCents++
+				terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 				if _, err := f.AddOffer(ctx, actor, b.ID, b.Version, terms); !errors.Is(err, ErrOfferLimitReached) {
 					t.Fatalf("seventh offer from %d: %v", actor, err)
 				}
@@ -187,7 +186,7 @@ func TestBookingExpiredOfferCannotBeReplaced(t *testing.T) {
 	f.open(t, 2, calendar.Slot{StartAt: f.slot.StartAt, EndAt: later.EndAt})
 	b := f.create(t, 1, 2, f.slot)
 	terms := b.LatestOffer.Terms
-	terms.PriceCents++
+	terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 	b = f.propose(t, b, 2, terms)
 	f.clock = f.slot.StartAt.Add(time.Nanosecond)
 	if _, err := f.Accept(ctx, 1, b.ID, b.Version); !errors.Is(err, ErrVersionConflict) {
@@ -221,7 +220,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 			open := f.open(t, 2, f.slot)
 			b := f.create(t, 1, 2, f.slot)
 			terms := b.LatestOffer.Terms
-			terms.PriceCents++
+			terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 			b = f.propose(t, b, 2, terms)
 			if tc.otherBuyer == 0 {
 				expectBoundBookings(t, f.calendars.Delete(ctx, 2, open.ID), b)
@@ -236,7 +235,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 				}
 				f.assertStored(t, accepted)
 			}
-			terms.PriceCents++
+			terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 			b = f.propose(t, b, 1, terms)
 			if tc.sellerErr != nil {
 				if _, err := f.Accept(ctx, 2, b.ID, b.Version); !errors.Is(err, tc.sellerErr) {
@@ -244,7 +243,7 @@ func TestBookingChecksOccupancyOnDecision(t *testing.T) {
 				}
 				f.assertStored(t, b)
 			}
-			terms.PriceCents++
+			terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 			b = f.propose(t, b, 2, terms)
 			accepted, err := f.Accept(ctx, 1, b.ID, b.Version)
 			if !errors.Is(err, tc.buyerErr) {
@@ -305,7 +304,7 @@ func TestBookingBuyerNegotiatesBoundSellerSlot(t *testing.T) {
 				t.Fatalf("extended into unavailable time: %v", err)
 			}
 			expectBoundBookings(t, f.calendars.Delete(ctx, 2, listed[0].ID), b)
-			terms.PriceCents++
+			terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 			b = f.propose(t, b, 1, terms)
 			terms.Title = "改标题"
 			b = f.propose(t, b, 1, terms)
@@ -401,7 +400,7 @@ func TestBookingOfferStorageConstraints(t *testing.T) {
 	f.open(t, 2, f.slot)
 	b := f.create(t, 1, 2, f.slot)
 	terms := b.LatestOffer.Terms
-	terms.PriceCents++
+	terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 	b = f.propose(t, b, 2, terms)
 	for _, tc := range []struct {
 		number int

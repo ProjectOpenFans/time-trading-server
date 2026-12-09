@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -25,55 +24,17 @@ func emptyQuery(raw string) bool {
 	return err == nil && len(values) == 0
 }
 
-type offerFields struct {
-	StartAt    *string `json:"start_at"`
-	EndAt      *string `json:"end_at"`
-	PriceCents *int64  `json:"price_cents"`
-	Title      *string `json:"title"`
-}
-
-func (f offerFields) terms() (booking.Terms, error) {
-	if f.StartAt == nil || f.EndAt == nil || f.PriceCents == nil || f.Title == nil {
-		return booking.Terms{}, booking.ErrInvalidRequest
-	}
-	start, startOK := parseCalendarTime(*f.StartAt)
-	end, endOK := parseCalendarTime(*f.EndAt)
-	if !startOK || !endOK {
-		return booking.Terms{}, booking.ErrInvalidRequest
-	}
-	return booking.Terms{Slot: calendar.Slot{StartAt: start, EndAt: end}, PriceCents: *f.PriceCents, Title: *f.Title}, nil
-}
-
-func decodeBooking(body io.Reader) (booking.Input, error) {
-	var request struct {
-		BuyRequestID *int64 `json:"buy_request_id"`
-		SellerID     *int64 `json:"seller_id"`
-		offerFields
-	}
-	if !decodeJSONBody(body, &request) || request.SellerID == nil || request.BuyRequestID == nil {
-		return booking.Input{}, booking.ErrInvalidRequest
-	}
-	terms, err := request.terms()
-	return booking.Input{BuyRequestID: *request.BuyRequestID, SellerID: *request.SellerID, Terms: terms}, err
-}
-
-func (h bookingHandlers) create(c *gin.Context) {
-	if !emptyQuery(c.Request.URL.RawQuery) {
-		writeBookingError(c, booking.ErrInvalidRequest)
+func (h bookingHandlers) transcript(c *gin.Context) {
+	id, ok := bookingID(c)
+	if !ok {
 		return
 	}
-	in, err := decodeBooking(c.Request.Body)
+	messages, err := h.service.Transcript(c.Request.Context(), c.MustGet(authenticatedUser).(auth.User).ID, id)
 	if err != nil {
 		writeBookingError(c, err)
 		return
 	}
-	actor := c.MustGet(authenticatedUser).(auth.User)
-	b, err := h.service.Create(c.Request.Context(), actor.ID, in)
-	if err != nil {
-		writeBookingError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"booking": b.Detail(actor.ID)})
+	c.JSON(http.StatusOK, gin.H{"messages": messages})
 }
 
 func parseBookingList(raw string) (booking.ListFilter, error) {
@@ -217,8 +178,8 @@ func (h bookingHandlers) propose(c *gin.Context) {
 		return
 	}
 	f := req.Terms
-	start, startOK := parseCalendarTime(f.StartAt)
-	end, endOK := parseCalendarTime(f.EndAt)
+	start, startOK := calendar.ParseTime(f.StartAt)
+	end, endOK := calendar.ParseTime(f.EndAt)
 	var location *string
 	if !startOK || !endOK || json.Unmarshal(f.Location, &location) != nil {
 		writeBookingError(c, booking.ErrInvalidRequest)

@@ -69,7 +69,7 @@ func TestDateOverrideHTTPAndConvertSelectionToWeekly(t *testing.T) {
 }
 
 func TestSellerSaveChecksLiveBookingsAgainstFinalCalendar(t *testing.T) {
-	h, _, _ := conversationRouter(t)
+	h, _, db := conversationRouter(t)
 	seller, sellerID := profileAccount(t, h, "editor-seller@example.test")
 	buyer, _ := profileAccount(t, h, "editor-buyer@example.test")
 	enableTestCalendar(t, h, seller)
@@ -87,7 +87,7 @@ func TestSellerSaveChecksLiveBookingsAgainstFinalCalendar(t *testing.T) {
 		TagChanges:          &sellerprofile.TagChanges{Add: []string{"人像"}},
 	}
 	chatJSON[conversation.ActionResult](t, action("remove", "edit_seller_preview", changes), 200)
-	b := expectHTTPBooking(t, profileRequest(h, "POST", bookingsPath, bookingBody(t, h, buyer, sellerID, slot), buyer, ""), 201, booking.Negotiating)
+	b := expectHTTPBooking(t, recordedBooking(t, h, db, bookingBody(t, h, buyer, sellerID, slot), buyer), 200, booking.Negotiating)
 	save := func() *httptest.ResponseRecorder { return action("save", "save_seller_profile", struct{}{}) }
 	expectHTTPBoundBookings(t, save(), b)
 	expectPublicSlots(t, h, sellerID, slot, slot)

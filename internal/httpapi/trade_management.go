@@ -55,6 +55,8 @@ func tradeResponse(c *gin.Context, value any, err error) {
 		writeError(c, 400, "invalid_request", "交易管理查询参数无效")
 	case errors.Is(err, trademanagement.ErrNotFound):
 		writeError(c, 404, "buy_request_not_found", "未找到这份买入委托")
+	case errors.Is(err, trademanagement.ErrRevisionConflict):
+		writeError(c, http.StatusConflict, "buy_request_revision_conflict", "委托已更新，请刷新后重试")
 	default:
 		log.Printf("trade management: %v", err)
 		writeError(c, 500, "internal_error", "服务器内部错误")

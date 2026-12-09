@@ -305,9 +305,9 @@ func (s *Service) publishInTx(ctx context.Context, tx *sql.Tx, buyerID int64, ed
 	if err != nil {
 		return BuyRequest{}, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO buy_request_publications (buy_request_id,published_at,matching_deadline_at,
-        pricing_basis,rate_source,pricing_confirmed,time_confirmed,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-		r.ID, now.Unix(), r.TimeWindows[len(r.TimeWindows)-1].EndAt.Unix(), string(basis), pricing.RateSource, pricing.Confirmed, editor.TimeSelection.Confirmed, now.Unix())
+	_, err = tx.ExecContext(ctx, `INSERT INTO buy_request_publications (buy_request_id,published_at,
+        pricing_basis,rate_source,pricing_confirmed,time_confirmed,updated_at) VALUES (?,?,?,?,?,?,?)`,
+		r.ID, now.Unix(), string(basis), pricing.RateSource, pricing.Confirmed, editor.TimeSelection.Confirmed, now.Unix())
 	if err != nil {
 		return BuyRequest{}, err
 	}
@@ -343,6 +343,6 @@ func (s *Service) Delete(ctx context.Context, owner Owner, id int64) error {
 
 func StopMatching(ctx context.Context, conn *sql.Conn, id int64, now time.Time) error {
 	_, err := conn.ExecContext(ctx, `UPDATE buy_request_publications SET matching_closed_at=?,matching_close_reason='stopped',revision=revision+1,updated_at=max(updated_at,?)
-        WHERE buy_request_id=? AND matching_closed_at IS NULL AND matching_deadline_at>?`, now.Unix(), now.Unix(), id, now.Unix())
+        WHERE buy_request_id=? AND matching_closed_at IS NULL`, now.Unix(), now.Unix(), id)
 	return err
 }

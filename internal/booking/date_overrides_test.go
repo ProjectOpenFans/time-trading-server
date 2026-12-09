@@ -48,7 +48,7 @@ func TestSellerReopensOnlyNegotiatedInterval(t *testing.T) {
 			assertSellerSlots(t, f, f.slot, deal)
 			acceptor := b.BuyerID
 			if action == "seller accepts" {
-				terms.PriceCents++
+				terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 				b = f.propose(t, b, b.BuyerID, terms)
 				acceptor = b.SellerID
 			}

@@ -98,8 +98,8 @@ func decodeBuyRequestPatch(req *http.Request, allowEmpty bool) (buyrequest.Patch
 	}
 	slots := make([]calendar.Slot, 0, len(windows))
 	for _, window := range windows {
-		start, startOK := parseCalendarTime(window.StartAt)
-		end, endOK := parseCalendarTime(window.EndAt)
+		start, startOK := calendar.ParseTime(window.StartAt)
+		end, endOK := calendar.ParseTime(window.EndAt)
 		if !startOK || !endOK {
 			return buyrequest.Patch{}, buyrequest.ErrWindows
 		}

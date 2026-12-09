@@ -51,13 +51,13 @@ func (f *bookingFixture) open(t *testing.T, seller int64, slot calendar.Slot) ca
 	return result
 }
 
-func (f *bookingFixture) offer(t *testing.T, buyer, seller int64, slot calendar.Slot) Input {
+func (f *bookingFixture) offer(t *testing.T, buyer, seller int64, slot calendar.Slot) Agreement {
 	t.Helper()
 	id, err := testfixture.Publication(t.Context(), f.db, buyer, f.clock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Input{BuyRequestID: id, SellerID: seller, Terms: Terms{Slot: slot, Title: "  咨询  ", PriceCents: int64(slot.EndAt.Sub(slot.StartAt)/time.Minute) * 300}}
+	return Agreement{BuyRequestID: id, SellerID: seller, VersionInput: VersionInput{Slot: slot, Title: "  咨询  ", Details: "讨论约定主题", MeetingMode: "online", HourlyRateCents: 18000}}
 }
 
 func (f *bookingFixture) neutral(t *testing.T, buyer, seller int64, slot calendar.Slot) Booking {
@@ -277,6 +277,7 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	first := f.create(t, 1, 2, f.slot)
 	sameSeller := f.create(t, 3, 2, f.slot)
 	sameBuyer := f.create(t, 1, 4, f.slot)
+	busyBuyer := f.neutral(t, 2, 4, f.slot)
 	expectBoundBookings(t, f.calendars.Delete(ctx, 2, second.ID), first, sameSeller)
 	accepted, err := f.Accept(ctx, 2, first.ID, first.Version)
 	if err != nil {
@@ -294,7 +295,9 @@ func TestBookingChecksBothCalendarsAtAcceptance(t *testing.T) {
 	if _, err := f.Create(ctx, 4, f.offer(t, 4, 2, f.slot)); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatal(err)
 	}
-	busyBuyer := f.neutral(t, 2, 4, f.slot)
+	if _, err := f.Create(ctx, 2, f.offer(t, 2, 4, f.slot)); !errors.Is(err, ErrBuyerCalendarConflict) {
+		t.Fatal(err)
+	}
 	if _, err := f.Accept(ctx, 4, busyBuyer.ID, busyBuyer.Version); !errors.Is(err, ErrBuyerCalendarConflict) {
 		t.Fatal(err)
 	}
@@ -318,7 +321,7 @@ func TestBookingCancellationDeadline(t *testing.T) {
 		late  time.Duration
 		want  Status
 	}{
-		{"buyer at deadline", 1, 0, Cancelled}, {"seller at deadline", 2, 0, Cancelled},
+		{"buyer just before deadline", 1, -time.Microsecond, Cancelled}, {"buyer at deadline", 1, 0, Paid}, {"seller at deadline", 2, 0, Cancelled},
 		{"buyer one nanosecond late", 1, time.Nanosecond, Paid}, {"seller one nanosecond late", 2, time.Nanosecond, Cancelled},
 		{"already ended", 1, 26 * time.Hour, Paid},
 	} {
@@ -513,4 +516,14 @@ func sameBookingFacts(a, b Booking) bool {
 	a.asOf = b.asOf
 	a.sellerBusy, a.buyerBusy = b.sellerBusy, b.buyerBusy
 	return reflect.DeepEqual(a, b)
+}
+
+func (f *bookingFixture) Create(ctx context.Context, buyer int64, in Agreement) (Booking, error) {
+	var b Booking
+	err := WithCurrent(ctx, f.db, f.now, func(conn *sql.Conn, now time.Time) error {
+		var err error
+		b, err = f.CreateAgreement(ctx, conn, buyer, in, now)
+		return err
+	})
+	return b, err
 }

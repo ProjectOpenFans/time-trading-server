@@ -100,7 +100,7 @@ func TestSellerOfferFillsOnlyMissingMinutesOfOneWeek(t *testing.T) {
 	first := calendar.Slot{StartAt: start, EndAt: start.Add(5 * time.Minute)}
 	b := f.create(t, 1, 2, first)
 	terms := b.LatestOffer.Terms
-	terms.PriceCents++
+	terms.PriceCents += int64(terms.EndAt.Sub(terms.StartAt)/time.Minute) * 100
 	b = f.propose(t, b, 2, terms)
 	window := calendar.Window{From: start.Add(-2 * time.Minute), To: first.EndAt}
 	records, err := f.calendars.List(ctx, 2, window)

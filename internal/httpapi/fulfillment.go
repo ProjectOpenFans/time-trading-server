@@ -138,10 +138,54 @@ func updateMatching(trades *trademanagement.Service) gin.HandlerFunc {
 		}
 		actor := c.MustGet(authenticatedUser).(auth.User).ID
 		d, err := trades.UpdateMatching(c.Request.Context(), actor, id, req.Revision, *req.Stop, req.IDs)
-		if errors.Is(err, trademanagement.ErrRevisionConflict) {
-			writeError(c, http.StatusConflict, "buy_request_revision_conflict", "委托已更新，请刷新后重试")
+		tradeResponse(c, d, err)
+	}
+}
+
+func cancelRequest(trades *trademanagement.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := parsePositiveID(c.Param("id"))
+		var req struct {
+			revisionField
+			IDs []int64 `json:"cancel_booking_ids"`
+		}
+		if !ok || !emptyQuery(c.Request.URL.RawQuery) || !decodeJSONBody(c.Request.Body, &req) {
+			tradeResponse(c, nil, trademanagement.ErrInvalid)
 			return
 		}
+		actor := c.MustGet(authenticatedUser).(auth.User).ID
+		d, err := trades.CancelRequest(c.Request.Context(), actor, id, req.Revision, req.IDs)
 		tradeResponse(c, d, err)
+	}
+}
+
+func reissue(trades *trademanagement.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := parsePositiveID(c.Param("id"))
+		var req struct {
+			Key string `json:"client_request_id"`
+		}
+		if !ok || !emptyQuery(c.Request.URL.RawQuery) || !decodeJSONBody(c.Request.Body, &req) {
+			tradeResponse(c, nil, trademanagement.ErrInvalid)
+			return
+		}
+		draft, created, err := trades.Reissue(c.Request.Context(), c.MustGet(authenticatedUser).(auth.User).ID, id, req.Key)
+		if errors.Is(err, buyrequest.ErrReissueDraftDeleted) {
+			writeError(c, http.StatusGone, "reissue_draft_deleted", "之前创建的委托草稿已删除")
+			return
+		}
+		if errors.Is(err, trademanagement.ErrRevisionConflict) {
+			writeError(c, http.StatusConflict, "buy_request_not_reissuable", "当前委托不能另发一份")
+			return
+		}
+		if err != nil {
+			tradeResponse(c, nil, err)
+			return
+		}
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		c.JSON(status, gin.H{"buy_request_id": draft})
 	}
 }

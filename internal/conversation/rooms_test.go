@@ -9,6 +9,7 @@ import (
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/testfixture"
+	"time-trading-server/internal/testfixture/brokerdeal"
 )
 
 type tradeFixture struct {
@@ -38,7 +39,7 @@ func newTradeFixture(t *testing.T) *tradeFixture {
 	if _, err = c.Create(ctx, f.seller.UserID, calendar.AvailabilityInput{Slot: slot}); err != nil {
 		t.Fatal(err)
 	}
-	f.b, err = f.bookings.Create(ctx, buyer.UserID, booking.Input{BuyRequestID: req, SellerID: f.seller.UserID, Terms: booking.Terms{Slot: slot, PriceCents: 6000, Title: "讨论主题"}})
+	f.b, err = brokerdeal.Record(ctx, db, f.bookings, f.now, buyer.UserID, f.seller.UserID, req, slot, "讨论主题", 6000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +168,8 @@ func TestRoomCreationRollsBackWithBookingAndPayment(t *testing.T) {
 	if _, err := db.Exec(`CREATE TRIGGER reject_room BEFORE INSERT ON booking_conversations WHEN NEW.room IN ('seller_agent','discussion') BEGIN SELECT RAISE(ABORT,'room unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	in := booking.Input{BuyRequestID: f.b.BuyRequestID, SellerID: f.seller.UserID, Terms: f.b.LatestOffer.Terms}
-	if _, err := f.bookings.Create(ctx, f.buyer.UserID, in); err == nil {
+	terms := f.b.LatestOffer.Terms
+	if _, err := brokerdeal.Record(ctx, db, f.bookings, f.now, f.buyer.UserID, f.seller.UserID, f.b.BuyRequestID, terms.Slot, terms.Title, terms.PriceCents); err == nil {
 		t.Fatal("created booking with a missing private room")
 	}
 	counts(2, 1)
