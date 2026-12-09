@@ -42,7 +42,7 @@ func (s *Service) List(ctx context.Context, query ListQuery) (ListPage, error) {
 	if query.Limit < 1 || query.Limit > MaxListLimit || !query.valid() {
 		return ListPage{}, ErrInvalidRequest
 	}
-	after, err := query.readCursor(query.Cursor)
+	cursor, err := parseCursor(query.Cursor)
 	if err != nil {
 		return ListPage{}, err
 	}
@@ -53,22 +53,23 @@ func (s *Service) List(ctx context.Context, query ListQuery) (ListPage, error) {
 	defer tx.Rollback()
 
 	now := s.now().UTC()
-	sellers, err := readListedSellers(ctx, tx)
+	listed, err := listedIDs(ctx, tx)
 	if err != nil {
 		return ListPage{}, err
 	}
-	ids := make([]int64, len(sellers))
-	for i, seller := range sellers {
-		ids[i] = seller.UserID
-	}
-	free, err := calendar.WeekAvailabilityByUser(ctx, tx, ids, now)
+	free, err := calendar.WeekAvailabilityByUser(ctx, tx, listed, now)
 	if err != nil {
 		return ListPage{}, err
 	}
-	pageIDs, next, err := query.pageIDs(sellers, free, after)
+	ids, needFit, position, err := s.listPageIDs(ctx, tx, query, cursor, free, now)
 	if err != nil {
 		return ListPage{}, err
 	}
+	live := make(map[int64]bool, len(listed))
+	for _, id := range listed {
+		live[id] = true
+	}
+	pageIDs, next := selectPage(ids, live, position, query.Limit)
 	items, err := readListItems(ctx, tx, pageIDs, free)
 	if err != nil {
 		return ListPage{}, err
@@ -79,27 +80,54 @@ func (s *Service) List(ctx context.Context, query ListQuery) (ListPage, error) {
 	if err := tx.Commit(); err != nil {
 		return ListPage{}, err
 	}
-	summary := DiscoverySummary{ListedUserCount: len(sellers), AsOf: now}
+	if cursor.token == "" {
+		if err := s.saveDiscoveryPage(ctx, query, needFit, ids, position.token, now); err != nil {
+			return ListPage{}, err
+		}
+	}
+	summary := DiscoverySummary{ListedUserCount: len(listed), AsOf: now}
 	for _, week := range free {
 		summary.TotalAvailableMinutes7D += week.Minutes
 	}
 	return ListPage{Items: items, NextCursor: next, Summary: summary}, nil
 }
 
-func readListedSellers(ctx context.Context, tx *sql.Tx) ([]listedSeller, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT p.user_id, p.created_at, l.first_listed_at, l.expected_hourly_rate_cents,
-		p.city, p.gender`+listedProfilesFrom)
+func listedIDs(ctx context.Context, tx *sql.Tx) ([]int64, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT user_id FROM seller_listings")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func readListedSellers(ctx context.Context, tx *sql.Tx, viewerID int64, free map[int64]calendar.WeekAvailability) ([]listedSeller, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT p.user_id, l.first_listed_at, l.expected_hourly_rate_cents,
+		p.city, p.gender, p.avatar_file_id IS NOT NULL, (SELECT count(*) FROM listing_tags t WHERE t.user_id=p.user_id),
+		l.look_score, l.clear_score, l.lane, ifnull(l.suggested_hourly_rate_cents,0), ifnull(f.fit,0),
+		ifnull(f.seller_revision=l.card_revision AND f.viewer_revision=v.card_revision,0)`+listedProfilesFrom+
+		` LEFT JOIN seller_listings v ON v.user_id=? LEFT JOIN discovery_fits f ON f.viewer_id=v.user_id AND f.seller_id=l.user_id`, viewerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var sellers []listedSeller
 	for rows.Next() {
-		var seller listedSeller
-		if err := rows.Scan(&seller.UserID, &seller.CreatedAt, &seller.FirstListedAt, &seller.HourlyRateCents, &seller.City, &seller.Gender); err != nil {
+		var s listedSeller
+		if err := rows.Scan(&s.UserID, &s.FirstListedAt, &s.HourlyRateCents, &s.City, &s.Gender, &s.HasAvatar, &s.TagCount,
+			&s.Look, &s.Clear, &s.Lane, &s.GuideCents, &s.Fit, &s.FitCurrent); err != nil {
 			return nil, err
 		}
-		sellers = append(sellers, seller)
+		s.Week = free[s.UserID]
+		sellers = append(sellers, s)
 	}
 	return sellers, rows.Err()
 }

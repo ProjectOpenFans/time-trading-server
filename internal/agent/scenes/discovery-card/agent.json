@@ -1,0 +1,163 @@
+{
+  "id": "discovery-card",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "model_params": {
+    "temperature": 0
+  },
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "lanes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "nickname": {
+              "type": "string"
+            },
+            "bio": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "city",
+            "nickname",
+            "bio",
+            "tags"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "lanes",
+      "people"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "scores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "identity": {
+              "type": "boolean"
+            },
+            "facts": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "string"
+                },
+                "years": {
+                  "type": "number"
+                },
+                "scale": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "cred": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "time",
+                "years",
+                "scale",
+                "cred"
+              ],
+              "additionalProperties": false
+            },
+            "second": {
+              "type": "boolean"
+            },
+            "buy": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "form": {
+              "type": "string"
+            },
+            "target": {
+              "type": "object",
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "goal": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "who",
+                "goal"
+              ],
+              "additionalProperties": false
+            },
+            "look": {
+              "type": "integer"
+            },
+            "clear": {
+              "type": "integer"
+            },
+            "lane": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "identity",
+            "facts",
+            "second",
+            "buy",
+            "form",
+            "target",
+            "lane"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "scores"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

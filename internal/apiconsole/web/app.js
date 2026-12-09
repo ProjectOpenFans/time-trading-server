@@ -18,6 +18,7 @@ const lastRequest = document.getElementById("last-request");
 const requestDetail = document.getElementById("request-detail");
 const requestBody = document.getElementById("request-body");
 const responseBody = document.getElementById("response-body");
+const listingValuation = document.getElementById("listing-valuation");
 const discoverySummary = document.getElementById("discovery-summary");
 const tradeSummary = document.getElementById("trade-summary");
 const editAvailabilities = document.getElementById("edit-availabilities");
@@ -46,6 +47,7 @@ function resetPreview(requestLabel, status, keepPanel) {
   responseBody.textContent = "";
   responseBody.hidden = true;
   discoverySummary.hidden = true;
+  listingValuation.hidden = true;
   tradeSummary.hidden = true;
   if (!tradeRoom) document.getElementById("booking-detail").replaceChildren();
   editAvailabilities.replaceChildren();
@@ -515,7 +517,14 @@ function applyResponse(method, pattern, data) {
   if (pattern === "/api/users") {
     const {listed_user_count, total_available_minutes_7d} = data.summary;
     discoverySummary.textContent = listed_user_count + " 人上架，本周可交易 " + total_available_minutes_7d + " 分钟";
+    if (data.items.length) discoverySummary.textContent += " · 本页顺序 " + data.items.map(person => person.nickname).join("、");
+    if (data.next_cursor) discoverySummary.textContent += " · 翻页名单自首屏起有效 30 分钟";
     discoverySummary.hidden = false;
+  }
+  if (pattern === listingPath && data.listing) {
+    const quote = data.listing.hourly_valuation;
+    listingValuation.textContent = quote ? "本人指导时价 " + (quote.suggested_hourly_rate_cents / 100).toFixed(2) + " 元/小时 · " + quote.explanation : "本人指导时价尚未生成";
+    listingValuation.hidden = false;
   }
   if (pattern.startsWith("/api/conversations")) {
     if (data?.conversation?.scene === "time_listing") sellerSessionID = JSON.stringify(data.conversation.id);
@@ -572,6 +581,8 @@ function applyResponse(method, pattern, data) {
     identity.textContent = "当前未登录";
   }
   if ([registrationPath, "/api/auth/login", "/api/auth/logout"].includes(pattern)) {
+    field("cursor").value = "";
+    setNextCursor("");
     document.getElementById("file-result").replaceChildren();
     sentDrafts.clear();
     clearRoomInput();

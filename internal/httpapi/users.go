@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
+
 	"net/url"
 	"strconv"
+	"time-trading-server/internal/auth"
 
 	"github.com/gin-gonic/gin"
 
@@ -29,6 +32,16 @@ func (h profileHandlers) list(c *gin.Context) {
 	if err != nil {
 		writeProfileError(c, err)
 		return
+	}
+	if token := sessionToken(c); token != "" {
+		user, err := h.accounts.Authenticate(c.Request.Context(), token)
+		if err != nil && !errors.Is(err, auth.ErrUnauthorized) {
+			writeAuthError(c, err)
+			return
+		}
+		if err == nil {
+			query.ViewerID = user.ID
+		}
 	}
 	page, err := h.service.List(c.Request.Context(), query)
 	if err != nil {

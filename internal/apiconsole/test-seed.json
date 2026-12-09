@@ -127,6 +127,7 @@
     {"id":"sample-portfolio","owner":"photographer","purpose":"portfolio","name":"山景作品.png"},
     {"id":"sample-reference","owner":"buyer","purpose":"trade","name":"构图参考.png"}
   ],
+  "discovery_fits": [{"viewer":"buyer","seller":"photographer","fit":20}],
   "accounts": [
     {
       "key": "buyer",
@@ -156,6 +157,8 @@
       },
       "listing": {
         "bio": "一起练习街头摄影和选片。",
+        "card_score": {"look":8,"clear":13,"lane":"艺术"},
+        "hourly_valuation": {"suggested_hourly_rate_cents":18000,"explanation":"街头摄影和选片标签支持一对一摄影练习。"},
         "tags": ["街头摄影", "选片"],
         "expected_hourly_rate_cents": 20000,
         "attachment_file_ids": ["sample-portfolio"],
@@ -212,6 +215,7 @@
         "gender": "male"
       },
       "listing": {
+        "card_score": {"look":4,"clear":2,"lane":"体育"},
         "tags": ["跑步"],
         "expected_hourly_rate_cents": 80000,
         "availabilities": [{"days_ahead": 2, "start_hour": 5, "end_hour": 8}]

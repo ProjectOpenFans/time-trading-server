@@ -1,0 +1,131 @@
+{
+  "id": "discovery-fit",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "model_params": {
+    "temperature": 0
+  },
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "viewer": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "nickname",
+          "bio",
+          "tags"
+        ],
+        "additionalProperties": false
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "nickname": {
+              "type": "string"
+            },
+            "bio": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id",
+            "nickname",
+            "bio",
+            "tags"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "viewer",
+      "people"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "scores": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "pairs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "mine": {
+                    "type": "string"
+                  },
+                  "theirs": {
+                    "type": "string"
+                  },
+                  "main": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "mine",
+                  "theirs",
+                  "main"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "fit": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "pairs"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "scores"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

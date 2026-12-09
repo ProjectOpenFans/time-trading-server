@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
 )
 
@@ -46,10 +47,11 @@ type ListingInput struct {
 
 type Listing struct {
 	ListingFields
-	Attachments        []files.File `json:"attachments"`
-	TradingPreferences []string     `json:"trading_preferences"`
-	FirstListedAt      time.Time    `json:"first_listed_at"`
-	UpdatedAt          time.Time    `json:"updated_at"`
+	HourlyValuation    *discovery.Valuation `json:"hourly_valuation,omitempty"`
+	Attachments        []files.File         `json:"attachments"`
+	TradingPreferences []string             `json:"trading_preferences"`
+	FirstListedAt      time.Time            `json:"first_listed_at"`
+	UpdatedAt          time.Time            `json:"updated_at"`
 }
 
 type ListingPatch struct {
@@ -203,6 +205,12 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 		return Listing{}, ErrListingAvailability
 	}
 	if err := touchPublicProfile(ctx, tx, userID, now); err != nil {
+		return Listing{}, err
+	}
+	if err := discovery.QueueCard(ctx, tx, userID); err != nil {
+		return Listing{}, err
+	}
+	if err := discovery.QueueValuation(ctx, tx, userID); err != nil {
 		return Listing{}, err
 	}
 	return commitListing(ctx, tx, userID)

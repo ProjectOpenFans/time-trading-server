@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"time-trading-server/internal/discovery"
 )
 
 func commitListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error) {
@@ -24,15 +26,20 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 	var l Listing
 	var firstListed, updated int64
 	var attachments, preferences []byte
+	var guide *int64
+	var explanation *string
 	err := tx.QueryRowContext(ctx, `
-		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at
+		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at, suggested_hourly_rate_cents, valuation_explanation
 		FROM seller_listings WHERE user_id=?
-	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated)
+	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated, &guide, &explanation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Listing{}, ErrListingRequired
 	}
 	if err != nil {
 		return Listing{}, err
+	}
+	if guide != nil {
+		l.HourlyValuation = &discovery.Valuation{SuggestedHourlyRateCents: *guide, Explanation: *explanation}
 	}
 	l.FirstListedAt = time.UnixMicro(firstListed).UTC()
 	l.UpdatedAt = time.UnixMicro(updated).UTC()
@@ -59,7 +66,8 @@ func applyListingChanges(ctx context.Context, tx *sql.Tx, userID int64, changes 
 	if err != nil {
 		return err
 	}
-	publicChanged := changes.bio != nil && *changes.bio != bio ||
+	cardChanged := changes.bio != nil && *changes.bio != bio
+	publicChanged := cardChanged ||
 		changes.attachments != nil && *changes.attachments != attachments ||
 		changes.rate != nil && *changes.rate != rate
 	if publicChanged {
@@ -79,12 +87,20 @@ func applyListingChanges(ctx context.Context, tx *sql.Tx, userID int64, changes 
 				return err
 			}
 			publicChanged = true
+			cardChanged = true
 		}
 	}
 	if publicChanged {
-		return touchPublicProfile(ctx, tx, userID, now)
+		if err := touchPublicProfile(ctx, tx, userID, now); err != nil {
+			return err
+		}
 	}
-	return nil
+	if cardChanged {
+		if err := discovery.CardChanged(ctx, tx, userID); err != nil {
+			return err
+		}
+	}
+	return discovery.QueueValuation(ctx, tx, userID)
 }
 
 func touchPublicProfile(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) error {

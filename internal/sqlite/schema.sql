@@ -67,7 +67,15 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     bio TEXT NOT NULL DEFAULT '' CHECK (length(bio) <= 20),
     attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 10),
     trading_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(trading_preferences) = 'array'),
-    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 1 AND 100000000)
+    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 1 AND 100000000),
+    card_revision INTEGER NOT NULL DEFAULT 1,
+    valuation_revision INTEGER NOT NULL DEFAULT 0,
+    look_score INTEGER NOT NULL DEFAULT 0 CHECK (look_score BETWEEN 0 AND 30),
+    clear_score INTEGER NOT NULL DEFAULT 0 CHECK (clear_score BETWEEN 0 AND 18),
+    lane TEXT NOT NULL DEFAULT '其他' CHECK (lane IN ('金融','科技','学术','艺术','体育','其他')),
+    suggested_hourly_rate_cents INTEGER CHECK (suggested_hourly_rate_cents >= 0),
+    valuation_explanation TEXT,
+    CHECK ((suggested_hourly_rate_cents IS NULL) = (valuation_explanation IS NULL))
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS listing_tags (
@@ -77,6 +85,44 @@ CREATE TABLE IF NOT EXISTS listing_tags (
     PRIMARY KEY (user_id, position),
     UNIQUE (user_id, tag)
 );
+
+CREATE TABLE IF NOT EXISTS discovery_fits (
+    viewer_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    seller_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    viewer_revision INTEGER NOT NULL DEFAULT 0,
+    seller_revision INTEGER NOT NULL DEFAULT 0,
+    fit INTEGER NOT NULL DEFAULT 0 CHECK (fit BETWEEN 0 AND 4 OR fit BETWEEN 16 AND 32),
+    PRIMARY KEY (viewer_id, seller_id),
+    CHECK (viewer_id <> seller_id)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_discovery_fits_seller ON discovery_fits(seller_id);
+
+CREATE TABLE IF NOT EXISTS discovery_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('card','fit','valuation')),
+    seller_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    seller_revision INTEGER NOT NULL,
+    viewer_id INTEGER REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    viewer_revision INTEGER NOT NULL DEFAULT 0,
+    valuation_tags TEXT,
+    claim TEXT,
+    ready_at INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0,1)),
+    CHECK ((kind = 'fit') = (viewer_id IS NOT NULL)),
+    CHECK ((kind = 'valuation') = (valuation_tags IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_discovery_job_version
+ON discovery_jobs(kind, seller_id, ifnull(viewer_id, 0), seller_revision, viewer_revision);
+CREATE INDEX IF NOT EXISTS idx_discovery_ready ON discovery_jobs(ready_at, id) WHERE failed=0;
+
+CREATE TABLE IF NOT EXISTS discovery_snapshots (
+    token TEXT PRIMARY KEY,
+    viewer_id INTEGER NOT NULL,
+    criteria TEXT NOT NULL,
+    seller_ids TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_discovery_snapshot_expiry ON discovery_snapshots(expires_at);
 
 CREATE TABLE IF NOT EXISTS calendar_availabilities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -69,7 +69,7 @@
             </optgroup>
             <optgroup label="我的上架">
               <option data-route="POST /api/listing" data-fields="listing_create portfolio_files">首次上架</option>
-              <option data-route="GET /api/listing">查看上架资料</option>
+              <option data-route="GET /api/listing">查看本人上架资料与指导时价</option>
               <option data-route="PATCH /api/listing" data-fields="listing_patch portfolio_files">更新上架资料</option>
             </optgroup>
             <optgroup label="日历与开放时段">
@@ -270,6 +270,7 @@
       <section id="trade-room" aria-label="交易会话"></section>
       <div id="conversation-result" aria-live="polite"></div>
       <p id="discovery-summary" hidden></p>
+      <p id="listing-valuation" hidden></p>
       <section id="booking-detail" aria-label="交易详情"></section>
       <p id="trade-summary" hidden></p>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>

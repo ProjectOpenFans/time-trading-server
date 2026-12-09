@@ -17,6 +17,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
@@ -43,9 +44,11 @@ type seedAvailability struct {
 
 type seedListing struct {
 	profile.ListingFields
-	AttachmentFileIDs  []string           `json:"attachment_file_ids"`
-	TradingPreferences []string           `json:"trading_preferences"`
-	Availabilities     []seedAvailability `json:"availabilities"`
+	CardScore          *discovery.CardScore `json:"card_score"`
+	HourlyValuation    *discovery.Valuation `json:"hourly_valuation"`
+	AttachmentFileIDs  []string             `json:"attachment_file_ids"`
+	TradingPreferences []string             `json:"trading_preferences"`
+	Availabilities     []seedAvailability   `json:"availabilities"`
 	DateOverrides      []struct {
 		seedSlot
 		State calendar.DateState `json:"state"`
@@ -79,6 +82,11 @@ type testSeed struct {
 		Purpose string `json:"purpose"`
 		Name    string `json:"name"`
 	} `json:"files"`
+	DiscoveryFits []struct {
+		Viewer string `json:"viewer"`
+		Seller string `json:"seller"`
+		Fit    int64  `json:"fit"`
+	} `json:"discovery_fits"`
 	TradeHistory  []tradeHistory     `json:"trade_history"`
 	Conversations []seedConversation `json:"conversations"`
 	Password      string             `json:"password"`
@@ -172,11 +180,23 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 			if _, err := profiles.CreateListing(ctx, id, input); err != nil {
 				return pageData{}, fmt.Errorf("create listing for %s: %w", account.Key, err)
 			}
+			if err := seedDiscoveryScores(ctx, db, id, listing); err != nil {
+				return pageData{}, err
+			}
 		}
 		userIDs[account.Key] = id
 		examples.Accounts = append(examples.Accounts, session.User)
 	}
 
+	for _, f := range seed.DiscoveryFits {
+		_, err := db.ExecContext(ctx, `INSERT INTO discovery_fits(viewer_id,seller_id,viewer_revision,seller_revision,fit)
+			VALUES(?,?,(SELECT card_revision FROM seller_listings WHERE user_id=?),
+			    (SELECT card_revision FROM seller_listings WHERE user_id=?),?)`,
+			userIDs[f.Viewer], userIDs[f.Seller], userIDs[f.Viewer], userIDs[f.Seller], f.Fit)
+		if err != nil {
+			return pageData{}, err
+		}
+	}
 	published := make(map[string]int64)
 	for _, sample := range seed.BuyRequests {
 		owner := buyrequest.Owner{UserID: userIDs[sample.Buyer]}
@@ -300,4 +320,28 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		}
 	}
 	return examples, nil
+}
+
+func seedDiscoveryScores(ctx context.Context, db *sql.DB, userID int64, l *seedListing) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if c := l.CardScore; c != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE seller_listings SET look_score=?,clear_score=?,lane=? WHERE user_id=?`, c.Look, c.Clear, c.Lane, userID); err != nil {
+			return err
+		}
+	}
+	if q := l.HourlyValuation; q != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE seller_listings SET suggested_hourly_rate_cents=?,valuation_explanation=? WHERE user_id=?`,
+			q.SuggestedHourlyRateCents, q.Explanation, userID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM discovery_jobs WHERE seller_id=? AND ((kind='card' AND ?) OR (kind='valuation' AND ?))`,
+		userID, l.CardScore != nil, l.HourlyValuation != nil); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -7,17 +7,21 @@ import (
 	"errors"
 	"time"
 
+	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
 )
 
 type Service struct {
-	db  *sql.DB
-	now func() time.Time
+	db            *sql.DB
+	now           func() time.Time
+	dailyRotation bool
 }
 
 func NewService(db *sql.DB) *Service {
 	return &Service{db: db, now: time.Now}
 }
+
+func (s *Service) SetDailyRotation(enabled bool) { s.dailyRotation = enabled }
 
 func Exists(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
 	var exists bool
@@ -104,6 +108,11 @@ func (s *Service) Update(ctx context.Context, userID int64, input Identity) (Pro
 	p, err := GetInTx(ctx, tx, userID)
 	if err != nil {
 		return Profile{}, err
+	}
+	if p.HasListed {
+		if err := discovery.QueueValuation(ctx, tx, userID); err != nil {
+			return Profile{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Profile{}, err

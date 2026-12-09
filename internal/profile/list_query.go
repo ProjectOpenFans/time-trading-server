@@ -1,9 +1,6 @@
 package profile
 
 import (
-	"cmp"
-	"encoding/base64"
-	"encoding/json"
 	"slices"
 
 	"time-trading-server/internal/calendar"
@@ -29,6 +26,7 @@ type ListCriteria struct {
 }
 
 type ListQuery struct {
+	ViewerID int64
 	ListCriteria
 	Limit  int
 	Cursor string
@@ -46,8 +44,12 @@ func (q ListCriteria) valid() bool {
 }
 
 type listedSeller struct {
-	UserID, CreatedAt, FirstListedAt, HourlyRateCents int64
-	City, Gender                                      string
+	UserID, FirstListedAt, HourlyRateCents, GuideCents int64
+	City, Gender, Lane                                 string
+	HasAvatar, FitCurrent                              bool
+	TagCount, Look, Clear, Fit                         int64
+	Week                                               calendar.WeekAvailability
+	Total                                              int64
 }
 
 func (q ListCriteria) matches(s listedSeller) bool {
@@ -55,98 +57,4 @@ func (q ListCriteria) matches(s listedSeller) bool {
 		(q.Gender == "" || q.Gender == s.Gender) &&
 		s.HourlyRateCents >= q.MinHourlyRateCents &&
 		(q.MaxHourlyRateCents == nil || s.HourlyRateCents <= *q.MaxHourlyRateCents)
-}
-
-type listPosition struct {
-	Value     int64 `json:"value"`
-	CreatedAt int64 `json:"created_at"`
-	UserID    int64 `json:"user_id"`
-}
-
-func (order ListSort) position(s listedSeller, free calendar.WeekAvailability) listPosition {
-	p := listPosition{CreatedAt: s.CreatedAt, UserID: s.UserID}
-	switch order {
-	case SortAvailableToday:
-		if free.AvailableToday {
-			p.Value = 1
-		}
-	case SortNewlyListed:
-		p.Value = s.FirstListedAt
-	case SortMostMinutes:
-		p.Value = free.Minutes
-	case SortHourlyRateAsc, SortHourlyRateDesc:
-		p.Value = s.HourlyRateCents
-	}
-	return p
-}
-
-func (order ListSort) compare(a, b listPosition) int {
-	primary := cmp.Compare(b.Value, a.Value)
-	if order == SortHourlyRateAsc {
-		primary = cmp.Compare(a.Value, b.Value)
-	}
-	return cmp.Or(primary, cmp.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(b.UserID, a.UserID))
-}
-
-func (q ListQuery) pageIDs(sellers []listedSeller, free map[int64]calendar.WeekAvailability, after *listPosition) ([]int64, *string, error) {
-	positions := make([]listPosition, 0, len(sellers))
-	for _, seller := range sellers {
-		if !q.matches(seller) {
-			continue
-		}
-		p := q.Sort.position(seller, free[seller.UserID])
-		if after == nil || q.Sort.compare(p, *after) > 0 {
-			positions = append(positions, p)
-		}
-	}
-	slices.SortFunc(positions, q.Sort.compare)
-	var next *string
-	if len(positions) > q.Limit {
-		positions = positions[:q.Limit]
-		token, err := q.cursorFor(positions[len(positions)-1])
-		if err != nil {
-			return nil, nil, err
-		}
-		next = &token
-	}
-	ids := make([]int64, len(positions))
-	for i, p := range positions {
-		ids[i] = p.UserID
-	}
-	return ids, next, nil
-}
-
-type listCursor struct {
-	ListCriteria
-	After listPosition `json:"after"`
-}
-
-func (q ListCriteria) cursorFor(p listPosition) (string, error) {
-	raw, err := json.Marshal(listCursor{ListCriteria: q, After: p})
-	if err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(raw), nil
-}
-
-func (q ListCriteria) readCursor(token string) (*listPosition, error) {
-	if token == "" {
-		return nil, nil
-	}
-	if len(token) > 1024 {
-		return nil, ErrInvalidRequest
-	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
-	var c listCursor
-	if err != nil || json.Unmarshal(raw, &c) != nil || c.After.UserID <= 0 {
-		return nil, ErrInvalidRequest
-	}
-	expected, err := q.cursorFor(c.After)
-	if err != nil {
-		return nil, err
-	}
-	if expected != token {
-		return nil, ErrInvalidRequest
-	}
-	return &c.After, nil
 }

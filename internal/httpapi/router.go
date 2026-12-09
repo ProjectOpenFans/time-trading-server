@@ -46,7 +46,7 @@ func NewRouterWithConversations(db *sql.DB, service *auth.Service, profiles *pro
 	writes.POST("/logout", handlers.logout)
 	routes.GET("/me", authenticated, currentUser)
 
-	profileAPI := profileHandlers{service: profiles}
+	profileAPI := profileHandlers{service: profiles, accounts: service}
 	router.GET("/api/handles/availability", profileAPI.handleAvailability)
 	router.GET("/api/profile", authenticated, profileAPI.getOwn)
 	router.PUT("/api/profile", checkOrigin(), authenticated, profileAPI.update)

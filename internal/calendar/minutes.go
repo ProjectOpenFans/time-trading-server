@@ -10,6 +10,7 @@ import (
 type WeekAvailability struct {
 	Minutes        int64
 	AvailableToday bool
+	Earliest       time.Time
 }
 
 func WeekAvailabilityByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, now time.Time) (map[int64]WeekAvailability, error) {
@@ -46,10 +47,14 @@ func WeekAvailabilityByUser(ctx context.Context, tx *sql.Tx, userIDs []int64, no
 	saveAvailability := func() {
 		if currentID != 0 {
 			free := window.availableSlots(rules.openSlots(), occupied...)
-			byUser[currentID] = WeekAvailability{
+			week := WeekAvailability{
 				Minutes:        TotalMinutes(free),
 				AvailableToday: len(free) > 0 && tomorrow.Sub(free[0].StartAt) >= minSlotDuration,
 			}
+			if len(free) > 0 {
+				week.Earliest = free[0].StartAt
+			}
+			byUser[currentID] = week
 		}
 	}
 	for rows.Next() {

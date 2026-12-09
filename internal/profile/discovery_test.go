@@ -83,10 +83,10 @@ func TestDiscoverySortsAllMatchesBeforePaging(t *testing.T) {
 		order ListSort
 		ids   []int64
 	}{
-		{SortDefault, []int64{3, 2, 4, 1}},
+		{SortDefault, []int64{3, 1, 2, 4}},
 		{SortAvailableToday, []int64{3, 1, 2, 4}},
 		{SortNewlyListed, []int64{1, 4, 2, 3}},
-		{SortMostMinutes, []int64{3, 2, 1, 4}},
+		{SortMostMinutes, []int64{3, 1, 2, 4}},
 		{SortHourlyRateAsc, []int64{2, 3, 1, 4}},
 		{SortHourlyRateDesc, []int64{4, 3, 1, 2}},
 	} {
@@ -123,8 +123,8 @@ func TestDiscoverySortsAllMatchesBeforePaging(t *testing.T) {
 	if err := calendars.CreateBookingEvents(ctx, s.db, id, 1, 3, "咨询", slot(0).Slot, now); err != nil {
 		t.Fatal(err)
 	}
-	held := expectListPage(t, s, query, 4, 1)
-	if held.Summary.ListedUserCount != 4 || held.Summary.TotalAvailableMinutes7D != 120 {
+	held := expectListPage(t, s, query, 1, 4)
+	if held.Summary.ListedUserCount != 4 || held.Summary.TotalAvailableMinutes7D != 120 || held.Items[0].AvailableMinutes7D != 0 {
 		t.Fatal("filtered page during hold", held.Summary)
 	}
 	s.now = func() time.Time { return due }

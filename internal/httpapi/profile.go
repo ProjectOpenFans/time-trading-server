@@ -13,7 +13,8 @@ import (
 )
 
 type profileHandlers struct {
-	service *profile.Service
+	accounts *auth.Service
+	service  *profile.Service
 }
 
 func (h profileHandlers) handleAvailability(c *gin.Context) {

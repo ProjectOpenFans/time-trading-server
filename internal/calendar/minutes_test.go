@@ -39,9 +39,9 @@ func TestSevenDayMinutesMatchPublicSlotsAcrossBeijingMidnight(t *testing.T) {
 		now, until    time.Time
 		first, second WeekAvailability
 	}{
-		{midnight.Add(-5*time.Minute - 30*time.Second), end, WeekAvailability{55, true}, WeekAvailability{30, true}},
-		{midnight.Add(-5*time.Minute + time.Second), end, WeekAvailability{50, false}, WeekAvailability{29, false}},
-		{midnight, end.AddDate(0, 0, 1), WeekAvailability{130, false}, WeekAvailability{25, true}},
+		{midnight.Add(-5*time.Minute - 30*time.Second), end, WeekAvailability{Minutes: 55, AvailableToday: true}, WeekAvailability{Minutes: 30, AvailableToday: true}},
+		{midnight.Add(-5*time.Minute + time.Second), end, WeekAvailability{Minutes: 50, AvailableToday: false}, WeekAvailability{Minutes: 29, AvailableToday: false}},
+		{midnight, end.AddDate(0, 0, 1), WeekAvailability{Minutes: 130, AvailableToday: false}, WeekAvailability{Minutes: 25, AvailableToday: true}},
 	} {
 		t.Run(tc.now.Format("15-04-05"), func(t *testing.T) {
 			now := tc.now.UTC()
@@ -60,7 +60,11 @@ func TestSevenDayMinutesMatchPublicSlotsAcrossBeijingMidnight(t *testing.T) {
 			}
 			for id, want := range map[int64]WeekAvailability{1: tc.first, 2: tc.second} {
 				public, err := PublicSlots(ctx, tx, id, window, now)
-				if err != nil || TotalMinutes(public) != want.Minutes || free[id] != want {
+				if err != nil || len(public) == 0 {
+					t.Fatalf("public slots for %d: %v, %v", id, public, err)
+				}
+				want.Earliest = public[0].StartAt
+				if TotalMinutes(public) != want.Minutes || free[id] != want {
 					t.Fatalf("user %d: discovery %+v, public slots %+v, error %v, want %+v", id, free[id], public, err, want)
 				}
 			}

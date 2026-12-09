@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,6 +24,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/httpapi"
 	"time-trading-server/internal/llm"
@@ -74,7 +78,8 @@ func run(ctx context.Context, addr, dbPath string, secureCookie, apiConsole bool
 
 type application struct {
 	http.Handler
-	files *files.Service
+	files   *files.Service
+	scoring *discovery.Worker
 }
 
 func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS) (*application, error) {
@@ -84,6 +89,15 @@ func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, 
 func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS, load func(*agent.Registry) (*agent.Catalog, error)) (*application, error) {
 	accounts := auth.NewService(db)
 	profiles := profile.NewService(db)
+	rotate := true
+	if value, set := os.LookupEnv("DISCOVERY_DAILY_ROTATION"); set {
+		var err error
+		rotate, err = strconv.ParseBool(value)
+		if err != nil {
+			return nil, fmt.Errorf("DISCOVERY_DAILY_ROTATION: %w", err)
+		}
+	}
+	profiles.SetDailyRotation(rotate)
 	calendars := calendar.NewService(db)
 	bookings := booking.NewService(db, calendars)
 	requests := buyrequest.NewService(db, calendars)
@@ -112,12 +126,17 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 			return nil, err
 		}
 	}
+	var scoring *discovery.Worker
 	if err != nil {
 		log.Printf("conversation agent unavailable: %v", err)
 	} else {
-		conversations.UseAgents(agent.NewRuntime(catalog, client))
+		runtime := agent.NewRuntime(catalog, client)
+		conversations.UseAgents(runtime)
+		if strings.TrimSpace(os.Getenv("LLM_API_KEY")) != "" {
+			scoring = discovery.NewWorker(db, runtime.ForActor(agent.Actor{}))
+		}
 	}
-	return &application{Handler: router, files: uploads}, nil
+	return &application{Handler: router, files: uploads, scoring: scoring}, nil
 }
 
 func configuredCOS() (*files.COS, error) {
@@ -161,9 +180,11 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 	}()
 
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
-	cleanupDone := make(chan struct{})
-	go func() {
-		defer close(cleanupDone)
+	var workers sync.WaitGroup
+	if handler.scoring != nil {
+		workers.Go(func() { handler.scoring.Run(cleanupCtx) })
+	}
+	workers.Go(func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
@@ -179,10 +200,10 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 				return
 			}
 		}
-	}()
+	})
 	defer func() {
 		stopCleanup()
-		<-cleanupDone
+		workers.Wait()
 	}()
 	bookingDeadlines := time.NewTicker(time.Second)
 	defer bookingDeadlines.Stop()

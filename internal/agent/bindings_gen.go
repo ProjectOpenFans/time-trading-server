@@ -56,6 +56,75 @@ func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInp
 	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "52e9d18298708c98f29c769ff79bd2f335c7970b4c9ba175652fd773cfd7af11", input)
 }
 
+type DiscoveryCardInput struct {
+	Lanes  []string `json:"lanes"`
+	People []struct {
+		Bio      string   `json:"bio"`
+		City     string   `json:"city"`
+		ID       string   `json:"id"`
+		Nickname string   `json:"nickname"`
+		Tags     []string `json:"tags"`
+	} `json:"people"`
+}
+
+type DiscoveryCardOutput struct {
+	Scores []struct {
+		Buy   int64  `json:"buy"`
+		Clear *int64 `json:"clear,omitempty"`
+		Facts struct {
+			Cred  []string `json:"cred"`
+			Scale []string `json:"scale"`
+			Time  string   `json:"time"`
+			Years float64  `json:"years"`
+		} `json:"facts"`
+		Form     string `json:"form"`
+		ID       string `json:"id"`
+		Identity bool   `json:"identity"`
+		Lane     string `json:"lane"`
+		Look     *int64 `json:"look,omitempty"`
+		Second   bool   `json:"second"`
+		Target   struct {
+			Goal string `json:"goal"`
+			Who  string `json:"who"`
+		} `json:"target"`
+	} `json:"scores"`
+}
+
+func (c *Client) DiscoveryCard(ctx context.Context, input DiscoveryCardInput) (DiscoveryCardOutput, error) {
+	return callAgent[DiscoveryCardOutput](ctx, c, "discovery-card", "ea4b03fe656c8e8731d6b24e87c82b74cb9ba042ecae7d22ac364811bc836acc", input)
+}
+
+type DiscoveryFitInput struct {
+	People []struct {
+		Bio      string   `json:"bio"`
+		ID       string   `json:"id"`
+		Nickname string   `json:"nickname"`
+		Tags     []string `json:"tags"`
+	} `json:"people"`
+	Viewer struct {
+		Bio      string   `json:"bio"`
+		Nickname string   `json:"nickname"`
+		Tags     []string `json:"tags"`
+	} `json:"viewer"`
+}
+
+type DiscoveryFitOutput struct {
+	Scores []struct {
+		Fit   *int64 `json:"fit,omitempty"`
+		ID    string `json:"id"`
+		Pairs []struct {
+			Kind   string `json:"kind"`
+			Main   bool   `json:"main"`
+			Mine   string `json:"mine"`
+			Theirs string `json:"theirs"`
+		} `json:"pairs"`
+	} `json:"scores"`
+}
+
+func (c *Client) DiscoveryFit(ctx context.Context, input DiscoveryFitInput) (DiscoveryFitOutput, error) {
+	return callAgent[DiscoveryFitOutput](ctx, c, "discovery-fit", "71ead303cf3db2da835b558c1b49d4d5f367c1017c680dcf15f5159a833ff5e3", input)
+}
+
 type HourlyValuationInput struct {
 	Tags []string `json:"tags"`
 }
