@@ -44,7 +44,7 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 		if self.UserID <= 0 {
 			return out, buyrequest.ErrUnauthorized
 		}
-		editor, err := s.requests.ReadEditor(ctx, tx, id, draft, time.Now())
+		editor, err := s.requests.ReadEditor(ctx, tx, id, draft, s.now())
 		if err != nil {
 			return out, err
 		}
@@ -78,6 +78,9 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, error) {
 	var change buyrequest.EditorChanges
 	if d := out.DraftChanges; d != nil {
+		if d.AttachmentFileIds != nil {
+			change.Draft.AttachmentFileIDs = buyrequest.Set(*d.AttachmentFileIds)
+		}
 		fields := map[string]struct {
 			value *string
 			dest  *buyrequest.Change[string]
@@ -103,6 +106,7 @@ func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, e
 		}
 	}
 	if p := out.Pricing; p != nil {
+		change.ConfirmPricing = p.Confirm != nil && *p.Confirm
 		fields := map[string]struct {
 			value *int64
 			dest  *buyrequest.Change[*int64]
@@ -128,6 +132,9 @@ func buyerChanges(out agent.BuyRequestEditorOutput) (buyrequest.EditorChanges, e
 				*field.dest = buyrequest.Set((*int64)(nil))
 			}
 		}
+	}
+	if selection := out.TimeSelection; selection != nil {
+		change.ConfirmTime = selection.Confirm != nil && *selection.Confirm
 	}
 	if selection := out.TimeSelection; selection != nil && selection.TimeWindows != nil {
 		slots := make([]calendar.Slot, 0, len(*selection.TimeWindows))

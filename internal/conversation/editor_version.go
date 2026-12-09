@@ -55,3 +55,13 @@ func checkEditorVersion(data json.RawMessage, contents any) error {
 	}
 	return nil
 }
+
+func turnVersion(cards []Card) (string, error) {
+	if len(cards) == 0 {
+		return "", nil
+	}
+	if cards[0].Type == "seller_profile" {
+		return editorVersion(cards[0].Data)
+	}
+	return cards[0].Version, nil
+}

@@ -25,11 +25,29 @@
         "type": "seller_profile",
         "data": {
           "current": {
+            "handle": "QIU",
+            "nickname": "小邱",
+            "gender": "female",
+            "city": "杭州",
+            "bio": "",
+            "expected_hourly_rate_cents": 12300,
+            "attachment_file_ids": [],
+            "trading_preferences": [],
+            "attachments": [],
             "tags": [
               "摄影"
             ]
           },
           "preview": {
+            "attachments": [],
+            "handle": "QIU",
+            "nickname": "小邱",
+            "gender": "female",
+            "city": "杭州",
+            "bio": "",
+            "expected_hourly_rate_cents": 12300,
+            "attachment_file_ids": [],
+            "trading_preferences": [],
             "tags": [
               "摄影"
             ],

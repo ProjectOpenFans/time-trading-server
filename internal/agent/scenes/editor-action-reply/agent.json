@@ -1,0 +1,40 @@
+{
+  "id": "editor-action-reply",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "string",
+    "title": "操作回执",
+    "description": "服务器实际提交后的操作、改动和当前状态。"
+  },
+  "output": {
+    "type": "object",
+    "title": "经纪人说明",
+    "description": "简短回应操作结果。",
+    "properties": {
+      "reply": {
+        "type": "string",
+        "title": "给用户的回复",
+        "description": "一至两句中文，基于回执。",
+        "minLength": 1
+      },
+      "awaiting_confirmation": {
+        "type": "string",
+        "title": "本次回复询问的唯一操作",
+        "description": "回复明确询问是否确认一项当前可执行的操作时提供。",
+        "enum": [
+          "confirm_pricing",
+          "confirm_time",
+          "publish_buy_request",
+          "save_seller_profile"
+        ]
+      }
+    },
+    "required": [
+      "reply"
+    ],
+    "additionalProperties": false
+  }
+}

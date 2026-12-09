@@ -10,9 +10,14 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/files"
+	"time-trading-server/internal/sellerprofile"
 )
 
 type replyState struct {
+	awaiting         string
+	version          string
+	selected         []selectedFile
 	booking          *booking.Detail
 	service          *Service
 	at               time.Time
@@ -39,6 +44,10 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 		state.booking = &d
 	}
 	state.cards, err = s.pinnedCards(ctx, tx, scene, id, self, at)
+	if err != nil {
+		return state, err
+	}
+	state.version, err = turnVersion(state.cards)
 	if err != nil {
 		return state, err
 	}
@@ -77,7 +86,7 @@ func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id i
 }
 
 func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[string]bool, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT action_request FROM conversation_messages WHERE conversation_id=? AND id>? AND action_request IS NOT NULL ORDER BY id", id, inputID)
+	rows, err := tx.QueryContext(ctx, "SELECT action_request FROM conversation_messages WHERE conversation_id=? AND id>? AND action_request IS NOT NULL AND cards->>'$[0].data.result'!='failed' ORDER BY id", id, inputID)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +122,7 @@ func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[s
 }
 
 type historyEntry struct {
+	Action  json.RawMessage `json:"action_result,omitempty"`
 	Cards   json.RawMessage `json:"cards,omitempty"`
 	ID      int64           `json:"message_id"`
 	Text    string          `json:"text,omitempty"`
@@ -147,7 +157,9 @@ func editorSnapshotCard(card Card) (Card, error) {
 	case "seller_profile":
 		var view struct {
 			Current struct {
-				Tags []string `json:"tags"`
+				sellerprofile.ProfileFields
+				Attachments []files.File `json:"attachments"`
+				Tags        []string     `json:"tags"`
 			} `json:"current"`
 			Preview json.RawMessage `json:"preview"`
 			Pending json.RawMessage `json:"pending,omitempty"`
@@ -179,8 +191,9 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 			return state, nil, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update,CASE WHEN ? AND cards!='[]' THEN cards END FROM conversation_messages
-		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL) ORDER BY id`, state.booking != nil, id, inputID)
+	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update,CASE WHEN ? AND cards!='[]' THEN cards END,
+		CASE WHEN client_action_id IS NOT NULL AND state_update IS NULL THEN json_remove(cards->'$[0].data','$.after') END FROM conversation_messages
+		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL OR client_action_id IS NOT NULL) ORDER BY id`, state.booking != nil, id, inputID)
 	if err != nil {
 		return state, nil, err
 	}
@@ -188,12 +201,13 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 	var history []json.RawMessage
 	for rows.Next() {
 		var entry historyEntry
-		var update, cards []byte
-		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update, &cards); err != nil {
+		var update, cards, action []byte
+		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update, &cards, &action); err != nil {
 			return state, nil, err
 		}
 		entry.Cards = cards
-		if entry.Text != "" || len(cards) > 0 {
+		entry.Action = action
+		if entry.Text != "" || len(cards) > 0 || len(action) > 0 {
 			message, err := entry.message()
 			if err != nil {
 				return state, nil, err
@@ -231,11 +245,22 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 			return state, nil, err
 		}
 	}
+	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT CASE WHEN editor_version=? THEN awaiting_confirmation END FROM conversation_messages
+		WHERE conversation_id=? AND id<? ORDER BY id DESC LIMIT 1),'')`, state.version, id, inputID).Scan(&state.awaiting)
+	if err != nil {
+		return state, nil, err
+	}
+	state.selected, err = readSelectedFiles(ctx, tx, id, inputID)
+	if err != nil {
+		return state, nil, err
+	}
 	state.snapshot, err = json.Marshal(struct {
-		ServerTime time.Time `json:"server_time"`
-		InputID    int64     `json:"responding_to_message_id,omitempty"`
-		Cards      []Card    `json:"current_state"`
-	}{state.at, delayedID, cards})
+		Awaiting   string         `json:"awaiting_confirmation,omitempty"`
+		Selected   []selectedFile `json:"selected_files,omitempty"`
+		ServerTime time.Time      `json:"server_time"`
+		InputID    int64          `json:"responding_to_message_id,omitempty"`
+		Cards      []Card         `json:"current_state"`
+	}{state.awaiting, state.selected, state.at, delayedID, cards})
 	if err != nil {
 		return state, nil, err
 	}

@@ -54,9 +54,9 @@
       {"path":"current_state[0].data.pricing.hourly_rate_cents","title":"买单当前时价（分/小时）","description":"买单采用的每小时金额，单位人民币分。买家可以自行出价，未设置时可为空。卖家的公开报价通过 get_target_seller 查询。"},
       {"path":"current_state[0].data.pricing.duration_minutes","title":"当前时长（分钟）","description":"当前计划购买的整分钟数。"},
       {"path":"current_state[0].data.pricing.basis","title":"当前定价依据","description":"列出本次定价使用的独立字段名。"},
-      {"path":"current_state[0].data.pricing.confirmed","title":"价格确认状态","description":"true 表示用户已在面板确认当前价格。"},
+      {"path":"current_state[0].data.pricing.confirmed","title":"价格确认状态","description":"true 表示用户已确认当前价格。"},
       {"path":"current_state[0].data.time_selection.time_windows","title":"已选候选时段","description":"用户当前选择的日期和起止时间。"},
-      {"path":"current_state[0].data.time_selection.confirmed","title":"日期确认状态","description":"true 表示用户已在面板确认当前日期选择。"},
+      {"path":"current_state[0].data.time_selection.confirmed","title":"日期确认状态","description":"true 表示用户已确认当前日期选择。"},
       {"path":"current_state[0].data.target_user_id","title":"页面选定的卖家编号","description":"定向买单记录页面选中的卖家，开放单为 null。公开时价和可用时段见 get_target_seller。"},
       {"path":"current_state[0].data.publish_check","title":"当前发布检查","description":"服务端按本轮修改前的草稿计算发布条件。"},
       {"path":"current_state[0].data.publish_check.invalid_field","title":"阻碍发布的字段","description":"当前草稿有校验问题时出现，可据此解释需要补哪项。"},
@@ -67,9 +67,12 @@
     "source": "state",
     "scenes": ["seller-profile-editor"],
     "terms": [
-      {"path":"current_state[0].data.current","title":"已公开资料","description":"快照提供已保存的公开标签。公开排班和日期例外由 get_my_availability 提供。"},
+      {"path":"current_state[0].data.current","title":"已公开资料","description":"本人快照包括昵称、城市、性别、头像、简介、期望时价、作品与私密偏好。公开排班和日期例外由 get_my_availability 提供。"},
       {"path":"current_state[0].data.current.tags","title":"已公开标签","description":"卖家已保存的公开技能或服务标签。"},
       {"path":"current_state[0].data.preview","title":"当前编辑预览","description":"已公开值叠加本会话暂存变更后的结果。"},
+      {"path":"current_state[0].data.preview.trading_preferences","title":"私密接单偏好","description":"本人上架资料中正在编辑的私密接单要求。"},
+      {"path":"current_state[0].data.preview.expected_hourly_rate_cents","title":"暂存的期望时价","description":"每小时的人民币分金额。"},
+      {"path":"current_state[0].data.preview.attachment_file_ids","title":"预览作品","description":"本人预览中当前选用的作品文件 ID。"},
       {"path":"current_state[0].data.preview.tags","title":"预览中的标签","description":"包含暂存的增删，保存后才会公开。"},
       {"path":"current_state[0].data.preview.availabilities","title":"预览中的开放时段","description":"编辑时从这里核对记录以及起止时间。"},
       {"path":"current_state[0].data.preview.availabilities[0].id","title":"预览时段编号","description":"新增且暂存的时段使用负 ID，后续修改引用对应记录的 ID。"},
@@ -77,7 +80,7 @@
       {"path":"current_state[0].data.preview.availabilities[0].end_at","title":"预览时段的结束时间","description":"结合对应记录的开始时间和编号定位用户要修改的时段。"},
       {"path":"current_state[0].data.preview.availabilities[0].repeat","title":"预览时段的重复方式","description":"每周重复的记录带有 weekly，单次时段可省略这个字段。"},
       {"path":"current_state[0].data.preview.availabilities[0].first_slot","title":"周排班的首次时段","description":"每周重复时提供，用来核对整组排班最初的起止时间。"},
-      {"path":"current_state[0].data.pending","title":"待保存的改动","description":"有暂存改动时出现，用户点击保存后生效。"}
+      {"path":"current_state[0].data.pending","title":"待保存的改动","description":"有暂存改动时出现，用户在对话中确认保存或点击保存后生效。"}
     ]
   },
   {

@@ -5,7 +5,8 @@
   "single_turn": false,
   "skills": [],
   "tools": [
-    "get_my_availability"
+    "get_my_availability",
+    "save_seller_profile"
   ],
   "input": {
     "type": "string",
@@ -141,6 +142,84 @@
           ],
           "additionalProperties": false
         }
+      },
+      "profile_changes": {
+        "type": "object",
+        "title": "本人资料变更",
+        "description": "仅填写本轮要改的字段。",
+        "properties": {
+          "nickname": {
+            "type": "string",
+            "title": "昵称",
+            "description": "最多 30 个字。"
+          },
+          "city": {
+            "type": "string",
+            "title": "城市",
+            "description": "资料支持的城市。",
+            "enum": [
+              "北京",
+              "上海",
+              "深圳",
+              "杭州",
+              "香港"
+            ]
+          },
+          "gender": {
+            "type": "string",
+            "title": "性别",
+            "description": "资料中的性别。",
+            "enum": [
+              "male",
+              "female"
+            ]
+          },
+          "avatar_file_id": {
+            "type": "string",
+            "title": "头像文件 ID",
+            "description": "选中的头像，空字符串表示清除。"
+          },
+          "bio": {
+            "type": "string",
+            "title": "简介",
+            "description": "最多 20 个字，空字符串清除。"
+          },
+          "expected_hourly_rate_cents": {
+            "type": "integer",
+            "title": "期望时价",
+            "description": "人民币分/小时。",
+            "minimum": 1,
+            "maximum": 100000000
+          },
+          "attachment_file_ids": {
+            "type": "array",
+            "title": "作品文件",
+            "description": "按顺序保留的完整作品文件 ID 列表，空列表清除。",
+            "items": {
+              "type": "string",
+              "title": "条目"
+            }
+          },
+          "trading_preferences": {
+            "type": "array",
+            "title": "私密接单偏好",
+            "description": "本人可见的完整偏好列表，空列表清除。",
+            "items": {
+              "type": "string",
+              "title": "条目"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "awaiting_confirmation": {
+        "type": "string",
+        "title": "正在询问用户的确认项",
+        "description": "仅当回复明确询问用户是否执行一项操作时填写，用于解释下一句简短确认。有多项待确认时省略。",
+        "enum": [
+          "save_seller_profile"
+        ]
       }
     },
     "required": [

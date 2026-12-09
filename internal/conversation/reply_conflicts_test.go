@@ -168,7 +168,7 @@ func TestRetryRechecksSellerPreviewAtCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	d, err := s.Get(ctx, a, id)
-	if err != nil || len(d.Messages.Items) != 2 || !slices.Equal(sellerPanel(t, s, a, id).Preview.Tags, []string{"摄影", "网球"}) {
+	if err != nil || len(d.Messages.Items) != 3 || !slices.Equal(sellerPanel(t, s, a, id).Preview.Tags, []string{"摄影", "网球"}) {
 		t.Fatal(d, err)
 	}
 }

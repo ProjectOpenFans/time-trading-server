@@ -12,7 +12,7 @@ import (
 )
 
 func commitListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error) {
-	l, err := readListing(ctx, tx, userID)
+	l, err := ReadListingInTx(ctx, tx, userID)
 	if err != nil {
 		return Listing{}, err
 	}
@@ -22,7 +22,7 @@ func commitListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, erro
 	return l, nil
 }
 
-func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error) {
+func ReadListingInTx(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error) {
 	var l Listing
 	var firstListed, updated int64
 	var attachments, preferences []byte

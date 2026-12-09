@@ -47,7 +47,10 @@ func recordChanges(before, after []calendar.Availability) ([]recordChange, error
 }
 
 func valuesUpdate(before, after Values, area, action string) (*statechange.Update, error) {
-	fields := statechange.Changes{}
+	fields, err := statechange.Diff(before.ProfileFields, after.ProfileFields)
+	if err != nil {
+		return nil, err
+	}
 	tags := tagDelta(before.Tags, after.Tags)
 	if len(tags.Add)+len(tags.Remove) > 0 {
 		fields["tags"] = tags

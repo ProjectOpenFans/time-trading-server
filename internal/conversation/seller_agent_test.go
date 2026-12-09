@@ -97,7 +97,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	act(t, s, a, id, "fix", "edit_seller_preview", fmt.Sprintf(`{"availability_changes":[{"op":"update","id":%d,"start_at":%q,"end_at":%q}]}`, before.Preview.Availabilities[0].ID, end.Format(time.RFC3339), end.Add(time.Hour).Format(time.RFC3339)))
 	d, err := s.Get(ctx, a, id)
 	var snapshot struct{ Current, Preview []string }
-	if err != nil || len(d.Messages.Items) != 3 || len(d.Messages.Items[1].Cards) != 2 || json.Unmarshal(d.Messages.Items[1].Cards[0].Data, &snapshot) != nil ||
+	if err != nil || len(d.Messages.Items) != 6 || len(d.Messages.Items[1].Cards) != 2 || json.Unmarshal(d.Messages.Items[1].Cards[0].Data, &snapshot) != nil ||
 		!slices.Equal(snapshot.Current, []string{"摄影"}) || !slices.Equal(snapshot.Preview, []string{"摄影", "网球"}) {
 		t.Fatal("agent proposal during this session", d, err)
 	}

@@ -15,14 +15,13 @@ import (
 	"time-trading-server/internal/statechange"
 )
 
-const messageColumns = "id, sender_participant_id, coalesce(client_message_id, ''), coalesce(client_action_id, ''), text, cards, reply_to_id, created_at, draft_context"
-const visibleMessage = "(client_message_id IS NOT NULL OR client_action_id IS NOT NULL OR reply_to_id IS NOT NULL)"
+const messageColumns = "id, sender_participant_id, coalesce(client_message_id, ''), coalesce(client_action_id, ''), text, cards, reply_to_id, created_at, draft_context, coalesce(editor_version, '')"
 
 func scanMessage(row scanner) (Message, error) {
 	var m Message
 	var cards, draft []byte
 	var created int64
-	if err := row.Scan(&m.ID, &m.SenderParticipantID, &m.ClientMessageID, &m.ClientActionID, &m.Text, &cards, &m.ReplyToID, &created, &draft); err != nil {
+	if err := row.Scan(&m.ID, &m.SenderParticipantID, &m.ClientMessageID, &m.ClientActionID, &m.Text, &cards, &m.ReplyToID, &created, &draft, &m.editorVersion); err != nil {
 		return Message{}, err
 	}
 	if draft != nil {
@@ -44,7 +43,7 @@ type MessageFilter struct {
 }
 
 func readMessages(ctx context.Context, tx *sql.Tx, id int64, f MessageFilter) (MessagePage, error) {
-	query := "SELECT " + messageColumns + " FROM conversation_messages WHERE conversation_id = ? AND " + visibleMessage
+	query := "SELECT " + messageColumns + " FROM conversation_messages WHERE conversation_id = ?"
 	args := []any{id}
 	if f.BeforeID > 0 {
 		query += " AND id < ?"
@@ -116,7 +115,7 @@ func lockConversation(ctx context.Context, tx *sql.Tx, id int64) error {
 }
 
 type messageOrigin struct {
-	draft                              string
+	version, draft                     string
 	messageID, actionID, actionRequest string
 	replyTo                            *int64
 }
@@ -148,8 +147,8 @@ func insertMessage(ctx context.Context, tx *sql.Tx, id, sender int64, origin mes
 	}
 	now := time.Now().UnixMicro()
 	row := tx.QueryRowContext(ctx, `INSERT INTO conversation_messages
-		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at, draft_context)
-		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, '')) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now, origin.draft)
+		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at, draft_context, editor_version, awaiting_confirmation)
+		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, '')) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now, origin.draft, origin.version, content.awaiting)
 	m, err := scanMessage(row)
 	if err != nil {
 		return Message{}, err
@@ -203,7 +202,26 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 				return savedMessage{}, err
 			}
 		}
-		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID, draft: draft}, ReplyContent{Text: input.Text})
+		var cards []Card
+		cards, err = editorSelection(ctx, tx, sceneID, self, id, input.FileIDs)
+		if err != nil {
+			return savedMessage{}, err
+		}
+		var version string
+		if sceneID == BuyRequest || sceneID == TimeListing {
+			panel, err := s.pinnedCards(ctx, tx, sceneID, id, self, s.now())
+			if err != nil {
+				return savedMessage{}, err
+			}
+			version, err = turnVersion(panel)
+			if err != nil {
+				return savedMessage{}, err
+			}
+		}
+		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{messageID: input.ClientMessageID, draft: draft, version: version}, ReplyContent{Text: input.Text, Cards: cards})
+		if err != nil {
+			return savedMessage{}, err
+		}
 	}
 	if err != nil {
 		return savedMessage{}, err
@@ -212,7 +230,7 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 	if err != nil {
 		return savedMessage{}, err
 	}
-	if m.Text != input.Text || previous != draft {
+	if m.Text != input.Text || previous != draft || !slices.Equal(input.FileIDs, m.selectedIDs()) {
 		return savedMessage{}, ErrMessageConflict
 	}
 	return commit(tx, savedMessage{message: m, scene: sceneID, created: created})
@@ -223,6 +241,7 @@ type replyMode int
 const (
 	initialReply replyMode = iota
 	retryReply
+	explicitReply
 )
 
 func (s *Service) replyForInput(ctx context.Context, tx *sql.Tx, id, messageID int64, mode replyMode) (*Message, error) {
@@ -244,6 +263,19 @@ func (s *Service) Send(ctx context.Context, actor Actor, id int64, input SendInp
 		return SendResult{}, ErrInvalid
 	}
 	saved, err := s.saveUserMessage(ctx, actor, id, input)
+	if errors.Is(err, ErrNotFound) && actor.UserID > 0 {
+		r, err := sellerReceipt(ctx, s.db, actor.UserID, id)
+		if err != nil {
+			return SendResult{}, err
+		}
+		if r.Message.ClientMessageID != input.ClientMessageID {
+			return SendResult{}, ErrNotFound
+		}
+		if r.Message.Text != input.Text || input.DraftContext != nil || !slices.Equal(r.Message.selectedIDs(), input.FileIDs) {
+			return SendResult{}, ErrMessageConflict
+		}
+		return r, nil
+	}
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -311,6 +343,9 @@ func (s *Service) Retry(ctx context.Context, actor Actor, id, messageID int64) (
 	}
 	defer tx.Rollback()
 	self, scene, err := viewer(ctx, tx, actor, id)
+	if errors.Is(err, ErrNotFound) {
+		return replaySellerReply(ctx, tx, actor, id, messageID)
+	}
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -344,6 +379,9 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 	}
 	defer tx.Rollback()
 	self, sceneID, err := viewer(ctx, tx, actor, id)
+	if errors.Is(err, ErrNotFound) {
+		return replaySellerReply(ctx, tx, actor, id, m.ID)
+	}
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -351,15 +389,19 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 	if err != nil {
 		return SendResult{}, err
 	}
-	cards, err := s.pinnedCards(ctx, tx, sceneID, id, self, time.Now())
+	cards, err := s.pinnedCards(ctx, tx, sceneID, id, self, s.now())
 	if err != nil {
 		return SendResult{}, err
 	}
-	return commit(tx, SendResult{Message: m, Reply: reply, PinnedCards: cards})
+	result := SendResult{Message: m, Reply: reply, PinnedCards: cards}
+	if reply == nil && (sceneID == BuyRequest || sceneID == TimeListing) {
+		result.Feedback = "消息已收到，经纪人暂时未能回复。可以重试这条消息。"
+	}
+	return commit(tx, result)
 }
 
 func (s *Service) Reply(ctx context.Context, id, messageID int64, apply ApplyReply) (Message, error) {
-	return s.reply(ctx, id, messageID, apply, initialReply)
+	return s.reply(ctx, id, messageID, apply, explicitReply)
 }
 
 func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyReply, mode replyMode) (Message, error) {
@@ -388,7 +430,21 @@ func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyRep
 		return commit(tx, *existing)
 	}
 	if err := s.requireWritable(ctx, tx, id); err != nil {
-		return Message{}, err
+		if !errors.Is(err, ErrReadOnly) || mode != initialReply {
+			return Message{}, err
+		}
+		_, scene, lookupErr := sourceParticipant(ctx, tx, id, messageID)
+		if lookupErr != nil {
+			return Message{}, lookupErr
+		}
+		if scene != BuyRequest {
+			return Message{}, err
+		}
+		m, err := insertMessage(ctx, tx, id, brokerID, messageOrigin{replyTo: &messageID}, ReplyContent{Text: "这张买单已发出，沿用发出时的内容。"})
+		if err != nil {
+			return Message{}, err
+		}
+		return commit(tx, m)
 	}
 	if apply == nil {
 		return Message{}, ErrInvalid
@@ -397,9 +453,58 @@ func (s *Service) reply(ctx context.Context, id, messageID int64, apply ApplyRep
 	if err != nil {
 		return Message{}, err
 	}
-	m, err := insertMessage(ctx, tx, id, brokerID, messageOrigin{replyTo: &messageID}, content)
+	origin := messageOrigin{replyTo: &messageID}
+	if content.awaiting != "" && content.outcome == nil {
+		self, scene, readErr := sourceParticipant(ctx, tx, id, messageID)
+		if readErr != nil {
+			return Message{}, readErr
+		}
+		cards, readErr := s.pinnedCards(ctx, tx, scene, id, self, s.now())
+		if readErr != nil {
+			return Message{}, readErr
+		}
+		origin.version, err = turnVersion(cards)
+		if err != nil {
+			return Message{}, err
+		}
+	} else {
+		content.awaiting = ""
+	}
+	m, err := insertMessage(ctx, tx, id, brokerID, origin, content)
 	if err != nil {
 		return Message{}, err
 	}
-	return commit(tx, m)
+	if content.outcome == nil {
+		return commit(tx, m)
+	}
+	input, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id=? AND id=?", id, messageID))
+	if err != nil {
+		return Message{}, err
+	}
+	self, scene, err := sourceParticipant(ctx, tx, id, messageID)
+	if err != nil {
+		return Message{}, err
+	}
+	result := SendResult{Message: input, Reply: &m, PinnedCards: []Card{}}
+	if content.outcome.Result == "saved" {
+		err = finishSellerSession(ctx, tx, id, self.UserID, result)
+	} else {
+		result.PinnedCards, err = s.pinnedCards(ctx, tx, scene, id, self, s.now())
+	}
+	if err != nil {
+		return Message{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Message{}, err
+	}
+	result = s.explainCommitted(ctx, Actor{UserID: self.UserID}, id, result, *content.outcome)
+	return *result.Reply, nil
+}
+
+func sourceParticipant(ctx context.Context, tx *sql.Tx, id, messageID int64) (Participant, string, error) {
+	var self Participant
+	var scene string
+	err := tx.QueryRowContext(ctx, `SELECT p.id,coalesce(p.user_id,0),coalesce(p.guest_hash,''),c.scene FROM conversation_messages m JOIN conversation_participants p ON p.id=m.sender_participant_id
+	JOIN conversations c ON c.id=m.conversation_id WHERE m.id=? AND c.id=?`, messageID, id).Scan(&self.ID, &self.UserID, &self.guestHash, &scene)
+	return self, scene, err
 }

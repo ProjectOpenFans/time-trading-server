@@ -162,7 +162,9 @@ func (s *Service) Update(ctx context.Context, owner Owner, id int64, patch Patch
 			return BuyRequest{}, editErr
 		}
 		r = editor.BuyRequest
-		err = recordDirectEdit(ctx, tx, conversationID, editor.Update, s.now())
+		if editor.Update != nil {
+			err = markDirectEdit(ctx, tx, conversationID)
+		}
 	case errors.Is(err, sql.ErrNoRows):
 		r, err = editDraft(ctx, tx, r, patch)
 	}

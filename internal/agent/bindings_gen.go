@@ -27,7 +27,9 @@ func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiatio
 type BuyRequestEditorInput = string
 
 type BuyRequestEditorOutput struct {
-	DraftChanges *struct {
+	AwaitingConfirmation *string `json:"awaiting_confirmation,omitempty"`
+	DraftChanges         *struct {
+		AttachmentFileIds        *[]string `json:"attachment_file_ids,omitempty"`
 		ClearFields              *[]string `json:"clear_fields,omitempty"`
 		CounterpartyRequirements *string   `json:"counterparty_requirements,omitempty"`
 		Details                  *string   `json:"details,omitempty"`
@@ -39,12 +41,14 @@ type BuyRequestEditorOutput struct {
 	Pricing *struct {
 		Basis                   *[]string `json:"basis,omitempty"`
 		ClearFields             *[]string `json:"clear_fields,omitempty"`
+		Confirm                 *bool     `json:"confirm,omitempty"`
 		DurationMinutes         *int64    `json:"duration_minutes,omitempty"`
 		ExpectedTotalPriceCents *int64    `json:"expected_total_price_cents,omitempty"`
 		HourlyRateCents         *int64    `json:"hourly_rate_cents,omitempty"`
 	} `json:"pricing,omitempty"`
 	Reply         string `json:"reply"`
 	TimeSelection *struct {
+		Confirm     *bool `json:"confirm,omitempty"`
 		TimeWindows *[]struct {
 			EndAt   string `json:"end_at"`
 			StartAt string `json:"start_at"`
@@ -53,7 +57,7 @@ type BuyRequestEditorOutput struct {
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "52e9d18298708c98f29c769ff79bd2f335c7970b4c9ba175652fd773cfd7af11", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "cb1bdef6b4fdcfe99886df7eb0176619983d4a490e41db3436ac634a6980b739", input)
 }
 
 type DiscoveryCardInput struct {
@@ -125,6 +129,17 @@ func (c *Client) DiscoveryFit(ctx context.Context, input DiscoveryFitInput) (Dis
 	return callAgent[DiscoveryFitOutput](ctx, c, "discovery-fit", "71ead303cf3db2da835b558c1b49d4d5f367c1017c680dcf15f5159a833ff5e3", input)
 }
 
+type EditorActionReplyInput = string
+
+type EditorActionReplyOutput struct {
+	AwaitingConfirmation *string `json:"awaiting_confirmation,omitempty"`
+	Reply                string  `json:"reply"`
+}
+
+func (c *Client) EditorActionReply(ctx context.Context, input EditorActionReplyInput) (EditorActionReplyOutput, error) {
+	return callAgent[EditorActionReplyOutput](ctx, c, "editor-action-reply", "3ec67dcd27a90d37220df6d3059c0bba13770545de124ef6fdaffc9873743e10", input)
+}
+
 type HourlyValuationInput struct {
 	Tags []string `json:"tags"`
 }
@@ -157,11 +172,22 @@ type SellerProfileEditorOutput struct {
 		Scope   *string `json:"scope,omitempty"`
 		StartAt *string `json:"start_at,omitempty"`
 	} `json:"availability_changes,omitempty"`
-	DateOverrides *[]struct {
+	AwaitingConfirmation *string `json:"awaiting_confirmation,omitempty"`
+	DateOverrides        *[]struct {
 		EndAt   string `json:"end_at"`
 		StartAt string `json:"start_at"`
 		State   string `json:"state"`
 	} `json:"date_overrides,omitempty"`
+	ProfileChanges *struct {
+		AttachmentFileIds       *[]string `json:"attachment_file_ids,omitempty"`
+		AvatarFileID            *string   `json:"avatar_file_id,omitempty"`
+		Bio                     *string   `json:"bio,omitempty"`
+		City                    *string   `json:"city,omitempty"`
+		ExpectedHourlyRateCents *int64    `json:"expected_hourly_rate_cents,omitempty"`
+		Gender                  *string   `json:"gender,omitempty"`
+		Nickname                *string   `json:"nickname,omitempty"`
+		TradingPreferences      *[]string `json:"trading_preferences,omitempty"`
+	} `json:"profile_changes,omitempty"`
 	Reply      string `json:"reply"`
 	TagChanges *struct {
 		Add    *[]string `json:"add,omitempty"`
@@ -170,5 +196,5 @@ type SellerProfileEditorOutput struct {
 }
 
 func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
-	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "837c0070fd99f899ee608955f50604d9dfb9566f324c88d8a761edd3c2ed203d", input)
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "2e1edf451bd9935b908b42f178312e1e42a709ddca487bdd07e90975249a6710", input)
 }

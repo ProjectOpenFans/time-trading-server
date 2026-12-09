@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"time-trading-server/internal/agent"
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
@@ -25,11 +26,12 @@ const DefaultLimit = 20
 const MaxLimit = 50
 
 type Service struct {
-	db           *sql.DB
-	now          func() time.Time
-	bookings     *booking.Service
-	requests     *buyrequest.Service
-	PrepareReply func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
+	db            *sql.DB
+	now           func() time.Time
+	bookings      *booking.Service
+	requests      *buyrequest.Service
+	explainAction func(context.Context, Actor, string) (agent.EditorActionReplyOutput, error)
+	PrepareReply  func(ctx context.Context, scene string, actor Actor, conversationID int64, message Message) (ApplyReply, error)
 }
 
 func NewService(db *sql.DB) *Service {
@@ -63,6 +65,7 @@ type Card struct {
 }
 
 type Message struct {
+	editorVersion       string
 	draft               *DraftContext
 	ID                  int64     `json:"id"`
 	SenderParticipantID int64     `json:"sender_participant_id"`
@@ -121,18 +124,22 @@ type DraftContext struct {
 }
 
 type SendInput struct {
+	FileIDs         []string      `json:"file_ids,omitempty"`
 	DraftContext    *DraftContext `json:"draft_context,omitempty"`
 	ClientMessageID string        `json:"client_message_id"`
 	Text            string        `json:"text"`
 }
 
 type SendResult struct {
+	Feedback    string   `json:"feedback,omitempty"`
 	Message     Message  `json:"message"`
 	Reply       *Message `json:"reply"`
 	PinnedCards []Card   `json:"pinned_cards"`
 }
 
 type ReplyContent struct {
+	awaiting    string
+	outcome     *actionOutcome
 	Text        string
 	Cards       []Card
 	StateUpdate *statechange.Update

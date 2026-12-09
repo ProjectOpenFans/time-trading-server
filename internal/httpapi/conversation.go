@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -16,6 +17,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sellerprofile"
 )
@@ -150,6 +152,9 @@ func (h conversationHandlers) act(c *gin.Context) {
 	}
 	result, err := h.service.Act(c.Request.Context(), conversationActor(c), id, *in)
 	if err != nil {
+		if result.Reply != nil {
+			c.Header("X-Conversation-Reply-Id", strconv.FormatInt(result.Reply.ID, 10))
+		}
 		writeConversationError(c, err)
 		return
 	}
@@ -270,12 +275,19 @@ func (h conversationHandlers) markRead(c *gin.Context) {
 
 func writeConversationError(c *gin.Context, err error) {
 	var field buyrequest.FieldError
+	var listingField profile.ListingFieldError
 	var bound *calendar.BoundBookingsError
 	switch {
 	case errors.Is(err, booking.ErrInvalidBookingState), errors.Is(err, booking.ErrVersionConflict), errors.Is(err, booking.ErrInvalidRequest):
 		writeBookingError(c, err)
 	case errors.As(err, &bound):
 		writeBoundBookings(c, bound)
+	case errors.Is(err, files.ErrInvalid):
+		writeError(c, http.StatusBadRequest, "invalid_file", "请选择已上传且用途匹配的本人文件")
+	case errors.Is(err, profile.ErrInvalidRequest):
+		writeProfileError(c, err)
+	case errors.As(err, &listingField):
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"code": "invalid_listing_" + string(listingField), "message": listingFieldMessages[listingField], "field": string(listingField)})
 	case errors.Is(err, profile.ErrNotFound):
 		writeProfileError(c, err)
 	case errors.Is(err, profile.ErrListingRequired):

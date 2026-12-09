@@ -8,6 +8,8 @@
       "description": "读取当前登录用户的公开资料，包括昵称、简介、城市、性别和标签。已设置期望时薪时一并返回。"
     },
     "get_my_availability": {"description": "核对已公开排班时，只读查询本回合开始时登录卖家本人已保存的记录。availabilities 包含单次时段和每周规则，date_overrides 包含日期例外。"},
+    "publish_buy_request": {"description":"买家明确要求发出当前买单时申请发布。服务端先应用本轮草稿修改，再检查并提交；查询能否发布无需调用。"},
+    "save_seller_profile": {"description":"卖家明确要求保存本人资料时申请保存。本轮暂存变更和已有预览会一起接受业务校验。"},
     "get_target_seller": {"description": "核对定向卖家的公开资料时，只读查询本回合页面选定的 target_seller。hourly_rate_cents 是公开时价（分/小时），available_slots 是未来七天扣除预约后的可约时段。开放单返回 target_seller 为 null。"},
     "preview_buy_pricing": {"description": "需要按新的金额或时长估算价格时，在本轮买单草稿上做只读试算。返回试算值、计算依据、待补项及试算后的确认状态。"},
     "get_published_buy_request": {

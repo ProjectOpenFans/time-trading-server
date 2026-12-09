@@ -42,7 +42,7 @@ func TestPublishRequiresDisplayedBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh, err := s.Get(ctx, a, id)
-	if err != nil || draftCard(t, fresh.PinnedCards).Status != buyrequest.Draft || len(fresh.Messages.Items) != 1 {
+	if err != nil || draftCard(t, fresh.PinnedCards).Status != buyrequest.Draft || len(fresh.Messages.Items) != 4 {
 		t.Fatal(fresh, err)
 	}
 	stale.Data = versionData(t, fresh.PinnedCards)

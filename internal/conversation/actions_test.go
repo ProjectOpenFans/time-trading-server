@@ -38,8 +38,12 @@ func TestActionHistoryAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, history, err := s.replyHistory(ctx, actor, id, pending.Message.ID)
-	if err != nil || len(history) != DefaultLimit+3 {
+	if err != nil || len(history) != DefaultLimit+4 {
 		t.Fatal(len(history), err)
+	}
+	role, explanation := readEntry(t, history[1])
+	if role != "assistant" || explanation.ReplyTo == nil || *explanation.ReplyTo != first.Message.ID || first.Reply == nil || second.Reply.ID != first.Reply.ID || explanation.Text != first.Reply.Text {
+		t.Fatal(explanation, first.Reply, second.Reply)
 	}
 	changes := requireUpdate(t, history[0], first.Message.ID, BuyRequest, "user", "edit_draft")
 	requireJSON(t, changes, `{"details":{"from":"","to":"初稿"},"title":{"from":"","to":"先手填"}}`)

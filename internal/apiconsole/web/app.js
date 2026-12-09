@@ -1,7 +1,7 @@
 import {displayFile, fileRequest, setupFilePanel, uploadFile} from "./files.js";
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
-import {clientID, showConversation} from "./conversation.js";
+import {clientID, sellerSaved, showConversation} from "./conversation.js";
 
 import {canApplySuggestion, draftContext, rebaseTerms, showBooking} from "./booking.js";
 
@@ -110,7 +110,7 @@ function openDraftEditor() {
 }
 
 function clearRoomInput() {
-  for (const name of ["text", "client_message_id", "draft_context", "last_read_message_id"]) field(name).value = "";
+  for (const name of ["text", "file_ids", "client_message_id", "draft_context", "last_read_message_id"]) field(name).value = "";
 }
 
 function closeTradeRoom() {
@@ -128,7 +128,7 @@ function roomNavigate(action, id, message) {
   }
   field("conversationId").value = id;
   if (action === "send") {
-    field("client_message_id").value = field("text").value = "";
+    field("client_message_id").value = field("text").value = field("file_ids").value = "";
     field("draft_context").value = "";
     try {
       const draft = currentDraft(id);
@@ -192,7 +192,7 @@ function clearBookingEditor() {
 }
 
 function clearSellerForm() {
-  for (const name of ["conversationId", "messageId", "text", "client_message_id", "client_action_id"]) field(name).value = "";
+  for (const name of ["conversationId", "messageId", "text", "file_ids", "client_message_id", "client_action_id"]) field(name).value = "";
   field("action_data").value = "{}";
 }
 
@@ -344,7 +344,7 @@ form.addEventListener("input", ({ target }) => {
   }
   if (["terms", "base_version_no", "bookingId"].includes(target.name)) refreshDraftReview();
   if (["action_type", "action_data", "conversationId"].includes(target.name)) field("client_action_id").value = "";
-  if (["text", "draft_context"].includes(target.name)) field("client_message_id").value = "";
+  if (["text", "draft_context", "file_ids"].includes(target.name)) field("client_message_id").value = "";
   const { names } = selectedRequest();
   if (names.includes("cursor") && names.includes(target.name)) {
     if (target.name !== "cursor") field("cursor").value = "";
@@ -392,6 +392,7 @@ examples.addEventListener("click", event => {
 });
 
 function readValue(name) {
+  if (name === "file_ids") return field(name).value.trim() ? field(name).value.trim().split(/[\s,，]+/) : undefined;
   if (name === "draft_context") return field(name).value.trim() ? parseExactJSON(field(name).value) : undefined;
   if (name === "stop_matching") return field(name).value === "true";
   if (["terms", "allocation", "cancel_booking_ids"].includes(name)) return parseExactJSON(field(name).value);
@@ -545,7 +546,7 @@ function applyResponse(method, pattern, data) {
         if (send) form.requestSubmit();
       }, Boolean(sellerSessionID));
     }
-    if (sellerSessionID && (method === "DELETE" || savingSeller)) {
+    if (sellerSessionID && (method === "DELETE" || sellerSaved(data))) {
       sellerSessionID = "";
       clearSellerForm();
     }
@@ -791,11 +792,20 @@ form.addEventListener("submit", async event => {
     }
     if (!response.ok && panelAction && data?.message) {
       const root = document.getElementById("conversation-result");
+      const replyID = response.headers.get("X-Conversation-Reply-Id");
+      let displayed = false;
+      if (replyID) {
+        const detail = await fileRequest("/api/conversations/" + encodeURIComponent(field("conversationId").value));
+        applyResponse("GET", "/api/conversations/:conversationId", detail.data);
+        displayed = detail.data.messages.items.some(message => String(message.id) === replyID);
+      }
       root.querySelector("[role=alert]")?.remove();
-      const error = document.createElement("p");
-      error.setAttribute("role", "alert");
-      error.textContent = data.message + " (" + data.code + ")";
-      root.prepend(error);
+      if (!displayed) {
+        const error = document.createElement("p");
+        error.setAttribute("role", "alert");
+        error.textContent = data.message + " (" + data.code + ")";
+        root.prepend(error);
+      }
       root.querySelectorAll("[aria-invalid]").forEach(node => node.removeAttribute("aria-invalid"));
       const invalid = Array.from(root.querySelectorAll("[data-field]")).find(node => node.dataset.field === data.field);
       invalid?.setAttribute("aria-invalid", "true");

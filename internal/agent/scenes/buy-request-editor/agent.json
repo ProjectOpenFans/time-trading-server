@@ -6,7 +6,8 @@
   "skills": [],
   "tools": [
     "get_target_seller",
-    "preview_buy_pricing"
+    "preview_buy_pricing",
+    "publish_buy_request"
   ],
   "input": {
     "type": "string",
@@ -75,6 +76,11 @@
                 "expected_total_price_cents"
               ]
             }
+          },
+          "confirm": {
+            "type": "boolean",
+            "title": "确认价格",
+            "description": "用户明确确认当前或本轮指定的价格时设为 true。"
           }
         },
         "required": [],
@@ -110,6 +116,11 @@
               ],
               "additionalProperties": false
             }
+          },
+          "confirm": {
+            "type": "boolean",
+            "title": "确认候选时间",
+            "description": "用户明确确认当前或本轮指定的候选时间时设为 true。"
           }
         },
         "required": [],
@@ -170,10 +181,29 @@
                 "private_notes"
               ]
             }
+          },
+          "attachment_file_ids": {
+            "type": "array",
+            "title": "合同附件",
+            "description": "替换后的完整文件 ID 列表，仅选已绑定或本轮明确选中的文件。空列表清空。",
+            "items": {
+              "type": "string",
+              "title": "条目"
+            }
           }
         },
         "required": [],
         "additionalProperties": false
+      },
+      "awaiting_confirmation": {
+        "type": "string",
+        "title": "正在询问用户的确认项",
+        "description": "仅当回复明确询问用户是否执行一项操作时填写，用于解释下一句简短确认。有多项待确认时省略。",
+        "enum": [
+          "confirm_pricing",
+          "confirm_time",
+          "publish_buy_request"
+        ]
       }
     },
     "required": [

@@ -37,7 +37,7 @@ func TestBudgetUpdateAcrossWritePaths(t *testing.T) {
 			case "agent":
 				actor = "agent"
 				connectModel(t, s, func(_ context.Context, req llm.Request) (llm.Result, error) {
-					if len(req.Messages) != 4 {
+					if len(req.Messages) != 5 {
 						t.Fatalf("first chat after confirmation: %d messages", len(req.Messages))
 					}
 					requireUpdate(t, req.Messages[1], base.Message.ID, BuyRequest, "user", "confirm_pricing")
@@ -54,6 +54,7 @@ func TestBudgetUpdateAcrossWritePaths(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				beforeCount := messageCount(t, s, id)
 				for range 2 {
 					_, err := s.requests.Update(ctx, buyrequest.Owner{UserID: a.UserID}, draftCard(t, d.PinnedCards).ID,
 						buyrequest.Patch{ExpectedTotalPriceCents: buyrequest.Set(new(int64(80000)))})
@@ -65,39 +66,51 @@ func TestBudgetUpdateAcrossWritePaths(t *testing.T) {
 				if err != nil || len(list.Items) != 1 || list.Items[0] != before.Conversation {
 					t.Fatal("internal edit changed conversation preview or activity", list, err)
 				}
-				page, err := s.Messages(ctx, a, id, MessageFilter{Limit: 1})
-				if err != nil || page.HasMore || len(page.Items) != 1 || page.Items[0].ID != base.Message.ID {
+				if after := messageCount(t, s, id); after != beforeCount {
+					t.Fatalf("off-page edit changed message total from %d to %d", beforeCount, after)
+				}
+				page, err := s.Messages(ctx, a, id, MessageFilter{AfterID: &base.Reply.ID, Limit: 1})
+				if err != nil || page.HasMore || len(page.Items) != 0 {
 					t.Fatal(page, err)
 				}
-				after, err := s.Messages(ctx, a, id, MessageFilter{AfterID: new(base.Message.ID), Limit: 1})
-				if err != nil || after.HasMore || len(after.Items) != 0 {
-					t.Fatal(after, err)
-				}
-				err = s.db.QueryRowContext(ctx, "SELECT id FROM conversation_messages WHERE conversation_id=? AND NOT "+visibleMessage, id).Scan(&changeID)
+				latest, err := s.Get(ctx, a, id)
 				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			stale := ActionInput{"publish", "publish_buy_request", versionData(t, base.PinnedCards)}
-			if _, err := s.Act(ctx, a, id, stale); !errors.Is(err, ErrEditorVersion) {
-				t.Fatal("stale panel", err)
+				budget := draftCard(t, latest.PinnedCards).ExpectedTotalPriceCents
+				if budget == nil || *budget != 80000 {
+					t.Fatal("draft budget", budget)
+				}
+				stale := ActionInput{"publish", "publish_buy_request", versionData(t, base.PinnedCards)}
+				if _, err := s.Act(ctx, a, id, stale); !errors.Is(err, ErrEditorVersion) {
+					t.Fatal("stale panel", err)
+				}
+				return
 			}
 			history := nextHistory(t, s, a, id)
 			if path == "agent" {
-				if len(history) != 5 {
+				if len(history) != 6 {
 					t.Fatal("duplicate or missing agent history", len(history))
 				}
-				user, input := readEntry(t, history[1])
-				broker, reply := readEntry(t, history[2])
+				user, input := readEntry(t, history[2])
+				broker, reply := readEntry(t, history[3])
 				if user != "user" || input.Text != "改成 800 元" || broker != "assistant" || reply.Text != "预算已改。" ||
 					reply.ID != changeID || reply.ReplyTo == nil || *reply.ReplyTo != input.ID || reply.Update != nil {
 					t.Fatal(input, reply)
 				}
-			} else if len(history) != 3 {
+			} else if len(history) != 7 {
 				t.Fatal("duplicate or missing panel history", len(history))
 			}
-			changes := requireUpdate(t, history[len(history)-2], changeID, BuyRequest, actor, "edit_pricing")
+			deltaIndex := 2
+			if path == "agent" {
+				deltaIndex = 4
+			}
+			changes := requireUpdate(t, history[deltaIndex], changeID, BuyRequest, actor, "edit_pricing")
 			requireJSON(t, changes, `{"pricing":{"expected_total_price_cents":{"from":50000,"to":80000},"hourly_rate_cents":{"from":25000,"to":40000},"confirmed":{"from":true,"to":false}}}`)
+			stale := ActionInput{"publish", "publish_buy_request", versionData(t, base.PinnedCards)}
+			if _, err := s.Act(ctx, a, id, stale); !errors.Is(err, ErrEditorVersion) {
+				t.Fatal("stale panel", err)
+			}
 		})
 	}
 }
@@ -123,9 +136,13 @@ func TestStateUpdateWriteRollsBackBusinessChanges(t *testing.T) {
 	if err != nil || pending.Reply != nil {
 		t.Fatal(pending, err)
 	}
-	if _, err := s.requests.Update(ctx, buyrequest.Owner{UserID: a.UserID}, draftCard(t, d.PinnedCards).ID,
-		buyrequest.Patch{Title: buyrequest.Set("直接修改")}); err == nil {
-		t.Fatal("direct patch unexpectedly committed")
+	other := openChat(t, s, a, BuyRequest)
+	beforeCount := messageCount(t, s, other.Conversation.ID)
+	if _, err := s.requests.Update(ctx, buyrequest.Owner{UserID: a.UserID}, draftCard(t, other.PinnedCards).ID, buyrequest.Patch{Title: buyrequest.Set("直接修改")}); err != nil {
+		t.Fatal(err)
+	}
+	if after := messageCount(t, s, other.Conversation.ID); after != beforeCount {
+		t.Fatalf("off-page edit changed message total from %d to %d", beforeCount, after)
 	}
 	d, err = s.Get(ctx, a, id)
 	if err != nil || draftCard(t, d.PinnedCards).Title != "" || len(d.Messages.Items) != 1 {
@@ -167,21 +184,21 @@ func TestBuyerWindowsCombinedEditAndPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(history) != 6 {
+	if len(history) != 10 {
 		t.Fatal(len(history))
 	}
 	firstWindow := fmt.Sprintf(`{"start_at":%q,"end_at":%q}`, at(0), at(2))
 	nextWindow := fmt.Sprintf(`{"start_at":%q,"end_at":%q}`, at(4), at(5))
 	delta := requireUpdate(t, history[0], first.Message.ID, BuyRequest, "user", "confirm_time")
 	requireJSON(t, delta, fmt.Sprintf(`{"time_selection":{"confirmed":{"from":false,"to":true},"time_windows":{"add":[%s]}}}`, firstWindow))
-	delta = requireUpdate(t, history[3], res.Reply.ID, BuyRequest, "agent", "edit_draft")
+	delta = requireUpdate(t, history[6], res.Reply.ID, BuyRequest, "agent", "edit_draft")
 	var blocks map[string]json.RawMessage
 	if err := json.Unmarshal(delta, &blocks); err != nil || len(blocks) != 6 || blocks["pricing"] == nil {
 		t.Fatal(string(delta), err)
 	}
 	requireJSON(t, blocks["time_selection"], fmt.Sprintf(`{"confirmed":{"from":true,"to":false},"time_windows":{"add":[%s],"remove":[%s]}}`, nextWindow, firstWindow))
 	requireJSON(t, blocks["title"], `{"from":"","to":"约球"}`)
-	delta = requireUpdate(t, history[4], pub.Message.ID, BuyRequest, "user", "publish_buy_request")
+	delta = requireUpdate(t, history[7], pub.Message.ID, BuyRequest, "user", "publish_buy_request")
 	published := draftCard(t, pub.PinnedCards)
 	requireJSON(t, delta, fmt.Sprintf(`{"status":{"from":"draft","to":"published"},"published_at":{"from":null,"to":%q}}`, published.PublishedAt.Format(time.RFC3339)))
 }
@@ -216,7 +233,7 @@ func TestSellerPreviewDiscardAndSaveUpdateIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := nextHistory(t, s, a, id)
-	if len(history) != 6 || temp >= 0 || second >= temp {
+	if len(history) != 12 || temp >= 0 || second >= temp {
 		t.Fatal("active preview history", len(history), temp, second)
 	}
 	for _, tc := range []struct {
@@ -225,8 +242,8 @@ func TestSellerPreviewDiscardAndSaveUpdateIDs(t *testing.T) {
 		actor, op, side string
 	}{
 		{0, first.Message.ID, temp, "user", "add", "to"},
-		{1, undo.Message.ID, temp, "user", "remove", "from"},
-		{4, restaged.Reply.ID, second, "agent", "add", "to"},
+		{2, undo.Message.ID, temp, "user", "remove", "from"},
+		{8, restaged.Reply.ID, second, "agent", "add", "to"},
 	} {
 		delta := requireUpdate(t, history[tc.index], tc.id, "seller_profile", tc.actor, "edit_seller_preview")
 		want := fmt.Sprintf(`{"preview":{"tags":{%q:["网球"]},"availabilities":[{"id":%d,"op":%q,"changes":{"start_at":{%q:%q},"end_at":{%q:%q}}}]}}`,

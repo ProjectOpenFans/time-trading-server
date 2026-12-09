@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 
+	"time-trading-server/internal/booking/negotiation"
 	"time-trading-server/internal/statechange"
 )
 
@@ -20,16 +20,16 @@ type ActionInput struct {
 	Data           json.RawMessage `json:"data"`
 }
 
-type ActionResult struct {
-	Message     Message `json:"message"`
-	PinnedCards []Card  `json:"pinned_cards"`
-}
+type ActionResult = SendResult
 
 type actionOutcome struct {
-	Action string `json:"action"`
-	Result string `json:"result"`
-	After  any    `json:"after"`
-	update *statechange.Update
+	submitted json.RawMessage
+	Bookings  []negotiation.Binding `json:"bookings,omitempty"`
+	Action    string                `json:"action"`
+	Result    string                `json:"result"`
+	Issue     string                `json:"issue,omitempty"`
+	After     any                   `json:"after,omitempty"`
+	update    *statechange.Update
 }
 
 func makeCard(kind string, data any) (Card, error) {
@@ -91,46 +91,91 @@ func (s *Service) Act(ctx context.Context, actor Actor, id int64, in ActionInput
 		return ActionResult{}, ErrInvalid
 	}
 	var previous string
-	err = tx.QueryRowContext(ctx, `SELECT action_request FROM conversation_messages WHERE sender_participant_id=? AND client_action_id=?`, self.ID, in.ClientActionID).Scan(&previous)
-	var m Message
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		if err := s.requireWritable(ctx, tx, id); err != nil {
-			return ActionResult{}, err
+	var previousID int64
+	err = tx.QueryRowContext(ctx, `SELECT id,action_request FROM conversation_messages WHERE sender_participant_id=? AND client_action_id=? AND cards->>'$[0].data.result'!='failed'`, self.ID, in.ClientActionID).Scan(&previousID, &previous)
+	if err == nil {
+		if request != previous {
+			return ActionResult{}, ErrActionConflict
 		}
-		result, err := s.applyAction(ctx, tx, id, scene, self, in)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		card, err := makeCard("action_result", result)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		m, err = insertMessage(ctx, tx, id, self.ID, messageOrigin{actionID: in.ClientActionID, actionRequest: request}, ReplyContent{Cards: []Card{card}, StateUpdate: result.update})
-		if err != nil {
-			return ActionResult{}, err
-		}
-	case err != nil:
+		return s.actionResult(ctx, tx, id, scene, self, previousID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
 		return ActionResult{}, err
-	case request != previous:
-		return ActionResult{}, ErrActionConflict
-	default:
-		m, err = scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE sender_participant_id=? AND client_action_id=?", self.ID, in.ClientActionID))
-		if err != nil {
+	}
+	if err := s.requireWritable(ctx, tx, id); err != nil {
+		return ActionResult{}, err
+	}
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT panel_operation"); err != nil {
+		return ActionResult{}, err
+	}
+	out, businessErr := s.applyAction(ctx, tx, id, scene, self, in)
+	if businessErr != nil {
+		var handled bool
+		out, handled = failedAction(in.Action, businessErr)
+		if !handled {
+			return ActionResult{}, businessErr
+		}
+		if _, err := tx.ExecContext(ctx, "ROLLBACK TO panel_operation"); err != nil {
 			return ActionResult{}, err
 		}
-	}
-	if scene == TimeListing && in.Action == "save_seller_profile" {
-		if err := finishSellerSession(ctx, tx, id, self.UserID, m); err != nil {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM conversation_messages WHERE sender_participant_id=? AND client_action_id=? AND action_request=? AND cards->>'$[0].data.result'='failed' AND cards->>'$[0].data.issue'=?`, self.ID, in.ClientActionID, request, out.Issue).Scan(&previousID)
+		if err == nil {
+			return s.actionResult(ctx, tx, id, scene, self, previousID)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return ActionResult{}, err
 		}
-		return commit(tx, ActionResult{m, []Card{}})
+
 	}
-	cards, err := s.pinnedCards(ctx, tx, scene, id, self, time.Now())
+	if _, err := tx.ExecContext(ctx, "RELEASE panel_operation"); err != nil {
+		return ActionResult{}, err
+	}
+	card, err := makeCard("action_result", out)
 	if err != nil {
 		return ActionResult{}, err
 	}
-	return commit(tx, ActionResult{m, cards})
+	m, err := insertMessage(ctx, tx, id, self.ID, messageOrigin{actionID: in.ClientActionID, actionRequest: request}, ReplyContent{Cards: []Card{card}, StateUpdate: out.update})
+	if err != nil {
+		return ActionResult{}, err
+	}
+	reply, err := insertBrokerReply(ctx, tx, id, m.ID, ReplyContent{Text: out.feedback()})
+	if err != nil {
+		return ActionResult{}, err
+	}
+	result := ActionResult{Message: m, Reply: &reply, PinnedCards: []Card{}}
+	if out.Result == "saved" {
+		err = finishSellerSession(ctx, tx, id, self.UserID, result)
+	} else {
+		result.PinnedCards, err = s.pinnedCards(ctx, tx, scene, id, self, s.now())
+	}
+	if err != nil {
+		return ActionResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ActionResult{}, err
+	}
+	out.submitted = in.Data
+	return s.explainCommitted(ctx, actor, id, result, out), businessErr
+}
+
+func (s *Service) actionResult(ctx context.Context, tx *sql.Tx, id int64, scene string, self Participant, messageID int64) (ActionResult, error) {
+	m, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id=? AND id=?", id, messageID))
+	if err != nil {
+		return ActionResult{}, err
+	}
+	reply, err := s.replyForInput(ctx, tx, id, m.ID, initialReply)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	cards, err := s.pinnedCards(ctx, tx, scene, id, self, s.now())
+	if err != nil {
+		return ActionResult{}, err
+	}
+	var out actionOutcome
+	if err := json.Unmarshal(m.Cards[0].Data, &out); err != nil {
+		return ActionResult{}, err
+	}
+	return ActionResult{Message: m, Reply: reply, PinnedCards: cards}, out.failure()
 }
 
 func (s *Service) applyAction(ctx context.Context, tx *sql.Tx, id int64, scene string, self Participant, in ActionInput) (actionOutcome, error) {

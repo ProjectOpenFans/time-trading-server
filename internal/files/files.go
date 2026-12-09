@@ -152,3 +152,46 @@ func Resolve(ctx context.Context, q Reader, b Binding, ids []string) ([]File, er
 	}
 	return result, nil
 }
+
+type Selected struct {
+	File
+	Purpose string `json:"purpose"`
+}
+
+func ResolveSelected(ctx context.Context, q Reader, binding Binding, ids []string) ([]Selected, error) {
+	if !ValidIDs(ids, 11) {
+		return nil, ErrInvalid
+	}
+	byPurpose := make(map[string][]string)
+	for _, id := range ids {
+		var purpose string
+		err := q.QueryRowContext(ctx, "SELECT purpose FROM media_files WHERE id=? AND state='ready'", id).Scan(&purpose)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrInvalid
+		}
+		if err != nil {
+			return nil, err
+		}
+		if (purpose == Trade) != (binding.Purpose == Trade) {
+			return nil, ErrInvalid
+		}
+		byPurpose[purpose] = append(byPurpose[purpose], id)
+	}
+	selected := make(map[string]Selected, len(ids))
+	for purpose, group := range byPurpose {
+		b := binding
+		b.Purpose = purpose
+		items, err := Resolve(ctx, q, b, group)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range items {
+			selected[file.FileID] = Selected{file, purpose}
+		}
+	}
+	result := make([]Selected, 0, len(ids))
+	for _, id := range ids {
+		result = append(result, selected[id])
+	}
+	return result, nil
+}

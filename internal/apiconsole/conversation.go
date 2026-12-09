@@ -20,16 +20,42 @@ type conversationExample struct {
 	Label string
 }
 
-type seedModel json.RawMessage
+type seedModel struct {
+	output  json.RawMessage
+	command string
+	ack     string
+}
 
-func (m seedModel) Complete(context.Context, llm.Request) (llm.Result, error) {
-	raw, err := json.Marshal(map[string]string{"role": "assistant", "content": string(m)})
+func (m seedModel) Complete(_ context.Context, req llm.Request) (llm.Result, error) {
+	if m.command != "" && len(req.Tools) > 0 {
+		var last struct{ Role string }
+		if err := json.Unmarshal(req.Messages[len(req.Messages)-1], &last); err != nil {
+			return llm.Result{}, err
+		}
+		if last.Role != "tool" {
+			call := llm.ToolCall{ID: "seed-command", Type: "function"}
+			call.Function.Name, call.Function.Arguments = m.command, "{}"
+			raw, err := json.Marshal(map[string]any{"role": "assistant", "tool_calls": []llm.ToolCall{call}})
+			return llm.Result{Choices: []llm.Choice{{Message: raw, FinishReason: llm.FinishToolCalls}}}, err
+		}
+	}
+	output := m.output
+	if len(req.Tools) == 0 && m.ack != "" {
+		raw, err := json.Marshal(map[string]string{"reply": m.ack})
+		if err != nil {
+			return llm.Result{}, err
+		}
+		output = raw
+	}
+	raw, err := json.Marshal(map[string]string{"role": "assistant", "content": string(output)})
 	return llm.Result{Choices: []llm.Choice{{Message: raw, FinishReason: llm.FinishStop}}}, err
 }
 
 type seedReply struct {
-	Editor json.RawMessage `json:"editor"`
-	Slot   *seedSlot       `json:"slot"`
+	Command         string          `json:"command"`
+	Acknowledgement string          `json:"acknowledgement"`
+	Editor          json.RawMessage `json:"editor"`
+	Slot            *seedSlot       `json:"slot"`
 
 	Text     string            `json:"text"`
 	Draft    *buyrequest.Patch `json:"draft"`
@@ -103,10 +129,9 @@ func (s seedConversation) create(ctx context.Context, chats *conversation.Servic
 				output = bytes.ReplaceAll(output, []byte("{slot.start_at}"), []byte(slot.StartAt.Format(time.RFC3339)))
 				output = bytes.ReplaceAll(output, []byte("{slot.end_at}"), []byte(slot.EndAt.Format(time.RFC3339)))
 			}
-			previous := chats.PrepareReply
-			chats.UseAgents(agent.NewRuntime(catalog, seedModel(output)))
-			sent, err := chats.Send(ctx, sender, id, m.SendInput)
-			chats.PrepareReply = previous
+			turn := *chats
+			turn.UseAgents(agent.NewRuntime(catalog, seedModel{output: output, command: m.Reply.Command, ack: m.Reply.Acknowledgement}))
+			sent, err := turn.Send(ctx, sender, id, m.SendInput)
 			if err != nil {
 				return conversationExample{}, err
 			}

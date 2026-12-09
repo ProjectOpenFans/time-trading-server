@@ -1,3 +1,4 @@
+import {uploadFile} from "./files.js";
 import {parseLLMJSON} from "./llm.js";
 
 export function clientID() {
@@ -56,6 +57,43 @@ const priceNames = {duration_minutes: "时长（分钟）", hourly_rate_cents: "
 const draftNames = {title: "标题", details: "详情", counterparty_requirements: "对手方要求", meeting_mode: "交易方式", location: "线下地点", private_notes: "买家私密备注"};
 const actionNames = {edit_draft: "编辑合同", edit_pricing: "暂存价格", confirm_pricing: "确认价格", confirm_time: "确认日期", publish_buy_request: "发布买单", edit_seller_preview: "修改资料预览", save_seller_profile: "保存资料"};
 
+const lines = value => value.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean);
+
+function filePicker(root, label, purpose, draftID, onUpload) {
+  const wrap = element("label", label);
+  const picker = element("input");
+  picker.type = "file";
+  picker.accept = "image/png,image/jpeg,image/webp" + (purpose === "avatar" ? "" : ",application/pdf");
+  const status = element("span");
+  picker.addEventListener("change", async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    picker.disabled = true;
+    const group = root.closest("details") || root;
+    const lock = () => group.querySelectorAll("button").forEach(control => { control.disabled = Boolean(group.querySelector('input[type="file"]:disabled')); });
+    lock();
+    status.textContent = "正在上传…";
+    try {
+      const saved = await uploadFile(file, purpose, draftID);
+      onUpload(saved.file_id);
+      status.textContent = "已选 " + saved.name;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      picker.value = "";
+      picker.disabled = false;
+      lock();
+    }
+  });
+  wrap.append(picker, status);
+  root.append(wrap);
+}
+
+export function sellerSaved(data) {
+  return [data?.message, data?.reply].some(message => message?.cards?.some(card =>
+    card.type === "action_result" && card.data.action === "save_seller_profile" && card.data.result === "saved"));
+}
+
 function priceSummary(data) {
   const parts = [];
   function yuan(value) {
@@ -72,7 +110,7 @@ function snapshot(card) {
   const data = card.data;
   const view = element("div");
   view.className = "conversation-card";
-  const headings = {buy_request: data.title || "买单草稿", pricing: "价格", time_selection: "候选时间", seller_tags: "公开标签预览", seller_availability: "可交易时间预览", action_result: actionNames[data.action]};
+  const headings = {buy_request: data.title || "买单草稿", pricing: "价格", time_selection: "候选时间", seller_tags: "公开标签预览", seller_availability: "可交易时间预览", selected_files: "本轮选中的文件", seller_profile: "资料预览", action_result: actionNames[data.action]};
   view.append(element("strong", headings[card.type] || card.type));
   if (card.type === "buy_request") {
     if (data.target_user_id != null) view.append(element("p", "定向用户 #" + numberText(data.target_user_id)));
@@ -100,9 +138,11 @@ function snapshot(card) {
   } else if (card.type === "seller_availability") {
     for (const w of data.preview.availabilities) view.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
     for (const d of data.preview.date_overrides) view.append(element("p", overrideLabel(d)));
+  } else if (card.type === "selected_files") {
+    for (const file of data.files) view.append(element("p", file.name + " · " + file.file_id));
   } else if (card.type === "action_result") {
     const details = section("查看本次操作结果");
-    details.append(element("pre", JSON.stringify(data.after, null, 2)));
+    details.append(element("pre", data.result === "failed" ? "未完成 · " + data.issue : JSON.stringify(data.after, null, 2)));
     view.append(details);
   } else {
     view.append(element("pre", JSON.stringify(data, null, 2)));
@@ -186,6 +226,12 @@ function buyerPanel(draft, form) {
   form.track("contract", contract);
   panel.append(contract);
 
+  const attachments = section("合同附件");
+  const ids = input(attachments, "文件 ID（每行一个）", (draft.attachments || []).map(file => file.file_id).join("\n"), "attachment_file_ids", "textarea");
+  form.track("attachments", ids.parentElement);
+  filePicker(attachments, "上传合同附件", "trade", numberText(draft.id), id => { ids.value = [...lines(ids.value), id].join("\n"); });
+  attachments.append(button("暂存附件", () => form.stage("attachments", "edit_draft", {attachment_file_ids: lines(ids.value)})));
+  panel.append(attachments);
   const seller = draft.time_selection.target_seller;
   const target = section(seller ? "定向卖家 · " + seller.nickname : "开放求购 · 选择定向卖家");
   const search = input(target, "@ 公开 ID 或昵称");
@@ -285,6 +331,31 @@ function sellerPanel(data, form, submit) {
   for (const w of data.current.availabilities) current.append(element("p", timeRange(w) + (w.repeat === "weekly" ? " · 每周" : "")));
   for (const d of data.current.date_overrides) current.append(element("p", overrideLabel(d)));
   panel.append(current);
+  const details = section("本人资料与上架信息", true);
+  const fields = section("编辑资料字段", true);
+  const inputs = new Map();
+  const values = data.preview;
+  for (const [key, label] of Object.entries({nickname:"昵称", city:"城市", gender:"性别（male / female）", avatar_file_id:"头像文件 ID", bio:"简介", expected_hourly_rate_cents:"期望时价（分/小时）", attachment_file_ids:"作品文件 ID（每行一个）", trading_preferences:"私密接单偏好（每行一条）"})) {
+    const list = ["attachment_file_ids", "trading_preferences"].includes(key);
+    const initial = list ? (values[key] ?? []).join("\n") : String(values[key] ?? "");
+    const control = input(fields, label, initial, key, list ? "textarea" : key === "expected_hourly_rate_cents" ? "number" : "text");
+    inputs.set(key, {control, initial, list});
+  }
+  form.track("profile", fields);
+  details.append(fields);
+  filePicker(details, "上传头像", "avatar", "", id => { inputs.get("avatar_file_id").control.value = id; });
+  filePicker(details, "上传作品", "portfolio", "", id => {
+    const control = inputs.get("attachment_file_ids").control;
+    control.value = [...lines(control.value), id].join("\n");
+  });
+  details.append(button("暂存资料修改", () => {
+    const changes = {};
+    for (const [key, {control, initial, list}] of inputs) {
+      if (control.value !== initial) changes[key] = list ? lines(control.value) : key === "expected_hourly_rate_cents" ? control.valueAsNumber : control.value;
+    }
+    form.stage("profile", "edit_seller_preview", {profile_changes: changes});
+  }));
+  panel.append(details);
   const tags = input(panel, "预览标签（每行一个）", data.preview.tags.join("\n"), "tag_changes", "textarea");
   form.track("tags", tags.parentElement);
   panel.append(button("暂存标签修改", () => {
@@ -360,11 +431,11 @@ export function showConversation(root, method, pattern, data, field, navigate, s
     remove.setAttribute("aria-label", label + " #" + id);
     return remove;
   }
-  const saved = data?.message?.cards.some(card => card.type === "action_result" && card.data.action === "save_seller_profile" && card.data.result === "saved");
+  const saved = sellerSaved(data);
   if (saved || method === "DELETE" && sellerSession) {
     field("conversationId").value = "";
     pendingForms.delete(root);
-    root.append(element("p", saved ? "挂牌资料已保存，本次编辑已结束。" : "已退出，本次草稿已丢弃。"), button("开始新的挂牌编辑", () => {
+    root.append(element("p", saved ? (data.reply?.text || "挂牌资料已保存，本次编辑已结束。") : "已退出，本次草稿已丢弃。"), button("开始新的挂牌编辑", () => {
       field("scene").value = "time_listing";
       navigate("POST /api/conversations", true);
     }));
@@ -420,12 +491,26 @@ export function showConversation(root, method, pattern, data, field, navigate, s
   const buyCard = data.pinned_cards?.find(card => card.type === "buy_request");
   const readOnly = data.conversation?.read_only ?? (data.pinned_cards?.length ? buyCard?.data.status === "published" : undefined);
   if (readOnly) root.append(element("p", "已发布买单的会话只能查看历史。"));
-  if (readOnly === false) root.append(button("继续聊天", () => {
-    field("conversationId").value = id;
-    field("client_message_id").value = field("text").value = "";
-    navigate("POST /api/conversations/:conversationId/messages", false);
-    field("text").focus();
-  }));
+  if (readOnly === false) {
+    const compose = section("继续聊天", true);
+    const message = input(compose, "发给经纪人", "", "message", "textarea");
+    const selected = [];
+    const pick = id => { selected.push(id); };
+    if (buyCard) filePicker(compose, "随消息选择合同附件", "trade", numberText(buyCard.data.id), pick);
+    if (sellerSession) {
+      filePicker(compose, "随消息选择作品", "portfolio", "", pick);
+      filePicker(compose, "随消息选择头像", "avatar", "", pick);
+    }
+    compose.append(button("发送消息", () => {
+      if (!message.value.trim()) { message.focus(); return; }
+      field("conversationId").value = id;
+      field("client_message_id").value = "";
+      field("text").value = message.value;
+      field("file_ids").value = selected.join("\n");
+      navigate("POST /api/conversations/:conversationId/messages", true);
+    }));
+    root.append(compose);
+  }
   root.append(button(sellerSession ? "查看本轮草稿" : "重新打开会话面板", () => {field("conversationId").value = id; navigate(detailRoute, true);}));
   const brokerChat = data.conversation
     ? brokerScene(data.conversation.scene)
@@ -454,5 +539,5 @@ export function showConversation(root, method, pattern, data, field, navigate, s
     }
     root.append(item);
   }
-  if (brokerChat && data.message && data.reply === null) root.append(element("p", "消息已保存，暂无回复。"));
+  if (brokerChat && data.message && data.reply === null) root.append(element("p", data.feedback || "消息已保存，暂无回复。"));
 }

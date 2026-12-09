@@ -54,7 +54,7 @@ const summaryColumns = `c.id, c.scene, c.title, c.created_at, c.last_activity_at
 		WHERE c.scene IN ('buy_request', 'time_listing') AND m.conversation_id = c.id AND m.client_message_id IS NOT NULL
 		ORDER BY m.id LIMIT 1),
 	coalesce((SELECT CASE WHEN m.text = '' THEN '[卡片]' ELSE substr(m.text, 1, 80) END FROM conversation_messages m
-		WHERE m.conversation_id = c.id AND ` + visibleMessage + ` ORDER BY m.id DESC LIMIT 1), ''), ` + roomColumns + "," + unreadColumn
+		WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1), ''), ` + roomColumns + "," + unreadColumn
 
 func firstMessageTitle(text string) string {
 	const maxChars = 24

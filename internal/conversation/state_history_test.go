@@ -169,12 +169,12 @@ func TestSlowReplyRecordsOnlyTheAppliedEdit(t *testing.T) {
 		t.Fatal(got)
 	}
 	history := nextHistory(t, s, a, id)
-	if len(history) != 6 {
+	if len(history) != 8 {
 		t.Fatal(len(history))
 	}
-	requireJSON(t, requireUpdate(t, history[2], confirmed.Message.ID, BuyRequest, "user", "confirm_pricing"), `{"pricing":{"confirmed":{"from":false,"to":true}}}`)
-	requireJSON(t, requireUpdate(t, history[4], got.result.Reply.ID, BuyRequest, "agent", "edit_draft"), `{"details":{"from":"","to":"约聊作品集"}}`)
-	_, snapshot := readEntry(t, history[5])
+	requireJSON(t, requireUpdate(t, history[3], confirmed.Message.ID, BuyRequest, "user", "confirm_pricing"), `{"pricing":{"confirmed":{"from":false,"to":true}}}`)
+	requireJSON(t, requireUpdate(t, history[6], got.result.Reply.ID, BuyRequest, "agent", "edit_draft"), `{"details":{"from":"","to":"约聊作品集"}}`)
+	_, snapshot := readEntry(t, history[7])
 	var saved buyrequest.Editor
 	if err := json.Unmarshal(snapshot.State[0].Data, &saved); err != nil || !saved.Pricing.Confirmed || saved.Pricing.ExpectedTotalPriceCents == nil || *saved.Pricing.ExpectedTotalPriceCents != 50000 {
 		t.Fatal(saved, err)

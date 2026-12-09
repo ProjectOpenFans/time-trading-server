@@ -1,0 +1,12 @@
+{
+  "samples": [
+    {
+      "name": "本轮申请已记录",
+      "arguments": {},
+      "result": {
+        "status": "requested",
+        "execution": "after_validated_edits"
+      }
+    }
+  ]
+}

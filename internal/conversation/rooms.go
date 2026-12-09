@@ -58,7 +58,7 @@ func (s *Service) MarkRead(ctx context.Context, actor Actor, id, messageID int64
 	}
 	var last int64
 	err = tx.QueryRowContext(ctx, `UPDATE conversation_participants SET last_read_message_id=max(coalesce(last_read_message_id,0),?)
- WHERE id=? AND EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id=? AND id=? AND `+visibleMessage+`) RETURNING last_read_message_id`, messageID, self.ID, id, messageID).Scan(&last)
+ WHERE id=? AND EXISTS(SELECT 1 FROM conversation_messages WHERE conversation_id=? AND id=?) RETURNING last_read_message_id`, messageID, self.ID, id, messageID).Scan(&last)
 	if err == sql.ErrNoRows {
 		return 0, ErrInvalid
 	}

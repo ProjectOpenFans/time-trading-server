@@ -89,3 +89,35 @@ func (r *Registry) registerSellerTool() {
 		return json.Marshal(state)
 	}}
 }
+
+const PublishBuyRequest = "publish_buy_request"
+const SaveSellerProfile = "save_seller_profile"
+
+type editorCommandKey struct{}
+
+type EditorCommand struct {
+	name      string
+	userID    int64
+	Requested bool
+}
+
+func WithEditorCommand(ctx context.Context, name string, actor Actor) (context.Context, *EditorCommand) {
+	command := &EditorCommand{name: name, userID: actor.UserID}
+	return context.WithValue(ctx, editorCommandKey{}, command), command
+}
+
+func (r *Registry) registerEditorCommand(name string) {
+	schema := Schema{Type: "object", AdditionalProperties: new(false)}
+	params, _ := json.Marshal(schema)
+	r.tools[name] = Tool{Parameters: params, Run: func(ctx context.Context, actor Actor, args string) (json.RawMessage, error) {
+		if _, err := schema.NormalizeToolArguments(args); err != nil {
+			return nil, err
+		}
+		command, ok := ctx.Value(editorCommandKey{}).(*EditorCommand)
+		if !ok || command.name != name || command.userID != actor.UserID {
+			return nil, ErrForbiddenToolCall
+		}
+		command.Requested = true
+		return json.RawMessage(`{"status":"requested","execution":"after_validated_edits"}`), nil
+	}}
+}

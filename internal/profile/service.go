@@ -67,27 +67,46 @@ func CreateInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, n
 }
 
 func (s *Service) Update(ctx context.Context, userID int64, input Identity) (Profile, error) {
-	input, err := input.normalize()
-	if err != nil {
-		return Profile{}, err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Profile{}, err
 	}
 	defer tx.Rollback()
+	p, err := UpdateIdentityInTx(ctx, tx, userID, input, s.now())
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
+}
+
+func ValidateIdentity(ctx context.Context, tx *sql.Tx, userID int64, input Identity) (Identity, error) {
+	input, err := input.normalize()
+	if err != nil {
+		return Identity{}, err
+	}
 	if input.AvatarFileID != nil {
 		if _, err := files.Resolve(ctx, tx, files.Binding{UserID: userID, Purpose: files.Avatar}, []string{*input.AvatarFileID}); err != nil {
 			if errors.Is(err, files.ErrInvalid) {
-				return Profile{}, ErrInvalidRequest
+				return Identity{}, ErrInvalidRequest
 			}
-			return Profile{}, err
+			return Identity{}, err
 		}
+	}
+	return input, nil
+}
+
+func UpdateIdentityInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, now time.Time) (Profile, error) {
+	input, err := ValidateIdentity(ctx, tx, userID, input)
+	if err != nil {
+		return Profile{}, err
 	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar_file_id = ?, updated_at = max(updated_at, ?)
 		WHERE user_id = ? AND handle = ?
-	`, input.Nickname, input.City, input.Gender, input.AvatarFileID, s.now().UnixMicro(), userID, input.Handle)
+	`, input.Nickname, input.City, input.Gender, input.AvatarFileID, now.UnixMicro(), userID, input.Handle)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -113,9 +132,6 @@ func (s *Service) Update(ctx context.Context, userID int64, input Identity) (Pro
 		if err := discovery.QueueValuation(ctx, tx, userID); err != nil {
 			return Profile{}, err
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Profile{}, err
 	}
 	return p, nil
 }

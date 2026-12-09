@@ -70,7 +70,7 @@ func list(t *testing.T, p *Portal) inventory {
 
 func requireBuiltinTools(t *testing.T, s inventory) {
 	t.Helper()
-	names := []string{"get_current_time", "get_self_profile", "get_published_buy_request", "get_target_seller", "preview_buy_pricing", "get_my_availability"}
+	names := []string{"get_current_time", "get_self_profile", "get_published_buy_request", "get_target_seller", "preview_buy_pricing", "get_my_availability", "publish_buy_request", "save_seller_profile"}
 	if len(s.Tools) != len(names) {
 		t.Fatalf("unexpected tools: %+v", s.Tools)
 	}

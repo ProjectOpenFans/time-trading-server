@@ -11,6 +11,7 @@ import (
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sellerprofile"
 )
@@ -62,7 +63,7 @@ func sellerAction(ctx context.Context, tx *sql.Tx, id int64, self Participant, i
 	}
 }
 
-func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
+func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor sellerprofile.Editor, stale bool) (ApplyReply, error) {
 	var out agent.SellerProfileEditorOutput
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
@@ -71,6 +72,20 @@ func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
 		return nil, agent.ErrInvalidOutput
 	}
 	var changes sellerprofile.Changes
+	if p := out.ProfileChanges; p != nil {
+		bound := append([]string{}, editor.Current.AttachmentFileIDs...)
+		bound = append(bound, editor.Preview.AttachmentFileIDs...)
+		var avatars []string
+		for _, id := range []*string{editor.Current.AvatarFileID, editor.Preview.AvatarFileID} {
+			if id != nil {
+				avatars = append(avatars, *id)
+			}
+		}
+		if p.AttachmentFileIds != nil && !state.permitsFiles(*p.AttachmentFileIds, files.Portfolio, bound) || p.AvatarFileID != nil && *p.AvatarFileID != "" && !state.permitsFiles([]string{*p.AvatarFileID}, files.Avatar, avatars) {
+			return func(context.Context, *sql.Tx) (ReplyContent, error) { return ReplyContent{}, files.ErrInvalid }, nil
+		}
+		changes.ProfileChanges = &sellerprofile.ProfileChanges{Nickname: p.Nickname, City: p.City, Gender: p.Gender, AvatarFileID: p.AvatarFileID, Bio: p.Bio, ExpectedHourlyRateCents: p.ExpectedHourlyRateCents, TradingPreferences: p.TradingPreferences, AttachmentFileIDs: p.AttachmentFileIds}
+	}
 	if tags := out.TagChanges; tags != nil {
 		changes.TagChanges = &sellerprofile.TagChanges{}
 		if tags.Add != nil {
@@ -118,14 +133,27 @@ func sellerReply(id, userID int64, raw json.RawMessage) (ApplyReply, error) {
 	}
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
 		content := ReplyContent{Text: out.Reply}
-		if out.TagChanges == nil && out.AvailabilityChanges == nil && out.DateOverrides == nil {
+		if out.AwaitingConfirmation != nil {
+			content.awaiting = *out.AwaitingConfirmation
+		}
+		if out.ProfileChanges == nil && out.TagChanges == nil && out.AvailabilityChanges == nil && out.DateOverrides == nil {
 			return content, nil
+		}
+		if stale {
+			return ReplyContent{Text: "你的资料刚有变化，请核对最新预览，再告诉我要改哪一项。"}, nil
 		}
 		e, update, err := sellerprofile.Stage(ctx, tx, id, userID, changes, false)
 		if err != nil {
 			return content, err
 		}
 		content.StateUpdate = update
+		if out.ProfileChanges != nil {
+			card, err := makeCard("seller_profile", e)
+			if err != nil {
+				return content, err
+			}
+			content.Cards = append(content.Cards, card)
+		}
 		if out.TagChanges != nil {
 			card, err := makeCard("seller_tags", map[string]any{"current": e.Current.Tags, "preview": e.Preview.Tags})
 			if err != nil {
@@ -149,7 +177,7 @@ func sellerFeedback(err error) string {
 	case errors.Is(err, sellerprofile.ErrTags):
 		return "请保留 1 至 20 个不同的公开标签，每个标签最多 20 个字。"
 	case errors.Is(err, sellerprofile.ErrPreference):
-		return "最低接单价和接单偏好属于私密信息，请在上架资料中自行编辑。"
+		return "最低接单价和接单偏好属于私密信息，请将它写入私密接单偏好。"
 	case errors.Is(err, sellerprofile.ErrWeeklyScope):
 		return "请给出只改这一次的具体日期和起止时间。调整整组周规则时，请明确修改整组。"
 	case errors.Is(err, calendar.ErrAvailabilityNotFound):

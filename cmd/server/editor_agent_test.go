@@ -18,6 +18,7 @@ import (
 func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 	var calls atomic.Int32
 	var formID atomic.Int64
+	var explanations atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req llm.Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -31,6 +32,14 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 		}
 		all := string(raw)
 		var message struct{ Role, Content string }
+		if len(req.Tools) == 0 {
+			if len(req.Messages) != 2 || json.Unmarshal(req.Messages[1], &message) != nil || !strings.Contains(message.Content, "周末交流") {
+				t.Error("missing committed edit in explanation", message.Content)
+			}
+			explanations.Add(1)
+			fmt.Fprint(w, `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"reply\":\"周末交流这个标题已经保存。\"}"}}]}`)
+			return
+		}
 		var entry struct {
 			ID     int64 `json:"message_id"`
 			Update struct {
@@ -63,12 +72,13 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 	t.Setenv("LLM_API_KEY", "local-test")
 	for _, console := range []bool{false, true} {
 		calls.Store(0)
+		explanations.Store(0)
 		err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
 			h, err := newHandler(t.Context(), db, false, console, nil)
 			if err != nil {
 				return err
 			}
-			if calls.Load() != 0 {
+			if calls.Load() != 0 || explanations.Load() != 0 {
 				return fmt.Errorf("startup called upstream")
 			}
 			d := serverRequest(t.Context(), h, "POST", "/api/conversations", `{"scene":"buy_request"}`, nil)
@@ -83,13 +93,13 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 				return fmt.Errorf("action: %s", edited.Body)
 			}
 			var form conversation.ActionResult
-			if err := json.Unmarshal(edited.Body.Bytes(), &form); err != nil || form.Message.ID == 0 {
+			if err := json.Unmarshal(edited.Body.Bytes(), &form); err != nil || form.Message.ID == 0 || form.Reply == nil || form.Reply.Text != "周末交流这个标题已经保存。" || explanations.Load() != 1 {
 				return fmt.Errorf("action message: %s", edited.Body)
 			}
 			formID.Store(form.Message.ID)
 			sent := serverRequest(t.Context(), h, "POST", path+"/messages", `{"client_message_id":"first","text":"预算五百元"}`, guest)
 			var result conversation.SendResult
-			if err := json.Unmarshal(sent.Body.Bytes(), &result); err != nil || result.Reply != nil || result.Message.ID == 0 {
+			if err := json.Unmarshal(sent.Body.Bytes(), &result); err != nil || result.Reply != nil || result.Message.ID == 0 || result.Feedback == "" {
 				return fmt.Errorf("failed turn: %s", sent.Body)
 			}
 			retry := fmt.Sprintf("%s/messages/%d/retry", path, result.Message.ID)

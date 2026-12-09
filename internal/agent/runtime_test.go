@@ -353,6 +353,8 @@ func TestPrivateToolRequiresUserAndReceivesActor(t *testing.T) {
 		"get_target_seller":   map[string]string{"description": "selected seller"},
 		"preview_buy_pricing": map[string]string{"description": "price preview"},
 		"get_my_availability": map[string]string{"description": "own calendar"},
+		PublishBuyRequest:     map[string]string{"description": "submit this draft"},
+		SaveSellerProfile:     map[string]string{"description": "save this preview"},
 		name:                  map[string]string{"description": "my bookings"},
 	}})
 	changeConfig(t, files, sceneFile, map[string]any{"tools": []string{name}})

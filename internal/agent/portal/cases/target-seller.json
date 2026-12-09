@@ -10,16 +10,24 @@
       "content": "{\"message_id\":1,\"state_update\":{\"object\":\"buy_request\",\"action\":\"edit_draft\",\"changes\":{\"pricing\":{\"basis\":{\"from\":[],\"to\":[\"hourly_rate_cents\"]},\"hourly_rate_cents\":{\"from\":null,\"to\":12300},\"need_one_of\":{\"from\":[\"duration_minutes\",\"hourly_rate_cents\",\"expected_total_price_cents\"],\"to\":[\"duration_minutes\",\"expected_total_price_cents\"]},\"rate_source\":{\"to\":\"seller\"}},\"target_user_id\":{\"from\":null,\"to\":1}},\"actor\":\"user\"}}"
     },
     {
-      "role": "user",
-      "content": "{\"message_id\":2,\"state_update\":{\"object\":\"buy_request\",\"action\":\"edit_pricing\",\"changes\":{\"pricing\":{\"hourly_rate_cents\":{\"from\":12300,\"to\":16000},\"rate_source\":{\"from\":\"seller\",\"to\":\"buyer\"}}},\"actor\":\"user\"}}"
+      "role": "assistant",
+      "content": "{\"message_id\":2,\"text\":\"买单草稿已更新。\",\"reply_to_id\":1}"
     },
     {
       "role": "user",
-      "content": "{\"message_id\":3,\"text\":\"我想约这位卖家聊摄影。\"}"
+      "content": "{\"message_id\":3,\"state_update\":{\"object\":\"buy_request\",\"action\":\"edit_pricing\",\"changes\":{\"pricing\":{\"hourly_rate_cents\":{\"from\":12300,\"to\":16000},\"rate_source\":{\"from\":\"seller\",\"to\":\"buyer\"}}},\"actor\":\"user\"}}"
     },
     {
       "role": "assistant",
-      "content": "{\"message_id\":4,\"text\":\"已记下，你可以再核对时价和空档。\",\"reply_to_id\":3}"
+      "content": "{\"message_id\":4,\"text\":\"价格已更新，当前金额可在草稿中查看。\",\"reply_to_id\":3}"
+    },
+    {
+      "role": "user",
+      "content": "{\"message_id\":5,\"text\":\"我想约这位卖家聊摄影。\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "{\"message_id\":6,\"text\":\"已记下，你可以再核对时价和空档。\",\"reply_to_id\":5}"
     }
   ],
   "snapshot": {

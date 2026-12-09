@@ -51,7 +51,14 @@ func TestConsoleEditorSamplesShowBuyerHistoryAndFreshSellerListing(t *testing.T)
 		if err := json.Unmarshal(target.PinnedCards[0].Data, &draft); err != nil || draft.Pricing.HourlyRateCents == nil || *draft.Pricing.HourlyRateCents != 60000 || len(draft.TimeWindows) != 1 || len(draft.TimeSelection.Target.AvailableSlots) == 0 {
 			t.Fatal(draft, err)
 		}
-		first := target.Messages.Items[2]
+		firstIndex := slices.IndexFunc(target.Messages.Items, func(m conversation.Message) bool { return m.ClientMessageID == "directed-time" })
+		if firstIndex < 0 || firstIndex+1 >= len(target.Messages.Items) {
+			t.Fatal("missing directed seller turn")
+		}
+		first := target.Messages.Items[firstIndex+1]
+		if first.ReplyToID == nil || *first.ReplyToID != target.Messages.Items[firstIndex].ID {
+			t.Fatal("missing reply to selected seller turn", first)
+		}
 		var price buyrequest.Pricing
 		if len(first.Cards) != 3 || json.Unmarshal(first.Cards[0].Data, &price) != nil || price.HourlyRateCents == nil || *price.HourlyRateCents != 80000 {
 			t.Fatal(first)

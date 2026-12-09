@@ -40,6 +40,8 @@ func NewRegistry(profiles ProfileReader, now func() time.Time) *Registry {
 	reg.BindBuyRequests(nil)
 	reg.registerBuyerTools()
 	reg.registerSellerTool()
+	reg.registerEditorCommand(PublishBuyRequest)
+	reg.registerEditorCommand(SaveSellerProfile)
 	return reg
 }
 

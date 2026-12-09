@@ -126,15 +126,19 @@ func readCase(id string, raw []byte) (*sceneCase, error) {
 		if (target == nil) != (editor.TargetUserID == nil) || (target != nil && target.UserID != *editor.TargetUserID) {
 			return nil, invalid("get_target_seller 结果与页面选定的卖家不一致")
 		}
-		c.Tools = append(c.Tools, "get_target_seller", "preview_buy_pricing")
-		c.withData = func(ctx context.Context) context.Context { return agent.WithBuyerEditor(ctx, editor) }
+		c.Tools = append(c.Tools, "get_target_seller", "preview_buy_pricing", agent.PublishBuyRequest)
+		c.withData = func(ctx context.Context) context.Context {
+			ctx, _ = agent.WithEditorCommand(ctx, agent.PublishBuyRequest, c.actor)
+			return agent.WithBuyerEditor(ctx, editor)
+		}
 	case "seller-profile-editor":
 		var rules calendar.Rules
 		if err := json.Unmarshal(file.ToolResults["get_my_availability"], &rules); err != nil || rules.Availabilities == nil || rules.DateOverrides == nil {
 			return nil, invalid("缺少 get_my_availability 的公开排班或日期例外")
 		}
-		c.Tools = append(c.Tools, "get_my_availability")
+		c.Tools = append(c.Tools, "get_my_availability", agent.SaveSellerProfile)
 		c.withData = func(ctx context.Context) context.Context {
+			ctx, _ = agent.WithEditorCommand(ctx, agent.SaveSellerProfile, c.actor)
 			return agent.WithSellerRecords(ctx, c.actor.UserID, rules)
 		}
 	default:

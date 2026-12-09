@@ -27,7 +27,17 @@ func connectModel(t *testing.T, s *Service, model chatModel) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.UseAgents(agent.NewRuntime(catalog, model))
+	s.UseAgents(agent.NewRuntime(catalog, chatModel(func(ctx context.Context, req llm.Request) (llm.Result, error) {
+		if len(req.Tools) == 0 {
+			var facts struct{ Guidance string }
+			_, input := readModelMessage(t, req.Messages[len(req.Messages)-1])
+			if json.Unmarshal([]byte(input), &facts) == nil && facts.Guidance != "" {
+				out, _ := json.Marshal(map[string]string{"reply": facts.Guidance})
+				return modelAnswer(string(out)), nil
+			}
+		}
+		return model(ctx, req)
+	})))
 }
 func act(t *testing.T, s *Service, actor Actor, id int64, key, name, data string) ActionResult {
 	t.Helper()
@@ -109,7 +119,7 @@ func TestBuyerAgentRebasesSlowReplyOnManualPrice(t *testing.T) {
 	if err != nil || json.Unmarshal(d.PinnedCards[0].Data, &stored) != nil || *stored.ExpectedTotalPriceCents != 90000 || stored.Pricing.Confirmed || calls != 3 {
 		t.Fatal(stored, err, calls)
 	}
-	if len(d.Messages.Items) != 6 {
+	if len(d.Messages.Items) != 8 {
 		t.Fatal(d.Messages)
 	}
 }

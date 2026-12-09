@@ -12,6 +12,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/statechange"
 )
@@ -38,18 +39,22 @@ type AvailabilityChange struct {
 }
 
 type Changes struct {
+	ProfileChanges      *ProfileChanges         `json:"profile_changes,omitempty"`
 	TagChanges          *TagChanges             `json:"tag_changes,omitempty"`
 	AvailabilityChanges []AvailabilityChange    `json:"availability_changes,omitempty"`
 	DateOverrides       []calendar.DateOverride `json:"date_overrides,omitempty"`
 }
 
 type Pending struct {
+	ProfileChanges *ProfileChanges         `json:"profile_changes,omitempty"`
 	Tags           []string                `json:"tags,omitempty"`
 	Availabilities []calendar.Edit         `json:"availability_changes"`
 	DateOverrides  []calendar.DateOverride `json:"date_overrides,omitempty"`
 }
 
 type Values struct {
+	Attachments []files.File `json:"attachments"`
+	ProfileFields
 	Tags []string `json:"tags"`
 	calendar.Rules
 }
@@ -91,7 +96,8 @@ func Read(ctx context.Context, tx *sql.Tx, id, userID int64) (Editor, error) {
 		return e, err
 	}
 	e.project()
-	return e, nil
+	err = e.resolvePreviewFiles(ctx, tx, userID)
+	return e, err
 }
 
 func currentValues(ctx context.Context, tx *sql.Tx, userID int64) (Values, error) {
@@ -102,8 +108,26 @@ func currentValues(ctx context.Context, tx *sql.Tx, userID int64) (Values, error
 	if !p.HasListed {
 		return Values{}, profile.ErrListingRequired
 	}
+	listing, err := profile.ReadListingInTx(ctx, tx, userID)
+	if err != nil {
+		return Values{}, err
+	}
+	fields := ProfileFields{Identity: p.Identity, Bio: listing.Bio, ExpectedHourlyRateCents: *listing.ExpectedHourlyRateCents,
+		AttachmentFileIDs: files.IDs(listing.Attachments), TradingPreferences: listing.TradingPreferences}
 	rules, err := calendar.ReadRules(ctx, tx, userID, nil)
-	return Values{Tags: p.Tags, Rules: rules}, err
+	return Values{Attachments: listing.Attachments, ProfileFields: fields, Tags: p.Tags, Rules: rules}, err
+}
+
+func (e *Editor) resolvePreviewFiles(ctx context.Context, tx *sql.Tx, userID int64) error {
+	if slices.Equal(e.Current.AttachmentFileIDs, e.Preview.AttachmentFileIDs) {
+		return nil
+	}
+	items, err := files.Resolve(ctx, tx, files.Binding{UserID: userID, Purpose: files.Portfolio}, e.Preview.AttachmentFileIDs)
+	if err != nil {
+		return err
+	}
+	e.Preview.Attachments = items
+	return nil
 }
 
 func (tags TagChanges) apply(current []string) []string {
@@ -167,6 +191,9 @@ func (e *Editor) project() {
 	if p == nil {
 		return
 	}
+	if p.ProfileChanges != nil {
+		e.Preview.ProfileFields = p.ProfileChanges.apply(e.Current.ProfileFields)
+	}
 	if p.Tags != nil {
 		e.Preview.Tags = p.Tags
 	}
@@ -210,6 +237,12 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		e.Pending = &Pending{}
 		e.project()
 	}
+	if changes.ProfileChanges != nil {
+		if err := e.stageProfile(ctx, tx, userID, *changes.ProfileChanges); err != nil {
+			return e, nil, err
+		}
+		e.project()
+	}
 	if changes.TagChanges != nil {
 		tags, err := changes.TagChanges.edit(e.Preview.Tags)
 		if err != nil {
@@ -235,7 +268,7 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 	}
 	p.DateOverrides = calendar.DateOverrideChanges(e.Current.DateOverrides, e.Preview.DateOverrides)
 	var rawChanges *string
-	if p.Tags == nil && len(p.Availabilities) == 0 && len(p.DateOverrides) == 0 {
+	if p.ProfileChanges == nil && p.Tags == nil && len(p.Availabilities) == 0 && len(p.DateOverrides) == 0 {
 		e.Pending = nil
 	} else {
 		raw, marshalErr := json.Marshal(p)
@@ -250,6 +283,9 @@ func Stage(ctx context.Context, tx *sql.Tx, id, userID int64, changes Changes, r
 		return e, nil, err
 	}
 	e.project()
+	if err := e.resolvePreviewFiles(ctx, tx, userID); err != nil {
+		return e, nil, err
+	}
 	update, err := valuesUpdate(before, e.Preview, "preview", "edit_seller_preview")
 	return e, update, err
 }
@@ -326,11 +362,22 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Values, error) {
 	}
 	p := e.Pending
 	now := time.Now()
+	var changes ProfileChanges
+	if p.ProfileChanges != nil {
+		changes = *p.ProfileChanges
+	}
+	if changes.identityChanged() {
+		if _, err := profile.UpdateIdentityInTx(ctx, tx, userID, e.Preview.Identity, now); err != nil {
+			return Values{}, err
+		}
+	}
+	var tags *[]string
 	if p.Tags != nil {
-		if err := profile.UpdateTags(ctx, tx, userID, p.Tags, now); err != nil {
-			if errors.Is(err, profile.ErrListingTags) {
-				return Values{}, ErrTags
-			}
+		tags = &p.Tags
+	}
+	listing := changes.listing(tags)
+	if listing != (profile.ListingPatch{}) {
+		if err := profile.UpdateListingInTx(ctx, tx, userID, listing, now); err != nil {
 			return Values{}, err
 		}
 	}

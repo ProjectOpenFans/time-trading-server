@@ -231,14 +231,18 @@ func (s *Service) UpdateListing(ctx context.Context, userID int64, patch Listing
 		return Listing{}, err
 	}
 	defer tx.Rollback()
-	changes, err := patch.normalize(ctx, tx, userID)
-	if err != nil {
-		return Listing{}, err
-	}
-	if err := applyListingChanges(ctx, tx, userID, changes, s.now()); err != nil {
+	if err := UpdateListingInTx(ctx, tx, userID, patch, s.now()); err != nil {
 		return Listing{}, err
 	}
 	return commitListing(ctx, tx, userID)
+}
+
+func UpdateListingInTx(ctx context.Context, tx *sql.Tx, userID int64, patch ListingPatch, now time.Time) error {
+	changes, err := patch.normalize(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	return applyListingChanges(ctx, tx, userID, changes, now)
 }
 
 func (s *Service) RequireListing(ctx context.Context, userID int64) error {
@@ -253,10 +257,18 @@ func (s *Service) RequireListing(ctx context.Context, userID int64) error {
 	return nil
 }
 
-func UpdateTags(ctx context.Context, tx *sql.Tx, userID int64, tags []string, now time.Time) error {
-	tags, err := NormalizeTags(tags)
+func (p ListingPatch) Normalized(ctx context.Context, tx *sql.Tx, userID int64) (ListingPatch, error) {
+	changes, err := p.normalize(ctx, tx, userID)
 	if err != nil {
-		return err
+		return ListingPatch{}, err
 	}
-	return applyListingChanges(ctx, tx, userID, listingChanges{tags: tags}, now)
+	p.Bio = changes.bio
+	if changes.preferences != nil {
+		var items []string
+		if err := json.Unmarshal([]byte(*changes.preferences), &items); err != nil {
+			return ListingPatch{}, err
+		}
+		p.TradingPreferences = &items
+	}
+	return p, nil
 }

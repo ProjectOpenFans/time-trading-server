@@ -229,7 +229,7 @@ func TestEditorHistoryReplay(t *testing.T) {
 
 func (r *replay) compareHistory(t *testing.T, s *Service, id int64, history []json.RawMessage) {
 	t.Helper()
-	rows, err := s.db.QueryContext(t.Context(), "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id=? AND "+visibleMessage+" AND client_message_id IS NOT 'inspect' ORDER BY id", id)
+	rows, err := s.db.QueryContext(t.Context(), "SELECT "+messageColumns+" FROM conversation_messages WHERE conversation_id=? AND client_message_id IS NOT 'inspect' ORDER BY id", id)
 	if err != nil {
 		t.Fatal(err)
 	}
