@@ -26,6 +26,15 @@ type publicRequest struct {
 	Attachments []string        `json:"attachments"`
 }
 
+func (r publicRequest) inBeijing() publicRequest {
+	windows := make([]calendar.Slot, len(r.Windows))
+	for i, window := range r.Windows {
+		windows[i] = calendar.Slot{StartAt: window.StartAt.In(beijing), EndAt: window.EndAt.In(beijing)}
+	}
+	r.Windows = windows
+	return r
+}
+
 type buyerInstructions struct {
 	Requirements  string          `json:"想找谁"`
 	Notes         string          `json:"私密底线"`

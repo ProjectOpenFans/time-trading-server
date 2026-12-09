@@ -274,7 +274,15 @@ func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyReques
 	case err == nil:
 		editor, err = s.ReadEditor(ctx, tx, conversationID, r, s.now())
 	case errors.Is(err, sql.ErrNoRows):
-		editor.Pricing, err = initialPricing(r, nil)
+		var rate *int64
+		if r.TargetUserID != nil {
+			target, targetErr := targetProfile(ctx, tx, *r.TargetUserID)
+			if targetErr != nil {
+				return BuyRequest{}, targetErr
+			}
+			rate = target.ExpectedHourlyRateCents
+		}
+		editor.Pricing, err = initialPricing(r, rate)
 	}
 	if err != nil {
 		return BuyRequest{}, err

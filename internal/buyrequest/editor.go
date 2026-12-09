@@ -45,11 +45,16 @@ type Editor struct {
 	TimeSelection TimeSelection `json:"time_selection"`
 }
 
-func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*TargetSeller, error) {
+func targetProfile(ctx context.Context, tx *sql.Tx, id int64) (profile.Profile, error) {
 	p, err := profile.GetInTx(ctx, tx, id)
 	if errors.Is(err, profile.ErrNotFound) {
-		return nil, ErrTarget
+		return profile.Profile{}, ErrTarget
 	}
+	return p, err
+}
+
+func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*TargetSeller, error) {
+	p, err := targetProfile(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}

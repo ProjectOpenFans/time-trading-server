@@ -186,6 +186,11 @@ func TestMatchingLeaseRecoveryAndClosedPublication(t *testing.T) {
 
 func TestReverseAndFinalScanUseTheirOwnWindows(t *testing.T) {
 	var want []calendar.Slot
+	sameWindows := func(got []calendar.Slot) bool {
+		return slices.EqualFunc(got, want, func(window, expected calendar.Slot) bool {
+			return window.StartAt.Format(time.RFC3339) == formatTime(expected.StartAt) && window.EndAt.Format(time.RFC3339) == formatTime(expected.EndAt)
+		})
+	}
 	f := newFixture(t, "", "", model(func(_ context.Context, r llm.Request) (llm.Result, error) {
 		in, err := modelInput(r)
 		if err != nil {
@@ -194,7 +199,7 @@ func TestReverseAndFinalScanUseTheirOwnWindows(t *testing.T) {
 		switch {
 		case in["side"] != nil:
 			turn := input(t, r)
-			if turn.Brief == nil || len(turn.Brief.Request.Windows) != len(want) || len(turn.Brief.Slots) != len(want) {
+			if turn.Brief == nil || !sameWindows(turn.Brief.Request.Windows) || len(turn.Brief.Slots) != len(want) {
 				return llm.Result{}, errors.New("broker received windows outside the scan")
 			}
 			if turn.Side == Buyer {
@@ -206,7 +211,7 @@ func TestReverseAndFinalScanUseTheirOwnWindows(t *testing.T) {
 			if err := json.Unmarshal(in["request"], &req); err != nil {
 				return llm.Result{}, err
 			}
-			if !slices.Equal(req.Windows, want) {
+			if !sameWindows(req.Windows) {
 				t.Errorf("gate windows %v, want %v", req.Windows, want)
 			}
 			return answer(map[string]any{"reading": "可谈", "pass": true})

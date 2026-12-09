@@ -121,7 +121,7 @@ func (c Case) brief(side Side, slots []calendar.Slot) *brief {
 	return &brief{
 		Angle:         c.Angle,
 		Now:           now.Format("2006-01-02 15:04 ") + weekdays[now.Weekday()],
-		Request:       c.Request,
+		Request:       c.Request.inBeijing(),
 		Buyer:         c.Buyer,
 		Seller:        c.Seller,
 		Slots:         viewSlots(slots),

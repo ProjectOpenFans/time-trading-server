@@ -206,9 +206,3 @@ func (s *Service) List(ctx context.Context, owner Owner, filter ListFilter) (Lis
 func PublishedInTx(ctx context.Context, tx *sql.Tx, buyer, id int64) (BuyRequest, error) {
 	return readRequest(ctx, tx, tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+"id=? AND buyer_id=? AND published_at IS NOT NULL", id, buyer))
 }
-
-func PublishedRate(ctx context.Context, tx *sql.Tx, id int64) (*int64, error) {
-	var rate *int64
-	err := tx.QueryRowContext(ctx, "SELECT r.hourly_rate_cents FROM buy_requests r JOIN buy_request_publications p ON p.buy_request_id=r.id WHERE r.id=?", id).Scan(&rate)
-	return rate, err
-}

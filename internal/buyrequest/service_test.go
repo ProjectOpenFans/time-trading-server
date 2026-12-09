@@ -84,7 +84,7 @@ func TestPublishWithOptionalPreferences(t *testing.T) {
 		{"open budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000)}, nil},
 		{"one expired window", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), ExpectedTotalPriceCents: number(50000)}, ErrWindows},
 		{"expired windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past}), ExpectedTotalPriceCents: number(50000)}, ErrWindows},
-		{"directed budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrPricing},
+		{"directed budget needs a longer window at the seller rate", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrWindows},
 		{"directed multiple windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), DurationMinutes: number(60), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrWindows},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

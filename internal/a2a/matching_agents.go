@@ -41,9 +41,9 @@ type matchBrief struct {
 }
 
 func makeMatchBrief(id int64, order orderMaterials, now time.Time) (matchBrief, error) {
-	b := matchBrief{id: id, now: formatTime(now) + " " + weekdays[now.In(beijing).Weekday()]}
+	b := matchBrief{id: id, now: formatTime(now.Truncate(time.Minute)) + " " + weekdays[now.In(beijing).Weekday()]}
 	var err error
-	if b.request, err = object(order.request); err != nil {
+	if b.request, err = object(order.request.inBeijing()); err != nil {
 		return b, err
 	}
 	if b.buyer, err = object(order.buyer); err != nil {
