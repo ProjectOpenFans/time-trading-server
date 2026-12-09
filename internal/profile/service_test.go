@@ -11,12 +11,12 @@ import (
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
+	"time-trading-server/internal/testfixture"
 )
 
 func sampleIdentity() Identity {
 	return Identity{
 		Handle: "MING", Nickname: "小明", City: "上海", Gender: "male",
-		Avatar: "https://bucket.cos.ap-shanghai.myqcloud.com/avatar.png",
 	}
 }
 
@@ -56,7 +56,6 @@ func createTestProfile(ctx context.Context, s *Service, userID int64, input Iden
 func TestProfileTextBoundaries(t *testing.T) {
 	in := Identity{
 		Handle: "MING", Nickname: strings.Repeat("名", 30), City: "香港", Gender: "female",
-		Avatar: "http://example.com/" + strings.Repeat("a", 2048-len("http://example.com/")),
 	}
 	got, err := in.normalize()
 	if err != nil || !reflect.DeepEqual(got, in) {
@@ -88,23 +87,33 @@ func TestProfileTextBoundaries(t *testing.T) {
 }
 
 func TestProfileAvatar(t *testing.T) {
-	for _, value := range []string{
-		"https://bucket.cos.ap-shanghai.myqcloud.com/a.png?size=2", "http://localhost:8080/a.png",
-		"https://[::1]/头像", "https://example.com/a%20b.png",
-	} {
-		if !validHTTPURL(value) {
-			t.Errorf("rejected %q", value)
+	s := newProfileService(t)
+	ctx := t.Context()
+	in := sampleIdentity()
+	if err := createTestProfile(ctx, s, 1, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES(2,'other','hash',0,0)"); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct {
+		id, purpose string
+		owner       int64
+	}{{"mine", "avatar", 1}, {"theirs", "avatar", 2}, {"wrong-purpose", "portfolio", 1}} {
+		if err := testfixture.ReadyFile(ctx, s.db, v.owner, v.purpose, v.id); err != nil {
+			t.Fatal(err)
 		}
 	}
-	for _, value := range []string{
-		"", "/a.png", "example.com/a.png", "https:///a.png", "javascript:alert", "data:image/png",
-		"https://name@host/a", "https://name:pass@host/a", "https://@host/a", "https://:8080/a",
-		"https://bad..host/a", "https://[bad]/a", "https://host:65536/a", "https://host/a b",
-		"https://host/a　b", "https://host/a\nb", "https://host/" + strings.Repeat("字", 680),
-	} {
-		if validHTTPURL(value) {
-			t.Errorf("accepted %q", value)
+	for _, id := range []string{"theirs", "wrong-purpose", "missing"} {
+		in.AvatarFileID = &id
+		if _, err := s.Update(ctx, 1, in); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatal(id, err)
 		}
+	}
+	in.AvatarFileID = new("mine")
+	got, err := s.Update(ctx, 1, in)
+	if err != nil || got.Avatar != "/api/files/mine" {
+		t.Fatal(got, err)
 	}
 }
 
@@ -199,9 +208,12 @@ func TestPublicProfileTimestampTracksPublicListingChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(now)
+	if err := testfixture.ReadyFile(ctx, s.db, 1, "portfolio", "art"); err != nil {
+		t.Fatal(err)
+	}
 	for _, patch := range []ListingPatch{
 		{Tags: &[]string{"设计"}}, {Bio: new("新简介")}, {ExpectedHourlyRateCents: new(int64(23000))},
-		{AttachmentURLs: &[]string{"https://example.test/photo.jpg"}},
+		{AttachmentFileIDs: &[]string{"art"}},
 	} {
 		now = now.Add(time.Millisecond)
 		if _, err := s.UpdateListing(ctx, 1, patch); err != nil {

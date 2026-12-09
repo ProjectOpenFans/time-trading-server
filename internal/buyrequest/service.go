@@ -11,6 +11,7 @@ import (
 
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 )
 
@@ -72,6 +73,7 @@ func (s *Service) Create(ctx context.Context, owner Owner, patch Patch) (BuyRequ
 }
 
 func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) error {
+	previousTarget := r.TargetUserID
 	if err := patch.apply(r); err != nil {
 		return err
 	}
@@ -83,6 +85,28 @@ func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) erro
 		if !exists {
 			return ErrTarget
 		}
+	}
+	targetChanged := !sameNumber(previousTarget, r.TargetUserID)
+	if patch.AttachmentFileIDs.Set || targetChanged {
+		b := files.Binding{Purpose: files.Trade, DraftID: r.ID, TargetID: r.TargetUserID}
+		if r.BuyerID != nil {
+			b.UserID = *r.BuyerID
+		}
+		ids := files.IDs(r.Attachments)
+		if patch.AttachmentFileIDs.Set {
+			ids = patch.AttachmentFileIDs.Value
+		}
+		if targetChanged {
+			b.BeforeRetarget = r.Attachments
+		}
+		items, err := files.Resolve(ctx, tx, b, ids)
+		if errors.Is(err, files.ErrInvalid) {
+			return ErrAttachments
+		}
+		if err != nil {
+			return err
+		}
+		r.Attachments = items
 	}
 	if patch.TimeWindows.Set {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM buy_request_time_windows WHERE buy_request_id = ?", r.ID); err != nil {

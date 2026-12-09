@@ -32,7 +32,7 @@ func newTrades(t *testing.T) *trades {
 	}
 	t.Cleanup(func() { db.Close() })
 	_, err = db.ExecContext(t.Context(), `INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES(1,'a','h',0,0),(2,'b','h',0,0),(3,'c','h',0,0),(4,'d','h',0,0);
- INSERT INTO profiles(user_id,handle,nickname,gender,city,avatar,created_at,updated_at) SELECT id,'USER'||id,email,'female','上海','avatar',0,0 FROM users`)
+ INSERT INTO profiles(user_id,handle,nickname,gender,city,created_at,updated_at) SELECT id,'USER'||id,email,'female','上海',0,0 FROM users`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +51,11 @@ func newTrades(t *testing.T) *trades {
 	return f
 }
 
-func (f *trades) publish(t *testing.T, target *int64, w calendar.Slot) int64 {
+func (f *trades) publish(t *testing.T, target *int64, w calendar.Slot, fileIDs ...string) int64 {
 	t.Helper()
 	owner := buyrequest.Owner{UserID: 1}
 	r, _, err := f.requests.Create(t.Context(), owner, buyrequest.Patch{TargetUserID: buyrequest.Set(target), Title: buyrequest.Set("交流"), Details: buyrequest.Set("讨论摄影"), MeetingMode: buyrequest.Set("online"),
-		DurationMinutes: buyrequest.Set(new(int64(60))), ExpectedTotalPriceCents: buyrequest.Set(new(int64(5000))), TimeWindows: buyrequest.Set([]calendar.Slot{w})})
+		AttachmentFileIDs: buyrequest.Set(fileIDs), DurationMinutes: buyrequest.Set(new(int64(60))), ExpectedTotalPriceCents: buyrequest.Set(new(int64(5000))), TimeWindows: buyrequest.Set([]calendar.Slot{w})})
 	if err != nil {
 		t.Fatal(err)
 	}

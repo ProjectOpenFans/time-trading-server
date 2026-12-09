@@ -16,8 +16,8 @@ func TestProfileHandleDatabaseConstraints(t *testing.T) {
 		VALUES (1, 'a@example.com', 'hash', 0, 0), (2, 'b@example.com', 'hash', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	const insert = `INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
-		VALUES (?, ?, '小明', '上海', 'male', 'https://example.com/a.png', 0, 0)`
+	const insert = `INSERT INTO profiles (user_id, handle, nickname, city, gender, created_at, updated_at)
+		VALUES (?, ?, '小明', '上海', 'male', 0, 0)`
 	if _, err := db.ExecContext(ctx, insert, 1, "TOM7"); err != nil {
 		t.Fatal(err)
 	}

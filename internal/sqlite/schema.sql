@@ -19,6 +19,23 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS media_files (
+    id TEXT PRIMARY KEY,
+    object_key TEXT NOT NULL UNIQUE,
+    owner_id INTEGER REFERENCES users(id),
+    draft_id INTEGER REFERENCES buy_requests(id) ON DELETE SET NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('avatar','portfolio','trade')),
+    name TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+    state TEXT NOT NULL CHECK (state IN ('pending','ready','deleting')),
+    created_at INTEGER NOT NULL,
+    CHECK (owner_id IS NULL OR draft_id IS NULL)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_media_draft ON media_files(draft_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_media_cleanup ON media_files(state, created_at);
+
 CREATE TABLE IF NOT EXISTS profiles (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     handle TEXT NOT NULL UNIQUE CHECK (
@@ -28,7 +45,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     nickname TEXT NOT NULL CHECK (nickname != ''),
     city TEXT NOT NULL CHECK (city IN ('北京', '上海', '深圳', '杭州', '香港')),
     gender TEXT NOT NULL CHECK (gender IN ('male', 'female')),
-    avatar TEXT NOT NULL CHECK (avatar != ''),
+    avatar_file_id TEXT REFERENCES media_files(id),
+    avatar TEXT GENERATED ALWAYS AS ('/api/files/' || coalesce(avatar_file_id, 'default-avatar')) VIRTUAL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -47,7 +65,7 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     first_listed_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     bio TEXT NOT NULL DEFAULT '' CHECK (length(bio) <= 20),
-    attachment_urls TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachment_urls) = 'array' AND json_array_length(attachment_urls) <= 10),
+    attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 10),
     trading_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(trading_preferences) = 'array'),
     expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 1 AND 100000000)
 ) STRICT;
@@ -106,6 +124,12 @@ CREATE TABLE IF NOT EXISTS buy_requests (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_buy_requests_buyer_created ON buy_requests(buyer_id, created_at DESC, id DESC);
+CREATE TRIGGER IF NOT EXISTS claim_draft_files AFTER UPDATE OF buyer_id ON buy_requests
+WHEN OLD.buyer_id IS NULL AND NEW.buyer_id IS NOT NULL
+BEGIN
+    UPDATE media_files SET owner_id=NEW.buyer_id,draft_id=NULL WHERE draft_id=NEW.id;
+END;
+
 CREATE INDEX IF NOT EXISTS idx_buy_requests_guest_created ON buy_requests(guest_hash, created_at DESC, id DESC)
     WHERE guest_hash IS NOT NULL;
 

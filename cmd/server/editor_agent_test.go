@@ -64,7 +64,7 @@ func TestBusinessAgentHTTPRetryWithTools(t *testing.T) {
 	for _, console := range []bool{false, true} {
 		calls.Store(0)
 		err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
-			h, err := newHandler(t.Context(), db, false, console)
+			h, err := newHandler(t.Context(), db, false, console, nil)
 			if err != nil {
 				return err
 			}

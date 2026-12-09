@@ -2,6 +2,7 @@ package apiconsole
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	_ "embed"
 	"encoding/json"
@@ -16,12 +17,16 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
 
 //go:embed test-seed.json
 var testSeedJSON string
+
+//go:embed fixtures/landscape.png
+var exampleImage []byte
 
 type seedSlot struct {
 	DaysAhead   int `json:"days_ahead"`
@@ -38,6 +43,7 @@ type seedAvailability struct {
 
 type seedListing struct {
 	profile.ListingFields
+	AttachmentFileIDs  []string           `json:"attachment_file_ids"`
 	TradingPreferences []string           `json:"trading_preferences"`
 	Availabilities     []seedAvailability `json:"availabilities"`
 	DateOverrides      []struct {
@@ -67,6 +73,12 @@ type llmExample struct {
 }
 
 type testSeed struct {
+	Files []struct {
+		ID      string `json:"id"`
+		Owner   string `json:"owner"`
+		Purpose string `json:"purpose"`
+		Name    string `json:"name"`
+	} `json:"files"`
 	TradeHistory  []tradeHistory     `json:"trade_history"`
 	Conversations []seedConversation `json:"conversations"`
 	Password      string             `json:"password"`
@@ -100,7 +112,7 @@ type testSeed struct {
 	} `json:"buy_requests"`
 }
 
-func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) (pageData, error) {
+func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service, store *files.COS) (pageData, error) {
 	var seed testSeed
 	decoder := json.NewDecoder(strings.NewReader(testSeedJSON))
 	decoder.DisallowUnknownFields()
@@ -117,9 +129,11 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		if account.Key == "" || userIDs[account.Key] != 0 {
 			return pageData{}, fmt.Errorf("missing or duplicate test account key %q", account.Key)
 		}
+		identity := account.Profile
+		identity.AvatarFileID = nil
 		session, err := accounts.Register(ctx, auth.Registration{
 			Credentials: auth.Credentials{Email: account.Email, Password: seed.Password},
-			Identity:    account.Profile,
+			Identity:    identity,
 		})
 		if err != nil {
 			return pageData{}, fmt.Errorf("register %s: %w", account.Key, err)
@@ -128,8 +142,28 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 			return pageData{}, fmt.Errorf("close registration session for %s: %w", account.Key, err)
 		}
 		id := session.User.ID
+		for _, f := range seed.Files {
+			if f.Owner != account.Key {
+				continue
+			}
+			key := "console/" + rand.Text()
+			if store != nil {
+				if err := store.PutExample(ctx, key, exampleImage); err != nil {
+					return pageData{}, fmt.Errorf("seed example file: %w", err)
+				}
+			}
+			if _, err := db.ExecContext(ctx, `INSERT INTO media_files(id,object_key,owner_id,purpose,name,content_type,size_bytes,state,created_at)
+			  VALUES(?,?,?,?,?,'image/png',?,'ready',?)`, f.ID, key, id, f.Purpose, f.Name, len(exampleImage), now.Unix()); err != nil {
+				return pageData{}, err
+			}
+		}
+		if account.Profile.AvatarFileID != nil {
+			if _, err := profiles.Update(ctx, id, account.Profile); err != nil {
+				return pageData{}, err
+			}
+		}
 		if listing := account.Listing; listing != nil {
-			input := profile.ListingInput{ListingFields: listing.ListingFields, TradingPreferences: listing.TradingPreferences}
+			input := profile.ListingInput{ListingFields: listing.ListingFields, AttachmentFileIDs: listing.AttachmentFileIDs, TradingPreferences: listing.TradingPreferences}
 			for _, slot := range listing.Availabilities {
 				input.Availabilities = append(input.Availabilities, calendar.AvailabilityInput{
 					Slot: slot.relativeTo(now), Repeat: slot.Repeat,

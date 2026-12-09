@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"time-trading-server/internal/contract"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 )
 
 var (
@@ -61,10 +61,10 @@ func (c Change[T]) apply(dst *T) {
 	}
 }
 
-type Attachment = contract.Attachment
+type Attachment = files.File
 
 type Patch struct {
-	Attachments              Change[[]Attachment]    `json:"attachments"`
+	AttachmentFileIDs        Change[[]string]        `json:"attachment_file_ids"`
 	HourlyRateCents          Change[*int64]          `json:"hourly_rate_cents"`
 	TargetUserID             Change[*int64]          `json:"target_user_id"`
 	Title                    Change[string]          `json:"title"`
@@ -114,17 +114,6 @@ func (p Patch) apply(r *BuyRequest) error {
 	p.HourlyRateCents.apply(&r.HourlyRateCents)
 	if r.HourlyRateCents != nil && *r.HourlyRateCents <= 0 {
 		return ErrHourlyRate
-	}
-	if p.Attachments.Set {
-		if len(p.Attachments.Value) > 9 {
-			return ErrAttachments
-		}
-		for _, a := range p.Attachments.Value {
-			if !a.Valid() {
-				return ErrAttachments
-			}
-		}
-		r.Attachments = append([]Attachment{}, p.Attachments.Value...)
 	}
 	p.Details.apply(&r.Details)
 	p.CounterpartyRequirements.apply(&r.CounterpartyRequirements)

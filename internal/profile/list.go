@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 )
 
 const MaxListLimit = 50
@@ -15,6 +16,8 @@ const MaxListLimit = 50
 type ListItem struct {
 	UserID int64 `json:"user_id"`
 	Identity
+	Avatar      string       `json:"avatar"`
+	Attachments []files.File `json:"attachments"`
 	ListingFields
 	HasListed          bool  `json:"has_listed"`
 	AvailableMinutes7D int64 `json:"available_minutes_7d"`
@@ -121,7 +124,7 @@ func readListItems(ctx context.Context, tx *sql.Tx, ids []int64, free map[int64]
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, ListItem{UserID: p.UserID, Identity: p.Identity, ListingFields: p.ListingFields,
+		items = append(items, ListItem{UserID: p.UserID, Identity: p.Identity, Avatar: p.Avatar, Attachments: p.Attachments, ListingFields: p.ListingFields,
 			HasListed: p.HasListed, AvailableMinutes7D: free[p.UserID].Minutes})
 	}
 	return items, rows.Err()

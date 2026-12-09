@@ -261,7 +261,7 @@ func writeBuyRequest(c *gin.Context, r buyrequest.BuyRequest, err error) {
 
 var buyRequestFieldMessages = map[buyrequest.FieldError]string{
 	buyrequest.ErrDetails:            "请填写委托详情",
-	buyrequest.ErrAttachments:        "请核对附件名称、地址、大小和数量",
+	buyrequest.ErrAttachments:        "请选择最多 9 个可用于当前委托的交易附件",
 	buyrequest.ErrPricing:            "请核对用于计算的两项价格，金额须精确到分、时长须精确到整分钟；开放单也可仅确认总预算",
 	buyrequest.ErrHourlyRate:         "时价须为正整数，单位为分/小时",
 	buyrequest.ErrTarget:             "请选择有公开资料的目标用户，发布时须选择其他用户",

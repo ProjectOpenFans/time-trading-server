@@ -1,3 +1,5 @@
+import {displayFile} from "./files.js";
+
 const bookingPath = "POST /api/bookings/:bookingId";
 const actions = {
   propose_version: ["发出新版", bookingPath + "/contract-versions"],
@@ -92,12 +94,7 @@ export function showBooking(root, booking, select) {
     append(card, "summary", "第 " + version.version_no + " 版 · " + t.title + " · " + amount(t.total_price_cents));
     append(card, "p", time(t.start_at) + " 至 " + time(t.end_at) + "，" + (t.location ?? "线上") + "，" + amount(t.hourly_rate_cents) + "/时");
     append(card, "p", t.details);
-    for (const attachment of t.attachments) {
-      const link = append(card, "a", attachment.name + " · " + attachment.size_bytes + " 字节");
-      link.href = attachment.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-    }
+    for (const attachment of t.attachments) displayFile(card, attachment);
     for (const [role, at] of Object.entries(version.accepted_at)) append(card, "p", roles[role] + (at ? "已签署 " + time(at) : "尚未签署"));
     if (i > 0) showChanges(card, contract.versions[i - 1].terms, t);
   }

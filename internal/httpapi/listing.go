@@ -78,14 +78,14 @@ func (h listingHandlers) update(c *gin.Context) {
 		Tags        json.RawMessage                 `json:"tags"`
 		Rate        json.RawMessage                 `json:"expected_hourly_rate_cents"`
 		Bio         clearableListingField[string]   `json:"bio"`
-		Attachments clearableListingField[[]string] `json:"attachment_urls"`
+		Attachments clearableListingField[[]string] `json:"attachment_file_ids"`
 		Preferences clearableListingField[[]string] `json:"trading_preferences"`
 	}](c.Request.Body, false)
 	if !ok || !emptyQuery(c.Request.URL.RawQuery) {
 		writeListingError(c, profile.ErrInvalidRequest)
 		return
 	}
-	patch := profile.ListingPatch{Bio: input.Bio.value, AttachmentURLs: input.Attachments.value, TradingPreferences: input.Preferences.value}
+	patch := profile.ListingPatch{Bio: input.Bio.value, AttachmentFileIDs: input.Attachments.value, TradingPreferences: input.Preferences.value}
 	if input.Tags != nil {
 		if err := json.Unmarshal(input.Tags, &patch.Tags); err != nil || patch.Tags == nil {
 			writeListingError(c, profile.ErrListingTags)
@@ -117,7 +117,7 @@ var listingFieldMessages = map[profile.ListingFieldError]string{
 	profile.ErrListingRate:         "请填写有效的公开时价，单位为分",
 	profile.ErrListingAvailability: "请填写有效的可交易时段，首次上架至少需要一段未来可交易时间",
 	profile.ErrListingBio:          "简介须为单行且最多 20 字",
-	profile.ErrListingAttachments:  "请提供最多 10 个有效的 HTTP 或 HTTPS 附件地址",
+	profile.ErrListingAttachments:  "请选择最多 10 个本人已上传的作品文件",
 	profile.ErrListingPreferences:  "请填写有效的交易倾向条目",
 }
 

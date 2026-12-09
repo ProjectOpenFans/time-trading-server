@@ -13,7 +13,9 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/testfixture"
 )
 
 const listingPath = "/api/listing"
@@ -108,7 +110,7 @@ func TestFirstListingRequiresTagsRateAndFutureAvailability(t *testing.T) {
 		expectListingRows(t, db, [3]int{})
 	}
 	listing := createTestListing(t, router, owner, input)
-	if len(listing.TradingPreferences) != 0 || len(listing.AttachmentURLs) != 0 || listing.Bio != "" {
+	if len(listing.TradingPreferences) != 0 || len(listing.Attachments) != 0 || listing.Bio != "" {
 		t.Fatalf("optional defaults = %+v", listing)
 	}
 	expectListingRows(t, db, [3]int{1, 1, 1})
@@ -190,22 +192,25 @@ func TestFirstListingUsesContinuousPublicFreeTime(t *testing.T) {
 }
 
 func TestListingPatchNullClearsOnlyProvidedOptionalFields(t *testing.T) {
-	h, _ := authRouter(t, false)
-	owner, _ := profileAccount(t, h, "clear-listing@example.test")
+	h, db := authRouter(t, false)
+	owner, id := profileAccount(t, h, "clear-listing@example.test")
+	if err := testfixture.ReadyFile(t.Context(), db, id, "portfolio", "work"); err != nil {
+		t.Fatal(err)
+	}
 	input := sampleListingRequest()
 	input.Bio = "周末练摄影"
-	input.AttachmentURLs = []string{"https://example.test/work.pdf"}
+	input.AttachmentFileIDs = []string{"work"}
 	input.TradingPreferences = []string{"周末"}
 	createTestListing(t, h, owner, input)
 	patch := func(body string) profile.Listing {
 		return expectListing(t, profileRequest(h, "PATCH", listingPath, body, owner, ""), 200)
 	}
 	got := patch(`{"trading_preferences":null}`)
-	if got.TradingPreferences == nil || len(got.TradingPreferences) != 0 || got.Bio != input.Bio || !reflect.DeepEqual(got.AttachmentURLs, input.AttachmentURLs) {
+	if got.TradingPreferences == nil || len(got.TradingPreferences) != 0 || got.Bio != input.Bio || !reflect.DeepEqual(files.IDs(got.Attachments), input.AttachmentFileIDs) {
 		t.Fatal(got)
 	}
-	got = patch(`{"bio":null,"attachment_urls":null}`)
-	if got.Bio != "" || got.AttachmentURLs == nil || len(got.AttachmentURLs) != 0 || !reflect.DeepEqual(got.Tags, input.Tags) || *got.ExpectedHourlyRateCents != *input.ExpectedHourlyRateCents {
+	got = patch(`{"bio":null,"attachment_file_ids":null}`)
+	if got.Bio != "" || got.Attachments == nil || len(got.Attachments) != 0 || !reflect.DeepEqual(got.Tags, input.Tags) || *got.ExpectedHourlyRateCents != *input.ExpectedHourlyRateCents {
 		t.Fatal(got)
 	}
 	for _, field := range []string{"tags", "expected_hourly_rate_cents"} {
@@ -214,23 +219,27 @@ func TestListingPatchNullClearsOnlyProvidedOptionalFields(t *testing.T) {
 }
 
 func TestListingPublicFieldsAndPrivatePreferences(t *testing.T) {
-	router, _ := authRouter(t, false)
+	router, db := authRouter(t, false)
 	owner, id := profileAccountWithHandle(t, router, "private-listing@example.com", "MING")
 	other, _ := profileAccount(t, router, "other-listing@example.com")
 	input := sampleListingRequest()
 	input.Bio = strings.Repeat("字", 20)
 	input.TradingPreferences = []string{"仅我可见的接单偏好"}
 	for i := range 10 {
-		input.AttachmentURLs = append(input.AttachmentURLs, fmt.Sprintf("https://example.test/work/%d.pdf", i))
+		fileID := fmt.Sprintf("work-%d", i)
+		if err := testfixture.ReadyFile(t.Context(), db, id, "portfolio", fileID); err != nil {
+			t.Fatal(err)
+		}
+		input.AttachmentFileIDs = append(input.AttachmentFileIDs, fileID)
 	}
 	first := createTestListing(t, router, owner, input)
-	if first.Bio != input.Bio || !reflect.DeepEqual(first.AttachmentURLs, input.AttachmentURLs) ||
+	if first.Bio != input.Bio || !reflect.DeepEqual(files.IDs(first.Attachments), input.AttachmentFileIDs) ||
 		!reflect.DeepEqual(first.TradingPreferences, input.TradingPreferences) {
 		t.Fatalf("created listing = %+v", first)
 	}
 	publicPath := fmt.Sprintf("/api/users/%d/profile", id)
 	if p := expectProfile(t, profileRequest(router, "GET", publicPath, "", other, ""), 200); p.Bio != input.Bio ||
-		!reflect.DeepEqual(p.AttachmentURLs, input.AttachmentURLs) {
+		!reflect.DeepEqual(files.IDs(p.Attachments), input.AttachmentFileIDs) {
 		t.Fatalf("public fields = %+v", p)
 	}
 	for _, path := range []string{publicPath, "/api/users", "/api/users/search?query=MING", ownProfilePath} {
@@ -249,8 +258,8 @@ func TestListingPublicFieldsAndPrivatePreferences(t *testing.T) {
 	}{
 		{"bio", map[string]any{"bio": strings.Repeat("字", 21)}},
 		{"bio", map[string]any{"bio": "一句\n两行"}},
-		{"attachment_urls", map[string]any{"attachment_urls": append(input.AttachmentURLs, "https://example.test/11.pdf")}},
-		{"attachment_urls", map[string]any{"attachment_urls": []string{"file:///tmp/private.pdf"}}},
+		{"attachment_file_ids", map[string]any{"attachment_file_ids": append(input.AttachmentFileIDs, "https://example.test/11.pdf")}},
+		{"attachment_file_ids", map[string]any{"attachment_file_ids": []string{"file:///tmp/private.pdf"}}},
 		{"trading_preferences", map[string]any{"trading_preferences": []string{" "}}},
 	} {
 		expectAuthError(t, profileRequest(router, "PATCH", listingPath, listingJSON(t, tc.body), owner, ""), 400, "invalid_listing_"+tc.code)
@@ -258,8 +267,8 @@ func TestListingPublicFieldsAndPrivatePreferences(t *testing.T) {
 	if got := expectListing(t, profileRequest(router, "GET", listingPath, "", owner, ""), 200); !reflect.DeepEqual(got, first) {
 		t.Fatalf("rejected patches changed listing: %+v", got)
 	}
-	cleared := expectListing(t, profileRequest(router, "PATCH", listingPath, `{"bio":"","attachment_urls":[],"trading_preferences":[]}`, owner, ""), 200)
-	if cleared.Bio != "" || len(cleared.AttachmentURLs) != 0 || len(cleared.TradingPreferences) != 0 ||
+	cleared := expectListing(t, profileRequest(router, "PATCH", listingPath, `{"bio":"","attachment_file_ids":[],"trading_preferences":[]}`, owner, ""), 200)
+	if cleared.Bio != "" || len(cleared.Attachments) != 0 || len(cleared.TradingPreferences) != 0 ||
 		!reflect.DeepEqual(cleared.Tags, first.Tags) || *cleared.ExpectedHourlyRateCents != *first.ExpectedHourlyRateCents {
 		t.Fatalf("cleared listing = %+v", cleared)
 	}

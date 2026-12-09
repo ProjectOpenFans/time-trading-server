@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 )
 
 var (
@@ -26,34 +27,35 @@ const (
 	ErrListingRate         ListingFieldError = "expected_hourly_rate_cents"
 	ErrListingAvailability ListingFieldError = "availabilities"
 	ErrListingBio          ListingFieldError = "bio"
-	ErrListingAttachments  ListingFieldError = "attachment_urls"
+	ErrListingAttachments  ListingFieldError = "attachment_file_ids"
 	ErrListingPreferences  ListingFieldError = "trading_preferences"
 )
 
 type ListingFields struct {
 	Tags                    []string `json:"tags"`
 	Bio                     string   `json:"bio"`
-	AttachmentURLs          []string `json:"attachment_urls"`
 	ExpectedHourlyRateCents *int64   `json:"expected_hourly_rate_cents,omitempty"`
 }
 
 type ListingInput struct {
 	ListingFields
+	AttachmentFileIDs  []string                     `json:"attachment_file_ids"`
 	TradingPreferences []string                     `json:"trading_preferences"`
 	Availabilities     []calendar.AvailabilityInput `json:"availabilities"`
 }
 
 type Listing struct {
 	ListingFields
-	TradingPreferences []string  `json:"trading_preferences"`
-	FirstListedAt      time.Time `json:"first_listed_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	Attachments        []files.File `json:"attachments"`
+	TradingPreferences []string     `json:"trading_preferences"`
+	FirstListedAt      time.Time    `json:"first_listed_at"`
+	UpdatedAt          time.Time    `json:"updated_at"`
 }
 
 type ListingPatch struct {
 	Tags                    *[]string `json:"tags"`
 	Bio                     *string   `json:"bio"`
-	AttachmentURLs          *[]string `json:"attachment_urls"`
+	AttachmentFileIDs       *[]string `json:"attachment_file_ids"`
 	TradingPreferences      *[]string `json:"trading_preferences"`
 	ExpectedHourlyRateCents *int64    `json:"expected_hourly_rate_cents"`
 }
@@ -86,14 +88,14 @@ func NormalizeTags(input []string) ([]string, error) {
 	return tags, nil
 }
 
-func encodeListingItems(input []string, field ListingFieldError, valid func(string) bool) (*string, error) {
+func encodeListingItems(input []string, field ListingFieldError) (*string, error) {
 	items := make([]string, 0, len(input))
 	for _, item := range input {
 		if hasForbiddenText(item) {
 			return nil, field
 		}
 		item = strings.TrimSpace(item)
-		if item == "" || valid != nil && !valid(item) {
+		if item == "" {
 			return nil, field
 		}
 		items = append(items, item)
@@ -102,7 +104,7 @@ func encodeListingItems(input []string, field ListingFieldError, valid func(stri
 	return new(string(raw)), err
 }
 
-func (p ListingPatch) normalize() (listingChanges, error) {
+func (p ListingPatch) normalize(ctx context.Context, tx *sql.Tx, userID int64) (listingChanges, error) {
 	var c listingChanges
 	var err error
 	if p.Tags != nil {
@@ -118,17 +120,22 @@ func (p ListingPatch) normalize() (listingChanges, error) {
 		}
 		c.bio = &bio
 	}
-	if p.AttachmentURLs != nil {
-		if len(*p.AttachmentURLs) > 10 {
+	if p.AttachmentFileIDs != nil {
+		items, err := files.Resolve(ctx, tx, files.Binding{UserID: userID, Purpose: files.Portfolio}, *p.AttachmentFileIDs)
+		if errors.Is(err, files.ErrInvalid) {
 			return c, ErrListingAttachments
 		}
-		c.attachments, err = encodeListingItems(*p.AttachmentURLs, ErrListingAttachments, validHTTPURL)
 		if err != nil {
 			return c, err
 		}
+		raw, err := json.Marshal(items)
+		if err != nil {
+			return c, err
+		}
+		c.attachments = new(string(raw))
 	}
 	if p.TradingPreferences != nil {
-		c.preferences, err = encodeListingItems(*p.TradingPreferences, ErrListingPreferences, nil)
+		c.preferences, err = encodeListingItems(*p.TradingPreferences, ErrListingPreferences)
 		if err != nil {
 			return c, err
 		}
@@ -147,13 +154,6 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	if len(input.Availabilities) == 0 {
 		return Listing{}, ErrListingAvailability
 	}
-	changes, err := (ListingPatch{
-		Tags: &input.Tags, Bio: &input.Bio, AttachmentURLs: &input.AttachmentURLs,
-		TradingPreferences: &input.TradingPreferences, ExpectedHourlyRateCents: input.ExpectedHourlyRateCents,
-	}).normalize()
-	if err != nil {
-		return Listing{}, err
-	}
 	edits := make([]calendar.Edit, len(input.Availabilities))
 	for i := range input.Availabilities {
 		edits[i].After = &input.Availabilities[i]
@@ -164,9 +164,16 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 		return Listing{}, err
 	}
 	defer tx.Rollback()
+	changes, err := (ListingPatch{
+		Tags: &input.Tags, Bio: &input.Bio, AttachmentFileIDs: &input.AttachmentFileIDs,
+		TradingPreferences: &input.TradingPreferences, ExpectedHourlyRateCents: input.ExpectedHourlyRateCents,
+	}).normalize(ctx, tx, userID)
+	if err != nil {
+		return Listing{}, err
+	}
 	now := s.now()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO seller_listings (user_id, first_listed_at, updated_at, bio, attachment_urls, trading_preferences, expected_hourly_rate_cents)
+		INSERT INTO seller_listings (user_id, first_listed_at, updated_at, bio, attachments, trading_preferences, expected_hourly_rate_cents)
 		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING
 	`, userID, now.UnixMicro(), now.UnixMicro(), changes.bio, changes.attachments, changes.preferences, changes.rate)
 	if err != nil {
@@ -211,15 +218,15 @@ func (s *Service) GetListing(ctx context.Context, userID int64) (Listing, error)
 }
 
 func (s *Service) UpdateListing(ctx context.Context, userID int64, patch ListingPatch) (Listing, error) {
-	changes, err := patch.normalize()
-	if err != nil {
-		return Listing{}, err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Listing{}, err
 	}
 	defer tx.Rollback()
+	changes, err := patch.normalize(ctx, tx, userID)
+	if err != nil {
+		return Listing{}, err
+	}
 	if err := applyListingChanges(ctx, tx, userID, changes, s.now()); err != nil {
 		return Listing{}, err
 	}

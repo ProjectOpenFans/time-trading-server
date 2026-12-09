@@ -44,7 +44,7 @@ func requireLLMError(t *testing.T, response *httptest.ResponseRecorder, status i
 func withAPIConsoleSession(t *testing.T, check func(http.Handler, *http.Cookie)) {
 	t.Helper()
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
-		router, err := newHandler(t.Context(), db, false, true)
+		router, err := newHandler(t.Context(), db, false, true, nil)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func TestConsoleLLMAccessAndProvider(t *testing.T) {
 	t.Setenv("LLM_BASE_URL", provider.URL+"/v1")
 	t.Setenv("LLM_MODEL", "test-flash")
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
-		router, err := newHandler(t.Context(), db, false, false)
+		router, err := newHandler(t.Context(), db, false, false, nil)
 		if err != nil {
 			return err
 		}

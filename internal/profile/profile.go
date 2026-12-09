@@ -2,15 +2,14 @@ package profile
 
 import (
 	"errors"
-	"net/netip"
-	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"time-trading-server/internal/files"
 )
 
 var (
@@ -23,11 +22,11 @@ var (
 var handlePattern = regexp.MustCompile(`^[A-Za-z0-9]{3,10}$`)
 
 type Identity struct {
-	Handle   string `json:"handle"`
-	Nickname string `json:"nickname"`
-	Avatar   string `json:"avatar"`
-	Gender   string `json:"gender"`
-	City     string `json:"city"`
+	Handle       string  `json:"handle"`
+	Nickname     string  `json:"nickname"`
+	AvatarFileID *string `json:"avatar_file_id,omitempty"`
+	Gender       string  `json:"gender"`
+	City         string  `json:"city"`
 }
 
 func SupportedCities() []string {
@@ -41,6 +40,8 @@ func validGender(gender string) bool {
 type Profile struct {
 	UserID int64 `json:"user_id"`
 	Identity
+	Avatar      string       `json:"avatar"`
+	Attachments []files.File `json:"attachments"`
 	ListingFields
 	HasListed bool      `json:"has_listed"`
 	CreatedAt time.Time `json:"created_at"`
@@ -66,13 +67,13 @@ func (in Identity) normalize() (Identity, error) {
 		return Identity{}, err
 	}
 	in.Handle = handle
-	for _, field := range []*string{&in.Nickname, &in.Avatar, &in.Gender, &in.City} {
+	for _, field := range []*string{&in.Nickname, &in.Gender, &in.City} {
 		if hasForbiddenText(*field) {
 			return Identity{}, ErrInvalidRequest
 		}
 		*field = strings.TrimSpace(*field)
 	}
-	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || !validHTTPURL(in.Avatar) {
+	if in.Nickname == "" || utf8.RuneCountInString(in.Nickname) > 30 || (in.AvatarFileID != nil && !files.ValidIDs([]string{*in.AvatarFileID}, 1)) {
 		return Identity{}, ErrInvalidRequest
 	}
 	if !validGender(in.Gender) {
@@ -82,59 +83,4 @@ func (in Identity) normalize() (Identity, error) {
 		return Identity{}, ErrInvalidRequest
 	}
 	return in, nil
-}
-
-func validHTTPURL(value string) bool {
-	if len(value) > 2048 || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
-		return false
-	}
-	u, err := url.Parse(value)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
-		return false
-	}
-	if port := u.Port(); port != "" {
-		number, err := strconv.ParseUint(port, 10, 16)
-		if err != nil || number == 0 {
-			return false
-		}
-	}
-	host := u.Hostname()
-	if strings.HasPrefix(u.Host, "[") {
-		addr, err := netip.ParseAddr(host)
-		return err == nil && addr.Is6() && addr.Zone() == ""
-	}
-	host = strings.TrimSuffix(host, ".")
-	if host == "" || len(host) > 253 {
-		return false
-	}
-	for label := range strings.SplitSeq(host, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return false
-		}
-		for _, r := range label {
-			if r != '-' && !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
-				return false
-			}
-		}
-	}
-	if strings.Trim(host, "0123456789.") == "" {
-		return validNumericIPv4(host)
-	}
-	return true
-}
-
-func validNumericIPv4(host string) bool {
-	parts := strings.Split(host, ".")
-	if len(parts) > 4 {
-		return false
-	}
-	last := len(parts) - 1
-	for _, part := range parts[:last] {
-		if _, err := strconv.ParseUint(part, 0, 8); err != nil {
-			return false
-		}
-	}
-	remainingBits := 32 - 8*last
-	_, err := strconv.ParseUint(parts[last], 0, remainingBits)
-	return err == nil
 }

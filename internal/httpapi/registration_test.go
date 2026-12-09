@@ -21,7 +21,7 @@ func TestRegistrationRequiresCompleteProfile(t *testing.T) {
 		}
 		return authRequest(router, "POST", "register", string(raw), nil, "")
 	}
-	for _, field := range []string{"email", "password", "handle", "nickname", "avatar", "gender", "city"} {
+	for _, field := range []string{"email", "password", "handle", "nickname", "gender", "city"} {
 		t.Run("missing_"+field, func(t *testing.T) {
 			expectAuthError(t, send(t, func(body map[string]any) { delete(body, field) }), 400, "invalid_request")
 			expectRowCounts(t, db, 0, 0)

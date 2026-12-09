@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/testfixture"
 )
 
 func TestBuyConversationTargetAvatar(t *testing.T) {
-	h, _, _ := conversationRouter(t)
+	h, _, db := conversationRouter(t)
 	owner, _ := profileAccount(t, h, "avatar-buyer@example.test")
 	target, targetID := profileAccountWithHandle(t, h, "avatar-target@example.test", "MING")
 	detail, path := createOwnedConversation(t, h, conversation.BuyRequest, owner)
@@ -32,8 +33,11 @@ func TestBuyConversationTargetAvatar(t *testing.T) {
 
 	checkAvatar("")
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, directed, owner), 200)
-	checkAvatar("https://example.com/a.png")
-	updated := expectProfile(t, profileRequest(h, "PUT", ownProfilePath, secondProfileBody, target, ""), 200)
+	checkAvatar("/api/files/default-avatar")
+	if err := testfixture.ReadyFile(t.Context(), db, targetID, "avatar", "updated-avatar"); err != nil {
+		t.Fatal(err)
+	}
+	updated := expectProfile(t, profileRequest(h, "PUT", ownProfilePath, `{"handle":"MING","nickname":"小红","city":"北京","gender":"female","avatar_file_id":"updated-avatar"}`, target, ""), 200)
 	checkAvatar(updated.Avatar)
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, `{"target_user_id":null}`, owner), 200)
 	checkAvatar("")

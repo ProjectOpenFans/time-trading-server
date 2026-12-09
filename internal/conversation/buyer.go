@@ -157,7 +157,7 @@ func preserveManualEdits(change *buyrequest.EditorChanges, editor buyrequest.Edi
 	for name, set := range map[string]*bool{
 		"title": &draft.Title.Set, "details": &draft.Details.Set, "counterparty_requirements": &draft.CounterpartyRequirements.Set,
 		"meeting_mode": &draft.MeetingMode.Set, "location": &draft.Location.Set, "private_notes": &draft.PrivateNotes.Set,
-		"time_windows": &draft.TimeWindows.Set, "attachments": &draft.Attachments.Set,
+		"time_windows": &draft.TimeWindows.Set, "attachment_file_ids": &draft.AttachmentFileIDs.Set,
 		buyrequest.Rate: &price.HourlyRateCents.Set, buyrequest.Total: &price.ExpectedTotalPriceCents.Set, buyrequest.Duration: &price.DurationMinutes.Set,
 	} {
 		if fields[name] && *set {

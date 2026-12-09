@@ -25,7 +25,7 @@ func setupSeller(t *testing.T) (*Service, *sql.DB, Actor, int64) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	input := profile.Identity{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female", Avatar: "https://example.test/q.jpg"}
+	input := profile.Identity{Handle: "QIU", Nickname: "小邱", City: "杭州", Gender: "female"}
 	if err := profile.CreateInTx(t.Context(), tx, actor.UserID, input, time.Now()); err != nil {
 		t.Fatal(err)
 	}

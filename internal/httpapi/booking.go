@@ -14,7 +14,6 @@ import (
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
-	"time-trading-server/internal/contract"
 )
 
 type bookingHandlers struct {
@@ -193,14 +192,14 @@ type revisionField struct {
 }
 
 type versionFields struct {
-	Title       string                `json:"title"`
-	Details     string                `json:"details"`
-	StartAt     string                `json:"start_at"`
-	EndAt       string                `json:"end_at"`
-	Rate        int64                 `json:"hourly_rate_cents"`
-	MeetingMode string                `json:"meeting_mode"`
-	Location    json.RawMessage       `json:"location"`
-	Attachments []contract.Attachment `json:"attachments"`
+	Title             string          `json:"title"`
+	Details           string          `json:"details"`
+	StartAt           string          `json:"start_at"`
+	EndAt             string          `json:"end_at"`
+	Rate              int64           `json:"hourly_rate_cents"`
+	MeetingMode       string          `json:"meeting_mode"`
+	Location          json.RawMessage `json:"location"`
+	AttachmentFileIDs []string        `json:"attachment_file_ids"`
 }
 
 func (h bookingHandlers) propose(c *gin.Context) {
@@ -225,7 +224,7 @@ func (h bookingHandlers) propose(c *gin.Context) {
 		writeBookingError(c, booking.ErrInvalidRequest)
 		return
 	}
-	terms := booking.VersionInput{Slot: calendar.Slot{StartAt: start, EndAt: end}, Title: f.Title, Details: f.Details, HourlyRateCents: f.Rate, MeetingMode: f.MeetingMode, Location: location, Attachments: f.Attachments}
+	terms := booking.VersionInput{Slot: calendar.Slot{StartAt: start, EndAt: end}, Title: f.Title, Details: f.Details, HourlyRateCents: f.Rate, MeetingMode: f.MeetingMode, Location: location, AttachmentFileIDs: f.AttachmentFileIDs}
 	actor := c.MustGet(authenticatedUser).(auth.User)
 	b, err := h.service.Propose(c.Request.Context(), actor.ID, id, req.Revision, req.Base, terms)
 	bookingResult(c, b, actor.ID, http.StatusCreated, err)

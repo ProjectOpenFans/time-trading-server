@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"time-trading-server/internal/contract"
+	"time-trading-server/internal/testfixture"
 )
 
 func TestContractVersionsFreezeFullTermsAndSignatures(t *testing.T) {
@@ -18,7 +18,10 @@ func TestContractVersionsFreezeFullTermsAndSignatures(t *testing.T) {
 	terms.Details = "约定在一号门集合"
 	terms.MeetingMode = "offline"
 	terms.Location = new("一号门")
-	terms.Attachments = []contract.Attachment{{Name: "路线", URL: "https://example.org/map", SizeBytes: new(int64(72))}}
+	if err := testfixture.ReadyFile(t.Context(), f.db, 2, "trade", "seller-map"); err != nil {
+		t.Fatal(err)
+	}
+	terms.AttachmentFileIDs = []string{"seller-map"}
 	b, err := f.Propose(t.Context(), 2, b.ID, b.Version, 1, terms)
 	if err != nil {
 		t.Fatal(err)

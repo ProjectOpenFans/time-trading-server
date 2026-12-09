@@ -18,6 +18,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/uitheme"
 )
@@ -34,8 +35,8 @@ type pageData struct {
 	Conversations []conversationExample
 }
 
-func Enable(ctx context.Context, db *sql.DB, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service) error {
-	examples, err := seedTestData(ctx, db, accounts, profiles, calendars, bookings, requests, conversations)
+func Enable(ctx context.Context, db *sql.DB, router *gin.Engine, accounts *auth.Service, profiles *profile.Service, calendars *calendar.Service, bookings *booking.Service, requests *buyrequest.Service, conversations *conversation.Service, store *files.COS) error {
+	examples, err := seedTestData(ctx, db, accounts, profiles, calendars, bookings, requests, conversations, store)
 	if err != nil {
 		return fmt.Errorf("seed in-memory database: %w", err)
 	}
@@ -80,7 +81,7 @@ func registerPage(router *gin.Engine, examples pageData, chats *conversation.Ser
 		c.Header("Cache-Control", "no-store")
 		http.ServeContent(c.Writer, c.Request, "index.html", time.Time{}, bytes.NewReader(rendered.Bytes()))
 	})
-	for _, name := range []string{"app.css", "app.js", "llm.js", "conversation.js", "trade-room.js", "booking.js"} {
+	for _, name := range []string{"app.css", "app.js", "files.js", "llm.js", "conversation.js", "trade-room.js", "booking.js"} {
 		router.StaticFileFS("/api-console/"+name, "web/"+name, http.FS(webFiles))
 	}
 	router.StaticFileFS("/api-console/theme.css", "theme.css", http.FS(uitheme.Files))

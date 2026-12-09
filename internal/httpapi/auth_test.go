@@ -22,7 +22,7 @@ import (
 
 const signInFields = `"email":" User@Example.com ","password":"a test passphrase"`
 const signInBody = `{` + signInFields + `}`
-const signUpBody = `{` + signInFields + `,"handle":"MING","nickname":"小明","city":"上海","gender":"male","avatar":"https://example.com/a.png"}`
+const signUpBody = `{` + signInFields + `,"handle":"MING","nickname":"小明","city":"上海","gender":"male"}`
 
 func registrationBody(email, handle string) string {
 	body := strings.Replace(signUpBody, `" User@Example.com "`, strconv.Quote(email), 1)

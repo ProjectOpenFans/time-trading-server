@@ -64,6 +64,7 @@
             "hourly_rate_cents": 6000,
             "meeting_mode": "online",
             "location": null,
+            "attachment_file_ids": [],
             "attachments": [],
             "duration_minutes": 60,
             "total_price_cents": 6000
@@ -84,6 +85,7 @@
       "hourly_rate_cents": 6000,
       "meeting_mode": "online",
       "location": null,
+      "attachment_file_ids": [],
       "attachments": [],
       "duration_minutes": 60,
       "total_price_cents": 6000

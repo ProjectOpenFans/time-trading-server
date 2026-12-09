@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-	"time-trading-server/internal/contract"
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/sqlite"
@@ -507,7 +506,7 @@ func (f *bookingFixture) AddOffer(ctx context.Context, actor, id, revision int64
 	if minutes > 0 {
 		rate = terms.PriceCents * 60 / minutes
 	}
-	return f.Propose(ctx, actor, id, revision, version, VersionInput{Slot: terms.Slot, Title: terms.Title, Details: "讨论约定主题", MeetingMode: "online", HourlyRateCents: rate, Attachments: []contract.Attachment{}})
+	return f.Propose(ctx, actor, id, revision, version, VersionInput{Slot: terms.Slot, Title: terms.Title, Details: "讨论约定主题", MeetingMode: "online", HourlyRateCents: rate, AttachmentFileIDs: []string{}})
 }
 
 func sameBookingFacts(a, b Booking) bool {

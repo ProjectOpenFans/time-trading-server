@@ -40,6 +40,16 @@
             </div>
           </div>
         </details>
+        <details id="file-panel" class="surface-details">
+          <summary>文件上传与读取</summary>
+          <div class="details-body">
+            <label>文件用途<select id="file-purpose"><option value="avatar">头像</option><option value="portfolio">上架作品</option><option value="trade">交易附件</option></select></label>
+            <label>求购草稿 ID（游客必填）<input id="file-draft" inputmode="numeric"></label>
+            <label>本地文件<input type="file" id="file-picker"></label>
+            <button type="button" id="file-upload">上传并读取</button>
+            <div id="file-result" aria-live="polite"></div>
+          </div>
+        </details>
         <label>选择接口
           <select id="operation">
             <optgroup label="服务与账号">
@@ -52,15 +62,15 @@
             <optgroup label="资料与用户">
               <option data-route="GET /api/handles/availability" data-fields="handle">检查公开 ID 是否可用</option>
               <option data-route="GET /api/profile">查看我的资料</option>
-              <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar">保存基础资料</option>
+              <option data-route="PUT /api/profile" data-fields="handle nickname city gender avatar_file_id profile_photo">保存基础资料</option>
               <option data-route="GET /api/users" data-fields="sort min_hourly_rate_cents max_hourly_rate_cents filter_city filter_gender limit cursor">发现页人卡与全站七天统计</option>
               <option data-route="GET /api/users/search" data-fields="query">搜索已上架用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
             </optgroup>
             <optgroup label="我的上架">
-              <option data-route="POST /api/listing" data-fields="listing_create">首次上架</option>
+              <option data-route="POST /api/listing" data-fields="listing_create portfolio_files">首次上架</option>
               <option data-route="GET /api/listing">查看上架资料</option>
-              <option data-route="PATCH /api/listing" data-fields="listing_patch">更新上架资料</option>
+              <option data-route="PATCH /api/listing" data-fields="listing_patch portfolio_files">更新上架资料</option>
             </optgroup>
             <optgroup label="日历与开放时段">
               <option data-route="GET /api/calendar" data-fields="from to">查看我的日历</option>
@@ -71,10 +81,10 @@
               <option data-route="PUT /api/calendar/date-overrides" data-fields="start_at end_at state">设置指定日期的开放状态</option>
             </optgroup>
             <optgroup label="买入委托">
-              <option data-route="POST /api/buy-requests" data-fields="draft_create">创建委托草稿</option>
+              <option data-route="POST /api/buy-requests" data-fields="draft_create trade_files">创建委托草稿</option>
               <option data-route="GET /api/buy-requests" data-fields="request_status limit cursor">我的委托列表</option>
               <option data-route="GET /api/buy-requests/:id">查看委托详情</option>
-              <option data-route="PATCH /api/buy-requests/:id" data-fields="draft_patch">编辑委托草稿</option>
+              <option data-route="PATCH /api/buy-requests/:id" data-fields="draft_patch trade_files">编辑委托草稿</option>
               <option data-route="POST /api/buy-requests/:id/publish">发布委托</option>
               <option data-route="DELETE /api/buy-requests/:id">删除委托草稿</option>
             </optgroup>
@@ -88,7 +98,7 @@
               <option data-route="POST /api/bookings" data-fields="buy_request_id seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">交易详情、合同版本与操作</option>
-              <option data-route="POST /api/bookings/:bookingId/contract-versions" data-fields="expected_revision base_version_no terms">发出合同新版</option>
+              <option data-route="POST /api/bookings/:bookingId/contract-versions" data-fields="expected_revision base_version_no terms trade_files">发出合同新版</option>
               <option data-route="POST /api/bookings/:bookingId/contract-versions/:versionNo/accept" data-fields="expected_revision">接受当前版本（双方同意后锁定时段）</option>
               <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_revision">买家模拟付款成功</option>
               <option data-route="POST /api/bookings/:bookingId/cancel" data-fields="expected_revision">取消交易</option>
@@ -124,7 +134,7 @@
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="register_handle" pattern="(?=.*[A-Za-z])[A-Za-z0-9]{3,10}" autocomplete="off" required></label>
           <label>密码<input name="register_password" type="password" autocomplete="new-password" minlength="8" required></label>
           <label>昵称<input name="register_nickname" autocomplete="off" required></label>
-          <label>头像 URL<input name="register_avatar" type="url" autocomplete="off" required></label>
+          <label>头像（可选，最多 5 MiB）<input name="register_avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>
           <label>性别<select name="register_gender" autocomplete="off" required><option value="">请选择</option><option value="male">男</option><option value="female">女</option></select></label>
           <label>城市<select name="register_city" autocomplete="off" required><option value="">请选择</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
           <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
@@ -178,7 +188,10 @@
           <label>昵称<input name="nickname" value="测试用户"></label>
           <label>城市<select name="city" required>{{range .Cities}}<option value="{{.}}"{{if eq . "上海"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
           <label>性别<select name="gender"><option value="male">男</option><option value="female">女</option></select></label>
-          <label class="wide">头像 URL<input name="avatar" value="https://example.com/avatar.png"></label>
+          <label>头像文件 ID（留空使用默认头像）<input name="avatar_file_id"></label>
+          <label>选择新头像<input name="profile_photo" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <label>添加作品文件<input name="portfolio_files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"></label>
+          <label>添加交易附件<input name="trade_files" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf"></label>
           <label>角色<select name="role"><option value="">全部</option><option value="buyer">买方</option><option value="seller">卖方</option></select></label>
           <label>状态<select name="status"><option value="">全部</option><option value="negotiating">谈判中</option><option value="awaiting_payment">等付款</option><option value="paid">已成交</option><option value="cancelled">已取消</option><option value="completed">已完成</option><option value="disputed">争议中</option><option value="settled">已结算</option></select></label>
           <label>发现页排序<select name="sort"><option value="default">综合</option><option value="available_today">今天有空</option><option value="newly_listed">刚上架</option><option value="minutes_7d_desc">时间最多</option><option value="hourly_rate_asc">价格最低</option><option value="hourly_rate_desc">价格最高</option></select></label>
@@ -262,6 +275,7 @@
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>
       <div id="edit-availabilities" class="example-buttons" role="group" aria-label="编辑开放时段"></div>
       <div id="bound-bookings" class="example-buttons" role="group" aria-label="查看关联交易"></div>
+      <div id="business-files"></div>
       <div id="buy-request-links" class="example-buttons" role="group" aria-label="查看我的委托"></div>
     </section>
   </main>

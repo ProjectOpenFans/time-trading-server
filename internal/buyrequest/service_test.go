@@ -27,8 +27,8 @@ func newRequestService(t *testing.T) (*Service, time.Time) {
 	t.Cleanup(func() { db.Close() })
 	_, err = db.ExecContext(t.Context(), `INSERT INTO users (id,email,password_hash,created_at,updated_at)
 		VALUES (1,'buyer','hash',0,0),(2,'seller','hash',0,0),(3,'other','hash',0,0);
-		INSERT INTO profiles (user_id,handle,nickname,city,gender,avatar,created_at,updated_at)
-		VALUES (2,'SELLER','seller','上海','female','avatar',0,0),(3,'OTHER','other','上海','male','avatar',0,0);
+		INSERT INTO profiles (user_id,handle,nickname,city,gender,created_at,updated_at)
+		VALUES (2,'SELLER','seller','上海','female',0,0),(3,'OTHER','other','上海','male',0,0);
 		INSERT INTO seller_listings (user_id,first_listed_at,updated_at,expected_hourly_rate_cents) VALUES (2,0,0,30000);
 		INSERT INTO listing_tags (user_id,position,tag) VALUES (2,0,'摄影')`)
 	if err != nil {

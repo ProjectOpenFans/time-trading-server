@@ -195,7 +195,11 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 			if err != nil {
 				return savedMessage{}, err
 			}
-			if _, err = input.DraftContext.terms(d); err != nil {
+			terms, err := input.DraftContext.terms(d)
+			if err != nil {
+				return savedMessage{}, err
+			}
+			if err = terms.ResolveFiles(ctx, tx, actor.UserID, d.ID); err != nil {
 				return savedMessage{}, err
 			}
 		}

@@ -4,28 +4,30 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"time"
 
 	"time-trading-server/internal/calendar"
-	"time-trading-server/internal/contract"
+	"time-trading-server/internal/files"
 )
 
 type VersionInput struct {
 	calendar.Slot
-	Title           string                `json:"title"`
-	Details         string                `json:"details"`
-	HourlyRateCents int64                 `json:"hourly_rate_cents"`
-	MeetingMode     string                `json:"meeting_mode"`
-	Location        *string               `json:"location"`
-	Attachments     []contract.Attachment `json:"attachments"`
+	Title             string   `json:"title"`
+	Details           string   `json:"details"`
+	HourlyRateCents   int64    `json:"hourly_rate_cents"`
+	MeetingMode       string   `json:"meeting_mode"`
+	Location          *string  `json:"location"`
+	AttachmentFileIDs []string `json:"attachment_file_ids"`
 }
 
 type ContractTerms struct {
 	VersionInput
-	DurationMinutes int64 `json:"duration_minutes"`
-	TotalPriceCents int64 `json:"total_price_cents"`
+	Attachments     []files.File `json:"attachments"`
+	DurationMinutes int64        `json:"duration_minutes"`
+	TotalPriceCents int64        `json:"total_price_cents"`
 }
 
 type Signatures struct {
@@ -56,13 +58,8 @@ func (in VersionInput) normalize() (ContractTerms, error) {
 	}
 	in.Title, in.Slot = terms.Title, terms.Slot
 	in.Details = strings.TrimSpace(in.Details)
-	if in.Details == "" || in.Attachments == nil || len(in.Attachments) > 9 {
+	if in.Details == "" || in.AttachmentFileIDs == nil || !files.ValidIDs(in.AttachmentFileIDs, 9) {
 		return ContractTerms{}, ErrInvalidRequest
-	}
-	for _, a := range in.Attachments {
-		if !a.Valid() {
-			return ContractTerms{}, ErrInvalidRequest
-		}
 	}
 	switch in.MeetingMode {
 	case "online":
@@ -77,7 +74,16 @@ func (in VersionInput) normalize() (ContractTerms, error) {
 	default:
 		return ContractTerms{}, ErrInvalidRequest
 	}
-	return ContractTerms{VersionInput: in, DurationMinutes: minutes, TotalPriceCents: terms.PriceCents}, nil
+	return ContractTerms{VersionInput: in, Attachments: []files.File{}, DurationMinutes: minutes, TotalPriceCents: terms.PriceCents}, nil
+}
+
+func (t *ContractTerms) ResolveFiles(ctx context.Context, q files.Reader, actor, bookingID int64) error {
+	items, err := files.Resolve(ctx, q, files.Binding{UserID: actor, Purpose: files.Trade, BookingID: bookingID}, t.AttachmentFileIDs)
+	if errors.Is(err, files.ErrInvalid) {
+		return ErrInvalidRequest
+	}
+	t.Attachments = items
+	return err
 }
 
 func (s *Service) Propose(ctx context.Context, actor, id, revision int64, base int, in VersionInput) (Booking, error) {
@@ -95,6 +101,9 @@ func (s *Service) Propose(ctx context.Context, actor, id, revision int64, base i
 		remaining := b.contract().RemainingProposals
 		if (role == Buyer && remaining.Buyer == 0) || (role == Seller && remaining.Seller == 0) {
 			return ErrOfferLimitReached
+		}
+		if err := terms.ResolveFiles(ctx, conn, actor, id); err != nil {
+			return err
 		}
 		if reflect.DeepEqual(terms, b.current().Terms) {
 			return ErrOfferUnchanged

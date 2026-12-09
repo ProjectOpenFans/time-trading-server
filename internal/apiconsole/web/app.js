@@ -1,3 +1,4 @@
+import {displayFile, fileRequest, setupFilePanel, uploadFile} from "./files.js";
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
 import {clientID, showConversation} from "./conversation.js";
@@ -28,6 +29,7 @@ const listingPath = "/api/listing";
 const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch"]);
 const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
 let registrationStep = "";
+setupFilePanel();
 let sellerSessionID = "";
 let savingSeller = false;
 let leftSellerPage = false;
@@ -35,6 +37,7 @@ const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
 function resetPreview(requestLabel, status, keepPanel) {
+  document.getElementById("business-files").replaceChildren();
   lastRequest.textContent = requestLabel;
   statusOutput.textContent = status;
   statusOutput.dataset.state = "pending";
@@ -225,7 +228,7 @@ field("draft_create").value = JSON.stringify({
   time_windows: [{start_at: defaultTime(2, 10) + ":00+08:00", end_at: defaultTime(2, 13) + ":00+08:00"}],
   meeting_mode: "offline",
   location: "西湖附近",
-  attachments: [],
+  attachment_file_ids: [],
   private_notes: ""
 }, null, 2);
 
@@ -417,6 +420,7 @@ function buildRequest(method, pattern, names) {
     field("client_message_id").value = clientID();
   }
   for (const name of names) {
+    if (field(name).type === "file" || (name === "avatar_file_id" && !field(name).value)) continue;
     if (method === "GET") {
       const value = field(name).type === "datetime-local" ? readValue(name) : field(name).value;
       const queryName = {booking_group: "group", request_group: "group", booking_sort: "sort", request_sort: "sort", request_status: "status", scene_filter: "scene", filter_city: "city", filter_gender: "gender"}[name] ?? name;
@@ -568,6 +572,7 @@ function applyResponse(method, pattern, data) {
     identity.textContent = "当前未登录";
   }
   if ([registrationPath, "/api/auth/login", "/api/auth/logout"].includes(pattern)) {
+    document.getElementById("file-result").replaceChildren();
     sentDrafts.clear();
     clearRoomInput();
     resetListingForms();
@@ -577,7 +582,7 @@ function applyResponse(method, pattern, data) {
   if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar);
   if (pattern === "/api/profile" && data?.profile) {
     const profile = data.profile;
-    for (const name of ["handle", "nickname", "city", "gender", "avatar"]) {
+    for (const name of ["handle", "nickname", "city", "gender", "avatar_file_id"]) {
       field(name).value = profile[name] ?? "";
     }
   }
@@ -585,7 +590,7 @@ function applyResponse(method, pattern, data) {
   if (data?.booking) {
     const b = data.booking;
     const version = b.contract.versions.at(-1);
-    const {duration_minutes, total_price_cents, ...terms} = version.terms;
+    const {attachments, duration_minutes, total_price_cents, ...terms} = version.terms;
     const id = JSON.stringify(b.id);
     if (latestContract?.id === id && latestContract.role === b.role &&
         BigInt(JSON.stringify(b.revision)) < BigInt(JSON.stringify(latestContract.revision))) return;
@@ -628,6 +633,28 @@ function applyResponse(method, pattern, data) {
   if (data && "next_cursor" in data) setNextCursor(data.next_cursor);
 }
 
+async function saveFileBinding(method, path, body) {
+  const {data: saved, status} = await fileRequest(path, method, body);
+  lastRequest.textContent = method + " " + path;
+  requestBody.textContent = JSON.stringify(body, null, 2);
+  requestDetail.hidden = false;
+  statusOutput.textContent = "HTTP " + status;
+  responseBody.textContent = JSON.stringify(saved, null, 2);
+  return saved;
+}
+
+async function appendFiles(body, picked, purpose, draftID, currentPath, currentField) {
+  if (!picked.length) return;
+  let ids = body.attachment_file_ids;
+  if (ids === undefined && currentPath) {
+    const {data: current} = await fileRequest(currentPath);
+    ids = current[currentField].attachments.map(file => file.file_id);
+  }
+  const all = [...(ids ?? [])];
+  for (const file of picked) all.push((await uploadFile(file, purpose, draftID)).file_id);
+  body.attachment_file_ids = all;
+}
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if (controls.disabled) return;
@@ -658,6 +685,16 @@ form.addEventListener("submit", async event => {
       request = buildRequest(method, pattern, names);
     }
     const { path, body } = request;
+    const registerPhoto = pattern === registrationPath ? field("register_avatar").files[0] : null;
+    const tradeFiles = names.includes("trade_files") ? [...field("trade_files").files] : [];
+    const portfolioFiles = names.includes("portfolio_files") ? [...field("portfolio_files").files] : [];
+    if (pattern === "/api/profile" && method === "PUT" && field("profile_photo").files[0]) {
+      body.avatar_file_id = (await uploadFile(field("profile_photo").files[0], "avatar")).file_id;
+      field("avatar_file_id").value = body.avatar_file_id;
+    }
+    if (portfolioFiles.length) await appendFiles(body, portfolioFiles, "portfolio", "", method === "PATCH" ? path : "", "listing");
+    if (tradeFiles.length && pattern.endsWith("/contract-versions")) await appendFiles(body.terms, tradeFiles, "trade");
+    if (tradeFiles.length && method === "PATCH") await appendFiles(body, tradeFiles, "trade", field("id").value, path, "buy_request");
     if (body?.client_message_id && latestContract?.room === field("conversationId").value) {
       const key = latestContract.room + "/" + body.client_message_id;
       if (!sentDrafts.has(key)) {
@@ -704,6 +741,38 @@ form.addEventListener("submit", async event => {
       if (pattern.endsWith("/contract-versions") && method === "POST") field("terms").dataset.published = "true";
       if (pattern === llmPath) llmForm.receive(body, data);
       else applyResponse(method, pattern, data);
+      if (registerPhoto) {
+        const {handle, nickname, city, gender} = body;
+        try {
+          const avatar = await uploadFile(registerPhoto, "avatar");
+          data = await saveFileBinding("PUT", "/api/profile", {handle, nickname, city, gender, avatar_file_id: avatar.file_id});
+          applyResponse("PUT", "/api/profile", data);
+        } catch (error) {
+          throw new Error("账号已注册。可在保存基础资料中重试头像。 " + error.message);
+        }
+      }
+      if (tradeFiles.length && pattern === "/api/buy-requests" && method === "POST") {
+        const id = JSON.stringify(data.buy_request.id);
+        const patch = {attachment_file_ids: data.buy_request.attachments.map(file => file.file_id)};
+        try {
+          await appendFiles(patch, tradeFiles, "trade", id);
+          data = await saveFileBinding("PATCH", "/api/buy-requests/" + id, patch);
+        } catch (error) {
+          throw new Error("草稿 #" + id + " 已创建，可在编辑委托草稿中重试附件。 " + error.message);
+        }
+      }
+      const businessFiles = document.getElementById("business-files");
+      if (data?.profile?.avatar) {
+        const image = document.createElement("img");
+        image.src = data.profile.avatar;
+        image.alt = data.profile.nickname + "的头像";
+        image.width = 96;
+        businessFiles.append(image);
+      }
+      for (const file of (data?.profile ?? data?.listing ?? data?.buy_request)?.attachments ?? []) {
+        displayFile(businessFiles, file);
+      }
+      for (const name of names) if (field(name).type === "file") field(name).value = "";
       if (deletingConversation) conversationExamples.querySelector('[data-example-conversation="' + path.split("/").at(-1) + '"]')?.remove();
       if (method === "DELETE" && pattern === "/api/buy-requests/:id") {
         await refreshConversationExamples().catch(error => console.error("刷新示例会话失败", error));

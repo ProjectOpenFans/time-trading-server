@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/testfixture"
 	tm "time-trading-server/internal/trademanagement"
 )
 
@@ -26,6 +27,9 @@ func tradeGet[T any](t *testing.T, h http.Handler, who *http.Cookie, path string
 func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 	h, db := bookingConsoleRouter(t)
 	buyer, buyerID := profileAccount(t, h, "trade-buyer@example.test")
+	if err := testfixture.ReadyFile(t.Context(), db, buyerID, "trade", "intro"); err != nil {
+		t.Fatal(err)
+	}
 	seller, sellerID := profileAccount(t, h, "trade-seller@example.test")
 	outsider, _ := profileAccount(t, h, "trade-other@example.test")
 	enableTestCalendar(t, h, seller)
@@ -42,7 +46,7 @@ func TestTradeManagementPublishedContractAndPaidHistory(t *testing.T) {
 	payload := fmt.Sprintf(`{"buy_request_id":%d,"seller_id":%d,"start_at":%q,"end_at":%q,"price_cents":135000,"title":"和创业者聊 90 分钟"}`, draft.ID, sellerID, start.Format(time.RFC3339), slot.EndAt.Format(time.RFC3339))
 	expectAuthError(t, profileRequest(h, "POST", bookingsPath, "{"+strings.SplitN(payload, ",", 2)[1], buyer, ""), 400, "invalid_request")
 	expectAuthError(t, profileRequest(h, "POST", bookingsPath, payload, buyer, ""), 404, "booking_not_found")
-	readBuyRequest(t, callBuyRequest(h, "PATCH", id, `{"expected_total_price_cents":120000,"duration_minutes":90,"counterparty_requirements":"有创业经验","private_notes":"只告诉经纪人","attachments":[{"name":"简介.pdf","url":"https://example.test/intro.pdf","size_bytes":123}]}`, buyer), 200)
+	readBuyRequest(t, callBuyRequest(h, "PATCH", id, `{"expected_total_price_cents":120000,"duration_minutes":90,"counterparty_requirements":"有创业经验","private_notes":"只告诉经纪人","attachment_file_ids":["intro"]}`, buyer), 200)
 	readBuyRequest(t, callBuyRequest(h, "POST", id+"/publish", "", buyer), 200)
 	for _, who := range []*http.Cookie{seller, outsider} {
 		expectAuthError(t, profileRequest(h, "GET", managementPath+path, "", who, ""), 404, "buy_request_not_found")

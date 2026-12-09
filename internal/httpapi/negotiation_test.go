@@ -8,11 +8,15 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/testfixture"
 )
 
 func TestNegotiationMessageDraftContract(t *testing.T) {
-	h, _ := bookingConsoleRouter(t)
-	buyer, _ := profileAccount(t, h, "room-buyer@example.test")
+	h, db := bookingConsoleRouter(t)
+	buyer, buyerID := profileAccount(t, h, "room-buyer@example.test")
+	if err := testfixture.ReadyFile(t.Context(), db, buyerID, "trade", "private-file"); err != nil {
+		t.Fatal(err)
+	}
 	seller, sellerID := profileAccount(t, h, "room-seller@example.test")
 	b := negotiateTestBooking(t, h, buyer, seller, sellerID)
 	bookingPath := fmt.Sprintf("%s/%d", bookingsPath, b.ID)
@@ -37,9 +41,9 @@ func TestNegotiationMessageDraftContract(t *testing.T) {
 	for _, context := range []string{`{}`, `{"base_version_no":1}`, `{"base_version_no":1,"changes":{"total_price_cents":50}}`, `{"base_version_no":1,"changes":{"title":null}}`, `{"base_version_no":1,"changes":{"location":"甲"}}`, `{"base_version_no":1,"changes":{},"extra":1}`} {
 		expectAuthError(t, chatRequest(h, "POST", path+"/messages", input("bad", context), buyer), 400, "invalid_request")
 	}
-	raw := `{"base_version_no":1,"changes":{"title":"仅我可见","attachments":[{"name":"a","url":"https://example.test/a","size_bytes":0}]}}`
+	raw := `{"base_version_no":1,"changes":{"title":"仅我可见","attachment_file_ids":["private-file"]}}`
 	first := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", input("msg", raw), buyer), 200)
-	swapped := `{"changes":{"attachments":[{"size_bytes":0,"url":"https://example.test/a","name":"a"}],"title":"仅我可见"},"base_version_no":1}`
+	swapped := `{"changes":{"attachment_file_ids":["private-file"],"title":"仅我可见"},"base_version_no":1}`
 	replay := chatJSON[conversation.SendResult](t, chatRequest(h, "POST", path+"/messages", input("msg", swapped), buyer), 200)
 	if replay.Message.ID != first.Message.ID || first.Reply != nil {
 		t.Fatal(first, replay)

@@ -25,7 +25,7 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 	var firstListed, updated int64
 	var attachments, preferences []byte
 	err := tx.QueryRowContext(ctx, `
-		SELECT bio, attachment_urls, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at
+		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at
 		FROM seller_listings WHERE user_id=?
 	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -36,7 +36,7 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 	}
 	l.FirstListedAt = time.UnixMicro(firstListed).UTC()
 	l.UpdatedAt = time.UnixMicro(updated).UTC()
-	if err := json.Unmarshal(attachments, &l.AttachmentURLs); err != nil {
+	if err := json.Unmarshal(attachments, &l.Attachments); err != nil {
 		return Listing{}, err
 	}
 	if err := json.Unmarshal(preferences, &l.TradingPreferences); err != nil {
@@ -47,12 +47,12 @@ func readListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error)
 }
 
 func applyListingChanges(ctx context.Context, tx *sql.Tx, userID int64, changes listingChanges, now time.Time) error {
-	var bio, urls string
+	var bio, attachments string
 	var rate int64
 	err := tx.QueryRowContext(ctx, `
 		UPDATE seller_listings SET trading_preferences=coalesce(?, trading_preferences), updated_at=max(updated_at, ?)
-		WHERE user_id=? RETURNING bio, attachment_urls, expected_hourly_rate_cents
-	`, changes.preferences, now.UnixMicro(), userID).Scan(&bio, &urls, &rate)
+		WHERE user_id=? RETURNING bio, attachments, expected_hourly_rate_cents
+	`, changes.preferences, now.UnixMicro(), userID).Scan(&bio, &attachments, &rate)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrListingRequired
 	}
@@ -60,10 +60,10 @@ func applyListingChanges(ctx context.Context, tx *sql.Tx, userID int64, changes 
 		return err
 	}
 	publicChanged := changes.bio != nil && *changes.bio != bio ||
-		changes.attachments != nil && *changes.attachments != urls ||
+		changes.attachments != nil && *changes.attachments != attachments ||
 		changes.rate != nil && *changes.rate != rate
 	if publicChanged {
-		_, err := tx.ExecContext(ctx, `UPDATE seller_listings SET bio=coalesce(?, bio), attachment_urls=coalesce(?, attachment_urls),
+		_, err := tx.ExecContext(ctx, `UPDATE seller_listings SET bio=coalesce(?, bio), attachments=coalesce(?, attachments),
 			expected_hourly_rate_cents=coalesce(?, expected_hourly_rate_cents) WHERE user_id=?`, changes.bio, changes.attachments, changes.rate, userID)
 		if err != nil {
 			return err

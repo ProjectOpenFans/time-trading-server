@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,9 @@ func prepareNegotiation(ctx context.Context, runtime *agent.Runtime, actor Actor
 	if err != nil {
 		return nil, ErrRetrySuperseded
 	}
+	if err := terms.ResolveFiles(ctx, state.service.db, actor.UserID, b.ID); err != nil {
+		return nil, err
+	}
 	facts, err := json.Marshal(map[string]any{
 		"booking_id": b.ID, "role": b.Role, "status": b.Status, "buyer": b.Buyer, "seller": b.Seller,
 		"contract": b.Contract, "private_draft": terms, "next_deadline": b.NextDeadline, "waiting_for": b.WaitingFor,
@@ -99,7 +103,16 @@ func prepareNegotiation(ctx context.Context, runtime *agent.Runtime, actor Actor
 		if err != nil {
 			return nil, agent.ErrInvalidOutput
 		}
-		if !reflect.DeepEqual(terms, proposed) {
+		for _, fileID := range proposed.AttachmentFileIDs {
+			allowed := slices.Contains(terms.AttachmentFileIDs, fileID)
+			for _, v := range b.Contract.Versions {
+				allowed = allowed || slices.Contains(v.Terms.AttachmentFileIDs, fileID)
+			}
+			if !allowed {
+				return nil, agent.ErrInvalidOutput
+			}
+		}
+		if !reflect.DeepEqual(terms.VersionInput, proposed.VersionInput) {
 			card, err := makeCard(draftPatch, DraftContext{BaseVersionNo: b.Contract.CurrentVersionNo, Changes: out.Changes})
 			if err != nil {
 				return nil, err

@@ -7,7 +7,7 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
-	"time-trading-server/internal/contract"
+	"time-trading-server/internal/testfixture"
 )
 
 func TestMatchingDecisionIsAtomicAcrossBookings(t *testing.T) {
@@ -49,14 +49,20 @@ func TestMatchingDecisionIsAtomicAcrossBookings(t *testing.T) {
 func TestRebookingCopiesFinalTermsDeduplicatesAndRemembersDeletion(t *testing.T) {
 	f := newTrades(t)
 	ctx := t.Context()
-	id := f.publish(t, nil, f.slot)
+	if err := testfixture.ReadyFile(ctx, f.db, 1, "trade", "buyer-brief"); err != nil {
+		t.Fatal(err)
+	}
+	id := f.publish(t, nil, f.slot, "buyer-brief")
 	b := f.create(t, id, 2, nil)
 	terms := b.Versions[0].Terms.VersionInput
 	terms.MeetingMode = "offline"
 	terms.Location = new("一号门")
 	terms.Title = "新的标题"
 	terms.Details = "已签署的详情"
-	terms.Attachments = []contract.Attachment{{Name: "地图", URL: "https://example.org/map", SizeBytes: new(int64(15))}}
+	if err := testfixture.ReadyFile(t.Context(), f.db, 2, "trade", "seller-map"); err != nil {
+		t.Fatal(err)
+	}
+	terms.AttachmentFileIDs = []string{"seller-map", "buyer-brief"}
 	b, err := f.bookings.Propose(ctx, 2, b.ID, b.Version, 1, terms)
 	if err != nil {
 		t.Fatal(err)
@@ -97,8 +103,20 @@ func TestRebookingCopiesFinalTermsDeduplicatesAndRemembersDeletion(t *testing.T)
 	}
 	owner := buyrequest.Owner{UserID: 1}
 	draft, err := f.requests.Get(ctx, owner, ids[0])
-	if err != nil || draft.Status != "draft" || *draft.TargetUserID != 2 || draft.Title != terms.Title || draft.Details != terms.Details || draft.Location != *terms.Location || len(draft.Attachments) != 1 || *draft.HourlyRateCents != terms.HourlyRateCents || len(draft.TimeWindows) != 0 || draft.PrivateNotes != "" {
+	if err != nil || draft.Status != "draft" || *draft.TargetUserID != 2 || draft.Title != terms.Title || draft.Details != terms.Details || draft.Location != *terms.Location || len(draft.Attachments) != 2 || draft.Attachments[0].FileID != "seller-map" || draft.Attachments[1].FileID != "buyer-brief" || *draft.HourlyRateCents != terms.HourlyRateCents || len(draft.TimeWindows) != 0 || draft.PrivateNotes != "" {
 		t.Fatal(draft, err)
+	}
+	patch := buyrequest.Patch{AttachmentFileIDs: buyrequest.Set(terms.AttachmentFileIDs)}
+	if _, err := f.requests.Update(ctx, owner, draft.ID, patch); err != nil {
+		t.Fatal(err)
+	}
+	patch.TargetUserID = buyrequest.Set(new(int64(3)))
+	changed, err := f.requests.Update(ctx, owner, draft.ID, patch)
+	if err != nil || len(changed.Attachments) != 1 || changed.Attachments[0].FileID != "buyer-brief" {
+		t.Fatal(changed, err)
+	}
+	if _, err := f.requests.Update(ctx, owner, draft.ID, patch); !errors.Is(err, buyrequest.ErrAttachments) {
+		t.Fatal(err)
 	}
 	if err := f.requests.Delete(ctx, owner, ids[0]); err != nil {
 		t.Fatal(err)

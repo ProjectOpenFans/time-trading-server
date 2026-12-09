@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"time-trading-server/internal/files"
 )
 
 type Service struct {
@@ -38,12 +40,15 @@ func CreateInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, n
 	if err != nil {
 		return err
 	}
+	if input.AvatarFileID != nil {
+		return ErrInvalidRequest
+	}
 	at := now.Unix()
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO profiles (user_id, handle, nickname, city, gender, avatar, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO profiles (user_id, handle, nickname, city, gender, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(handle) DO NOTHING
-	`, userID, input.Handle, input.Nickname, input.City, input.Gender, input.Avatar, at, now.UnixMicro())
+	`, userID, input.Handle, input.Nickname, input.City, input.Gender, at, now.UnixMicro())
 	if err != nil {
 		return err
 	}
@@ -67,11 +72,18 @@ func (s *Service) Update(ctx context.Context, userID int64, input Identity) (Pro
 		return Profile{}, err
 	}
 	defer tx.Rollback()
-
+	if input.AvatarFileID != nil {
+		if _, err := files.Resolve(ctx, tx, files.Binding{UserID: userID, Purpose: files.Avatar}, []string{*input.AvatarFileID}); err != nil {
+			if errors.Is(err, files.ErrInvalid) {
+				return Profile{}, ErrInvalidRequest
+			}
+			return Profile{}, err
+		}
+	}
 	result, err := tx.ExecContext(ctx, `
-		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar = ?, updated_at = max(updated_at, ?)
+		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar_file_id = ?, updated_at = max(updated_at, ?)
 		WHERE user_id = ? AND handle = ?
-	`, input.Nickname, input.City, input.Gender, input.Avatar, s.now().UnixMicro(), userID, input.Handle)
+	`, input.Nickname, input.City, input.Gender, input.AvatarFileID, s.now().UnixMicro(), userID, input.Handle)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -116,8 +128,8 @@ func (s *Service) GetByUserID(ctx context.Context, userID int64) (Profile, error
 	return p, nil
 }
 
-const publicProfileColumns = `p.user_id, p.handle, p.nickname, p.city, p.gender, p.avatar,
-	l.user_id IS NOT NULL, coalesce(l.bio, ''), coalesce(l.attachment_urls, '[]'), l.expected_hourly_rate_cents, p.created_at, p.updated_at`
+const publicProfileColumns = `p.user_id, p.handle, p.nickname, p.city, p.gender, p.avatar_file_id, p.avatar,
+	l.user_id IS NOT NULL, coalesce(l.bio, ''), coalesce(l.attachments, '[]'), l.expected_hourly_rate_cents, p.created_at, p.updated_at`
 
 const publicProfileFrom = ` FROM profiles p LEFT JOIN seller_listings l ON l.user_id = p.user_id`
 
@@ -126,12 +138,12 @@ const listedProfilesFrom = ` FROM seller_listings l JOIN profiles p ON p.user_id
 func scanPublicProfile(row interface{ Scan(...any) error }) (Profile, error) {
 	var p Profile
 	var createdAt, updatedAt int64
-	var urls []byte
-	if err := row.Scan(&p.UserID, &p.Handle, &p.Nickname, &p.City, &p.Gender, &p.Avatar,
-		&p.HasListed, &p.Bio, &urls, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt); err != nil {
+	var attachments []byte
+	if err := row.Scan(&p.UserID, &p.Handle, &p.Nickname, &p.City, &p.Gender, &p.AvatarFileID, &p.Avatar,
+		&p.HasListed, &p.Bio, &attachments, &p.ExpectedHourlyRateCents, &createdAt, &updatedAt); err != nil {
 		return Profile{}, err
 	}
-	if err := json.Unmarshal(urls, &p.AttachmentURLs); err != nil {
+	if err := json.Unmarshal(attachments, &p.Attachments); err != nil {
 		return Profile{}, err
 	}
 	p.CreatedAt = time.Unix(createdAt, 0).UTC()

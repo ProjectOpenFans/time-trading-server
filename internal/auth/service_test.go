@@ -20,7 +20,7 @@ func testRegistration(credentials Credentials, handle string) Registration {
 	return Registration{
 		Credentials: credentials,
 		Identity: profile.Identity{
-			Handle: handle, Nickname: "小明", Avatar: "https://example.com/avatar.png", Gender: "male", City: "上海",
+			Handle: handle, Nickname: "小明", Gender: "male", City: "上海",
 		},
 	}
 }

@@ -17,8 +17,8 @@ import (
 )
 
 const ownProfilePath = "/api/profile"
-const firstProfileBody = `{"handle":"MING","nickname":"小明","city":"上海","gender":"male","avatar":"https://example.com/a.png"}`
-const secondProfileBody = `{"handle":"MING","nickname":"小红","city":"北京","gender":"female","avatar":"http://example.com/b.png"}`
+const firstProfileBody = `{"handle":"MING","nickname":"小明","city":"上海","gender":"male"}`
+const secondProfileBody = `{"handle":"MING","nickname":"小红","city":"北京","gender":"female"}`
 
 func profileRequest(router http.Handler, method, path, body string, cookie *http.Cookie, origin string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -64,7 +64,10 @@ func expectProfile(t *testing.T, resp *httptest.ResponseRecorder, status int) pr
 		t.Fatal(err)
 	}
 	fields := wire["profile"]
-	expected := []string{"user_id", "handle", "nickname", "bio", "city", "gender", "avatar", "tags", "attachment_urls", "has_listed", "created_at", "updated_at"}
+	expected := []string{"user_id", "handle", "nickname", "bio", "city", "gender", "avatar", "tags", "attachments", "has_listed", "created_at", "updated_at"}
+	if _, ok := fields["avatar_file_id"]; ok {
+		expected = append(expected, "avatar_file_id")
+	}
 	if string(fields["has_listed"]) == "true" {
 		expected = append(expected, "expected_hourly_rate_cents")
 	}
@@ -179,7 +182,7 @@ func TestProfileInputErrors(t *testing.T) {
 		strings.Replace(firstProfileBody, "{", `{"created_at":0,`, 1),
 		strings.Replace(firstProfileBody, "小明", "\xff", 1),
 		strings.Replace(firstProfileBody, "小明", `小明\n`, 1),
-		strings.Replace(firstProfileBody, "https://example.com/a.png", "", 1),
+		strings.Replace(firstProfileBody, "}", `,"avatar_file_id":"unknown-avatar"}`, 1),
 		strings.Replace(firstProfileBody, "{", `{"tags":["摄影"],`, 1),
 		strings.Replace(firstProfileBody, "{", `{"bio":"周末写 Go",`, 1),
 		strings.Replace(firstProfileBody, "{", `{"expected_hourly_rate_cents":20000,`, 1),

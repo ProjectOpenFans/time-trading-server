@@ -201,17 +201,17 @@ func TestBuyRequestClearOfflinePreferences(t *testing.T) {
 
 func TestBuyRequestHTTPInputsAndCookies(t *testing.T) {
 	h, _ := authRouter(t, true)
-	for _, body := range []string{`null`, `{"buyer_id":9}`, `{"published_at":null}`, `{"id":1}`, `{"duration_minutes":1.5}`,
+	for _, body := range []string{`null`, `{"attachments":[{"name":"a","url":"https://example.test/a","size_bytes":1}]}`, `{"buyer_id":9}`, `{"published_at":null}`, `{"id":1}`, `{"duration_minutes":1.5}`,
 		`{"expected_total_price_cents":1.5}`, `{"expected_total_price_cents":9223372036854775808}`,
 		`{"hourly_rate_cents":1.5}`, `{"total_price_cents":49999}`, `{"location_note":"西湖"}`, `{"location":123}`} {
 		expectAuthError(t, callBuyRequest(h, "POST", "", body), 400, "invalid_request")
 	}
 	for _, field := range []struct{ body, code string }{
-		{`{"attachments":[{"name":"a.pdf","url":"https://example.test/a.pdf"}]}`, "attachments"},
-		{`{"attachments":[{"name":"a.pdf","url":"https://example.test/a.pdf","size_bytes":-1}]}`, "attachments"},
-		{`{"attachments":[{"name":"","url":"https://example.test/a.pdf","size_bytes":0}]}`, "attachments"},
-		{`{"attachments":[{"name":"a.pdf","url":"/a.pdf","size_bytes":1}]}`, "attachments"},
-		{`{"attachments":[` + strings.TrimSuffix(strings.Repeat(`{"name":"a","url":"https://example.test/a","size_bytes":0},`, 10), ",") + `]}`, "attachments"},
+		{`{"attachment_file_ids":["missing"]}`, "attachments"},
+		{`{"attachment_file_ids":[""]}`, "attachments"},
+		{`{"attachment_file_ids":["https://example.test/a.pdf"]}`, "attachments"},
+		{`{"attachment_file_ids":["a","a"]}`, "attachments"},
+		{`{"attachment_file_ids":["a","b","c","d","e","f","g","h","i","j"]}`, "attachments"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00Z"}]}`, "time_windows"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00+24:00","end_at":"2030-01-01T10:00:00Z"}]}`, "time_windows"},
 		{`{"time_windows":[{"start_at":"2030-01-01T09:00:00Z","end_at":"2030-01-01T10:00:01Z"}]}`, "time_windows"},

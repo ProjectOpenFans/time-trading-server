@@ -33,7 +33,7 @@ func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 	failure := errors.New("invalid embedded prompt")
 	for _, apiConsole := range []bool{false, true} {
 		count := 0
-		h, err := newHandlerWithCatalog(t.Context(), nil, false, apiConsole, func(reg *agent.Registry) (*agent.Catalog, error) {
+		h, err := newHandlerWithCatalog(t.Context(), nil, false, apiConsole, nil, func(reg *agent.Registry) (*agent.Catalog, error) {
 			count++
 			if reg == nil {
 				t.Error("missing registry")
@@ -46,7 +46,7 @@ func TestStartupLoadsAgentCatalogInBothModes(t *testing.T) {
 	}
 	t.Setenv("LLM_BASE_URL", ":invalid")
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
-		h, err := newHandler(t.Context(), db, false, false)
+		h, err := newHandler(t.Context(), db, false, false, nil)
 		if err != nil {
 			return err
 		}

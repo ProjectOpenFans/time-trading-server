@@ -33,7 +33,7 @@ func TestPublicUserSearch(t *testing.T) {
 	input.Bio = "周末写 Go"
 	createTestListing(t, router, owner, input)
 	result := []map[string]any{{
-		"user_id": float64(id), "handle": "MING", "nickname": "小明", "avatar": "https://example.com/a.png",
+		"user_id": float64(id), "handle": "MING", "nickname": "小明", "avatar": "/api/files/default-avatar",
 		"bio": input.Bio, "has_listed": true, "expected_hourly_rate_cents": float64(*input.ExpectedHourlyRateCents),
 	}}
 	check("@MING", result)

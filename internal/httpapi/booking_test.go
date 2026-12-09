@@ -59,7 +59,7 @@ func signFirst(t *testing.T, h http.Handler, who *http.Cookie, b httpBooking) ht
 }
 
 func offerBody(version int64, slot calendar.Slot, price int64, title string) string {
-	return fmt.Sprintf(`{"expected_revision":%d,"base_version_no":%d,"terms":{"start_at":%q,"end_at":%q,"hourly_rate_cents":%d,"title":%q,"details":"就约定主题交流","meeting_mode":"online","location":null,"attachments":[]}}`, version, version, slot.StartAt.Format(time.RFC3339Nano), slot.EndAt.Format(time.RFC3339Nano), price*60/int64(slot.EndAt.Sub(slot.StartAt)/time.Minute), title)
+	return fmt.Sprintf(`{"expected_revision":%d,"base_version_no":%d,"terms":{"start_at":%q,"end_at":%q,"hourly_rate_cents":%d,"title":%q,"details":"就约定主题交流","meeting_mode":"online","location":null,"attachment_file_ids":[]}}`, version, version, slot.StartAt.Format(time.RFC3339Nano), slot.EndAt.Format(time.RFC3339Nano), price*60/int64(slot.EndAt.Sub(slot.StartAt)/time.Minute), title)
 }
 
 func versionBody(version int64) string {

@@ -61,35 +61,14 @@
             "title": "线下地点",
             "description": "线下地点。明确清空时传空字符串。"
           },
-          "attachments": {
+          "attachment_file_ids": {
             "type": "array",
-            "title": "附件列表",
-            "description": "最多 9 个附件，只能使用用户提供的文件信息。",
+            "title": "附件文件 ID",
+            "description": "仅引用当前草稿或本合约版本中用户已选的文件。",
             "maxItems": 9,
             "items": {
-              "type": "object",
-              "title": "附件",
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "title": "文件名"
-                },
-                "url": {
-                  "type": "string",
-                  "title": "文件链接"
-                },
-                "size_bytes": {
-                  "type": "integer",
-                  "title": "文件大小（字节）",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "name",
-                "url",
-                "size_bytes"
-              ],
-              "additionalProperties": false
+              "type": "string",
+              "title": "文件 ID"
             }
           }
         },

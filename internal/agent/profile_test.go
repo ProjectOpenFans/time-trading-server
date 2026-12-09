@@ -21,7 +21,7 @@ import (
 
 func TestProfileProjectionFields(t *testing.T) {
 	mapped := map[string]string{"nickname": "nickname", "bio": "bio", "city": "city", "gender": "gender", "tags": "tags", "expected_hourly_rate_cents": "expected_hourly_rate"}
-	ignored := []string{"avatar", "user_id", "handle", "created_at", "updated_at", "has_listed", "attachment_urls"}
+	ignored := []string{"avatar", "user_id", "handle", "created_at", "updated_at", "has_listed", "attachments", "avatar_file_id"}
 	remaining := make(map[string]bool)
 	view := reflect.TypeFor[selfProfileView]()
 	for field := range view.Fields() {
@@ -72,7 +72,7 @@ func TestProfileSnapshotIsolation(t *testing.T) {
 		}
 		return session.User.ID
 	}
-	input := profile.Identity{Handle: "LIN", Nickname: `林 "青" <user>`, City: "上海", Gender: "female", Avatar: "https://example.test/pic"}
+	input := profile.Identity{Handle: "LIN", Nickname: `林 "青" <user>`, City: "上海", Gender: "female"}
 	firstID := register(input)
 	other := input
 	other.Handle = "BOB"

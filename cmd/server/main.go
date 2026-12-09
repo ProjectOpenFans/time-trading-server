@@ -21,6 +21,7 @@ import (
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/conversation"
+	"time-trading-server/internal/files"
 	"time-trading-server/internal/httpapi"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
@@ -71,11 +72,16 @@ func run(ctx context.Context, addr, dbPath string, secureCookie, apiConsole bool
 	return serve(ctx, addr, db, secureCookie, false)
 }
 
-func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool) (http.Handler, error) {
-	return newHandlerWithCatalog(ctx, db, secureCookie, apiConsole, agent.LoadCatalog)
+type application struct {
+	http.Handler
+	files *files.Service
 }
 
-func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, load func(*agent.Registry) (*agent.Catalog, error)) (http.Handler, error) {
+func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS) (*application, error) {
+	return newHandlerWithCatalog(ctx, db, secureCookie, apiConsole, store, agent.LoadCatalog)
+}
+
+func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS, load func(*agent.Registry) (*agent.Catalog, error)) (*application, error) {
 	accounts := auth.NewService(db)
 	profiles := profile.NewService(db)
 	calendars := calendar.NewService(db)
@@ -90,13 +96,19 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 	conversations := conversation.NewService(db)
 	router := httpapi.NewRouterWithConversations(db, accounts, profiles, calendars, bookings, requests, conversations, secureCookie)
 	client, err := llm.NewClient(os.Getenv("LLM_BASE_URL"), os.Getenv("LLM_API_KEY"), os.Getenv("LLM_MODEL"))
+	var objects files.Store
+	if store != nil {
+		objects = store
+	}
+	uploads := files.New(db, objects, apiConsole)
+	httpapi.RegisterFiles(router, accounts, uploads)
 	if apiConsole {
 		if err != nil {
 			return nil, err
 		}
 		httpapi.RegisterConsoleLLM(router, accounts, client)
 		httpapi.RegisterConsolePayment(router, accounts, bookings)
-		if err := apiconsole.Enable(ctx, db, router, accounts, profiles, calendars, bookings, requests, conversations); err != nil {
+		if err := apiconsole.Enable(ctx, db, router, accounts, profiles, calendars, bookings, requests, conversations, store); err != nil {
 			return nil, err
 		}
 	}
@@ -105,7 +117,16 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 	} else {
 		conversations.UseAgents(agent.NewRuntime(catalog, client))
 	}
-	return router, nil
+	return &application{Handler: router, files: uploads}, nil
+}
+
+func configuredCOS() (*files.COS, error) {
+	bucket, region := os.Getenv("COS_BUCKET"), os.Getenv("COS_REGION")
+	id, key, token := os.Getenv("COS_SECRET_ID"), os.Getenv("COS_SECRET_KEY"), os.Getenv("COS_SESSION_TOKEN")
+	if bucket == "" && region == "" && id == "" && key == "" && token == "" {
+		return nil, nil
+	}
+	return files.NewCOS(bucket, region, id, key, token)
 }
 
 func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsole bool) error {
@@ -115,7 +136,11 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 	if err := conversation.PruneSellerSessions(ctx, db, time.Now()); err != nil {
 		return fmt.Errorf("prune seller sessions: %w", err)
 	}
-	handler, err := newHandler(ctx, db, secureCookie, apiConsole)
+	store, err := configuredCOS()
+	if err != nil {
+		return err
+	}
+	handler, err := newHandler(ctx, db, secureCookie, apiConsole, store)
 	if err != nil {
 		return err
 	}
@@ -135,8 +160,30 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 		serveErr <- server.Serve(listener)
 	}()
 
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
+	cleanupCtx, stopCleanup := context.WithCancel(ctx)
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case now := <-ticker.C:
+				if err := conversation.PruneSellerSessions(cleanupCtx, db, now); err != nil && cleanupCtx.Err() == nil {
+					log.Printf("prune seller sessions: %v", err)
+				}
+				if err := handler.files.Prune(cleanupCtx); err != nil && cleanupCtx.Err() == nil {
+					log.Printf("prune files: %v", err)
+				}
+			case <-cleanupCtx.Done():
+				return
+			}
+		}
+	}()
+	defer func() {
+		stopCleanup()
+		<-cleanupDone
+	}()
 	bookingDeadlines := time.NewTicker(time.Second)
 	defer bookingDeadlines.Stop()
 	for {
@@ -144,10 +191,6 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 		case now := <-bookingDeadlines.C:
 			if err := booking.ProcessDeadlines(ctx, db, now); err != nil && ctx.Err() == nil {
 				log.Printf("process booking deadlines: %v", err)
-			}
-		case now := <-ticker.C:
-			if err := conversation.PruneSellerSessions(ctx, db, now); err != nil && ctx.Err() == nil {
-				log.Printf("prune seller sessions: %v", err)
 			}
 		case err := <-serveErr:
 			return fmt.Errorf("serve HTTP: %w", err)

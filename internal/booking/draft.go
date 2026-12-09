@@ -11,12 +11,12 @@ func (in VersionInput) WithChanges(changes DraftChanges) (ContractTerms, error) 
 	if _, ok := changes["location"]; ok {
 		in.Location = nil
 	}
-	if _, ok := changes["attachments"]; ok {
-		in.Attachments = nil
+	if _, ok := changes["attachment_file_ids"]; ok {
+		in.AttachmentFileIDs = nil
 	}
 	fields := map[string]any{
 		"title": &in.Title, "details": &in.Details, "start_at": &in.StartAt, "end_at": &in.EndAt,
-		"hourly_rate_cents": &in.HourlyRateCents, "meeting_mode": &in.MeetingMode, "location": &in.Location, "attachments": &in.Attachments,
+		"hourly_rate_cents": &in.HourlyRateCents, "meeting_mode": &in.MeetingMode, "location": &in.Location, "attachment_file_ids": &in.AttachmentFileIDs,
 	}
 	for key, raw := range changes {
 		field, ok := fields[key]

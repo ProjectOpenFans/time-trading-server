@@ -122,6 +122,11 @@
       "tool_choice": "auto"
     }
   ],
+  "files": [
+    {"id":"sample-avatar","owner":"buyer","purpose":"avatar","name":"山景头像.png"},
+    {"id":"sample-portfolio","owner":"photographer","purpose":"portfolio","name":"山景作品.png"},
+    {"id":"sample-reference","owner":"buyer","purpose":"trade","name":"构图参考.png"}
+  ],
   "accounts": [
     {
       "key": "buyer",
@@ -131,7 +136,7 @@
         "nickname": "小林",
         "city": "上海",
         "gender": "female",
-        "avatar": "https://placehold.co/128x128/png?text=Lin"
+        "avatar_file_id": "sample-avatar"
       },
       "listing": {
         "bio": "想把周末留给摄影和设计。",
@@ -147,14 +152,13 @@
         "handle": "ZHOU35",
         "nickname": "周远",
         "city": "杭州",
-        "gender": "male",
-        "avatar": "https://placehold.co/128x128/png?text=Zhou"
+        "gender": "male"
       },
       "listing": {
         "bio": "一起练习街头摄影和选片。",
         "tags": ["街头摄影", "选片"],
         "expected_hourly_rate_cents": 20000,
-        "attachment_urls": ["https://placehold.co/600x400/png?text=Portfolio", "https://example.test/work/portfolio.pdf"],
+        "attachment_file_ids": ["sample-portfolio"],
         "trading_preferences": ["优先接街头摄影练习"],
         "availabilities": [
           {"days_ahead": 2, "start_hour": 10, "end_hour": 13},
@@ -172,8 +176,7 @@
         "handle": "QIAOYI",
         "nickname": "乔一",
         "city": "上海",
-        "gender": "female",
-        "avatar": "https://placehold.co/128x128/png?text=Qiao"
+        "gender": "female"
       },
       "listing": {
         "bio": "陪你梳理作品集里的设计决策。",
@@ -196,8 +199,7 @@
         "handle": "NEWCOMER",
         "nickname": "小新",
         "city": "北京",
-        "gender": "male",
-        "avatar": "https://placehold.co/128x128/png?text=Xin"
+        "gender": "male"
       }
     },
     {
@@ -207,8 +209,7 @@
         "handle": "ZHOU",
         "nickname": "阿远",
         "city": "杭州",
-        "gender": "male",
-        "avatar": "https://placehold.co/128x128/png?text=Yuan"
+        "gender": "male"
       },
       "listing": {
         "tags": ["跑步"],
@@ -223,8 +224,7 @@
         "handle": "HARBOUR",
         "nickname": "阿晴",
         "city": "香港",
-        "gender": "female",
-        "avatar": "https://placehold.co/128x128/png?text=Harbour"
+        "gender": "female"
       },
       "listing": {
         "bio": "陪你走读香港旧街区。",
@@ -252,7 +252,7 @@
         "title": "一起练习街头摄影",
         "details": "想练习街头人像的构图和用光。",
         "duration_minutes": 60, "expected_total_price_cents": 20000,
-        "attachments": [{"name":"构图参考.pdf","url":"https://example.test/photo.pdf","size_bytes":12600}],
+        "attachment_file_ids": ["sample-reference"],
         "meeting_mode": "offline",
         "location": "西湖附近",
         "private_notes": "优先安排下午，具体集合地点可协商。"

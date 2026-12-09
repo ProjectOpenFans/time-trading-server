@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/files"
 )
 
 type Person struct {
@@ -172,6 +173,7 @@ func (b *Booking) readVersions(ctx context.Context, q calendar.Executor) error {
 		if err := json.Unmarshal(raw, &t.Attachments); err != nil {
 			return err
 		}
+		t.AttachmentFileIDs = files.IDs(t.Attachments)
 		v.CreatedAt = time.UnixMicro(created).UTC()
 		v.AcceptedAt = Signatures{instant(buyer), instant(seller)}
 		t.StartAt, t.EndAt = time.Unix(start, 0).UTC(), time.Unix(end, 0).UTC()

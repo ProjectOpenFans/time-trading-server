@@ -20,7 +20,7 @@ import (
 
 func requestConsolePage(t *testing.T, db *sql.DB, enabled bool) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := newHandler(t.Context(), db, false, enabled)
+	h, err := newHandler(t.Context(), db, false, enabled, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestCleanStartupPreservesOnlyUserData(t *testing.T) {
 		if wantUsers == 0 {
 			input := auth.Registration{
 				Credentials: auth.Credentials{Email: "local@example.test", Password: "local-session"},
-				Identity:    profile.Identity{Handle: "LOCAL", Nickname: "小明", Avatar: "https://example.test/avatar.png", Gender: "male", City: "北京"},
+				Identity:    profile.Identity{Handle: "LOCAL", Nickname: "小明", Gender: "male", City: "北京"},
 			}
 			if _, err := auth.NewService(db).Register(ctx, input); err != nil {
 				t.Fatal(err)

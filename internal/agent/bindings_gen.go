@@ -8,24 +8,20 @@ type BookingNegotiationInput = string
 
 type BookingNegotiationOutput struct {
 	Changes *struct {
-		Attachments *[]struct {
-			Name      string `json:"name"`
-			SizeBytes int64  `json:"size_bytes"`
-			URL       string `json:"url"`
-		} `json:"attachments,omitempty"`
-		Details         *string `json:"details,omitempty"`
-		EndAt           *string `json:"end_at,omitempty"`
-		HourlyRateCents *int64  `json:"hourly_rate_cents,omitempty"`
-		Location        *string `json:"location,omitempty"`
-		MeetingMode     *string `json:"meeting_mode,omitempty"`
-		StartAt         *string `json:"start_at,omitempty"`
-		Title           *string `json:"title,omitempty"`
+		AttachmentFileIds *[]string `json:"attachment_file_ids,omitempty"`
+		Details           *string   `json:"details,omitempty"`
+		EndAt             *string   `json:"end_at,omitempty"`
+		HourlyRateCents   *int64    `json:"hourly_rate_cents,omitempty"`
+		Location          *string   `json:"location,omitempty"`
+		MeetingMode       *string   `json:"meeting_mode,omitempty"`
+		StartAt           *string   `json:"start_at,omitempty"`
+		Title             *string   `json:"title,omitempty"`
 	} `json:"changes,omitempty"`
 	Reply string `json:"reply"`
 }
 
 func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiationInput) (BookingNegotiationOutput, error) {
-	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "7d448820ed8406bdaa687595f9cbbd559092a8ee0d8f2c5f540da4a32788b53a", input)
+	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "a7a7287be3548b69e7644f4d6262473708925974329ecdf2ba6abd9f089354ff", input)
 }
 
 type BuyRequestEditorInput = string

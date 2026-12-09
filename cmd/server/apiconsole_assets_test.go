@@ -14,7 +14,7 @@ const retiredConsolePath = "/test-ui"
 func TestAPIConsoleAssetsAreOptIn(t *testing.T) {
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
 		for _, enabled := range []bool{false, true} {
-			router, err := newHandler(t.Context(), db, false, enabled)
+			router, err := newHandler(t.Context(), db, false, enabled, nil)
 			if err != nil {
 				return err
 			}

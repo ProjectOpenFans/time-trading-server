@@ -16,7 +16,7 @@ import (
 func TestSimulatedPaymentIsConsoleOnlyAndBuyerOnly(t *testing.T) {
 	ctx := t.Context()
 	err := sqlite.WithMemory(ctx, func(db *sql.DB) error {
-		normal, err := newHandler(ctx, db, false, false)
+		normal, err := newHandler(ctx, db, false, false, nil)
 		if err != nil {
 			return err
 		}
@@ -25,7 +25,7 @@ func TestSimulatedPaymentIsConsoleOnlyAndBuyerOnly(t *testing.T) {
 		if r.Code != http.StatusNotFound {
 			t.Fatalf("simulation outside console: HTTP %d", r.Code)
 		}
-		console, err := newHandler(ctx, db, false, true)
+		console, err := newHandler(ctx, db, false, true, nil)
 		if err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func TestServerExpiresUnpaidBookingWithoutRequests(t *testing.T) {
 	err := sqlite.WithMemory(t.Context(), func(db *sql.DB) error {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		if _, err := newHandler(ctx, db, false, true); err != nil {
+		if _, err := newHandler(ctx, db, false, true, nil); err != nil {
 			return err
 		}
 		var id int64
