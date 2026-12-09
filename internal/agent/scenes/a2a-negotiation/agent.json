@@ -1,0 +1,208 @@
+{
+  "id": "a2a-negotiation",
+  "system_prompt": "system.md",
+  "single_turn": false,
+  "skills": ["a2a-term-reframing", "a2a-interest-discovery", "a2a-path-reset"],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "description": "One turn of the negotiation, as seen by one broker.",
+    "properties": {
+      "side": {
+        "type": "string",
+        "description": "Which person you represent: \"buyer\" or \"seller\"."
+      },
+      "turn": {
+        "type": "object",
+        "description": "Facts about this turn.",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "This is your Nth message in this negotiation."
+          },
+          "own_turns_left": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many more messages you can send after this one. If 0, this is your last message: a contract you propose now can only be accepted as it stands, or the negotiation ends without a deal."
+          },
+          "counterparty_turns_left": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many more messages the other broker can send after yours. If 0, nothing you propose now can be accepted."
+          },
+          "allowed_actions": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "The values of `choice` the system will take on this turn."
+          }
+        },
+        "required": ["number", "own_turns_left", "counterparty_turns_left", "allowed_actions"],
+        "additionalProperties": false
+      },
+      "brief": {
+        "type": "object",
+        "description": "Everything you need to know to start. Given on your first turn only; it stays in your history.",
+        "properties": {
+          "now": {
+            "type": "string",
+            "description": "Current Beijing time, with the day of the week."
+          },
+          "request": {
+            "type": "object",
+            "description": "The buyer's request (委托) as both brokers see it: whether it is open (开放委托) or directed at this seller (定向委托), title, price as the buyer filled it in (an open request may give only a total), the time the buyer chose, location, details in the buyer's own words, and the file names of any attachments. The system carries attachments into the contract unchanged.",
+            "additionalProperties": true
+          },
+          "buyer": {
+            "type": "object",
+            "description": "The buyer's public profile, including their name.",
+            "additionalProperties": true
+          },
+          "seller": {
+            "type": "object",
+            "description": "The seller's public profile, including their name, their tags and the hourly rate they set.",
+            "additionalProperties": true
+          },
+          "slots": {
+            "type": "array",
+            "description": "Every stretch of time in which this deal can take place: inside the time the buyer chose, inside the seller's available time, still in the future and not taken by another deal. Both brokers receive the same list. Use these, not the time in the request.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start_at": {"type": "string", "description": "RFC3339, Beijing time."},
+                "end_at": {"type": "string", "description": "RFC3339, Beijing time."},
+                "weekday": {"type": "string"},
+                "minutes": {"type": "integer", "description": "Length of this stretch."}
+              },
+              "required": ["start_at", "end_at", "weekday", "minutes"],
+              "additionalProperties": false
+            }
+          },
+          "angle": {
+            "type": "string",
+            "description": "For an open request: the platform's suggestion of what this buyer and this seller could do together. Both brokers receive the same text."
+          },
+          "client_private": {
+            "type": "object",
+            "description": "Material about your own client that only you can see. For a buyer: 想找谁, 私密底线, and 下单对话 (the conversation in which they placed the request). For a seller: 卖家亲口交代过的话 (what the seller told their broker, in their own words, about the deals they will and will not take) and 本周已卖出分钟 (time already sold in the current week, relevant only if the seller set a weekly limit; a week runs Monday to Sunday). For either: 其他交易记录.",
+            "additionalProperties": true
+          }
+        },
+        "required": ["now", "request", "buyer", "seller", "slots", "client_private"],
+        "additionalProperties": false
+      },
+      "counterparty_message": {
+        "type": "string",
+        "description": "The other broker's latest message to you. Absent when nothing has been said to you yet."
+      },
+      "current_contract": {
+        "type": "object",
+        "description": "The contract on the table, with the amounts and end time computed by the system. Absent when none has been proposed yet.",
+        "properties": {
+          "proposed_by": {
+            "type": "string",
+            "description": "\"you\" or \"counterparty\". You can only accept a contract proposed by the counterparty."
+          },
+          "title": {"type": "string"},
+          "details": {"type": "string"},
+          "duration_minutes": {"type": "integer"},
+          "hourly_rate_cents": {"type": "integer", "description": "分 per hour."},
+          "total_price_cents": {"type": "integer", "description": "分."},
+          "start_at": {"type": "string"},
+          "end_at": {"type": "string"},
+          "location_mode": {"type": "string"},
+          "location_address": {"type": "string"}
+        },
+        "required": ["proposed_by", "title", "details", "duration_minutes", "hourly_rate_cents", "total_price_cents", "start_at", "end_at", "location_mode"],
+        "additionalProperties": false
+      },
+      "changes": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Given when the contract on the table was proposed by the counterparty: what differs between it and the version before it, field by field, as found by the system."
+      },
+      "rejection": {
+        "type": "string",
+        "description": "Present only when the system refused the output you just gave for this turn. It says what was wrong. Give a corrected output for the same turn."
+      }
+    },
+    "required": ["side", "turn"],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "assessment": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Write this first. Private, never shown to the other side or to either person. In Simplified Chinese, a few sentences: where things stand, what you will do this turn and why, and anything your own next turn should remember. If the deal is stuck: your diagnosis, main route and fallback."
+      },
+      "choice": {
+        "type": "string",
+        "description": "Exactly one of: \"propose\" (put a new contract on the table), \"accept\" (accept the contract on the table as version 1), \"reply\" (answer without a new contract), \"no_deal\" (conclude that no deal can be made). Must be one of turn.allowed_actions."
+      },
+      "contract": {
+        "type": "object",
+        "description": "A complete contract. Give it when choice is \"propose\". Omit this key entirely otherwise; do not write null or an empty object.",
+        "properties": {
+          "details": {
+            "type": "string",
+            "minLength": 1,
+            "description": "详情. What the two people will do in this time, written as a finished contract in Simplified Chinese."
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "时长, whole minutes. Always given."
+          },
+          "hourly_rate_cents": {
+            "type": "integer",
+            "minimum": 100,
+            "description": "时价 in 分 per hour, a whole number of yuan (¥800 per hour is 80000). Give either this or total_price_cents. The system computes the other."
+          },
+          "location_address": {
+            "type": "string",
+            "description": "Give it when location_mode is \"offline\"; omit otherwise. A place both people can find. An area or a landmark is enough when no specific venue is known."
+          },
+          "location_mode": {
+            "type": "string",
+            "description": "\"online\" or \"offline\"."
+          },
+          "start_at": {
+            "type": "string",
+            "description": "Start time, RFC3339 in Beijing time, for example 2026-12-05T14:00:00+08:00. The system computes the end from the duration. Start and end must both lie inside one of the slots in your brief; ending exactly when a slot ends is fine."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "标题, in Simplified Chinese."
+          },
+          "total_price_cents": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "总价 in 分 (¥500 is 50000). Give either this or hourly_rate_cents. When you give the total, the system derives a whole-yuan hourly rate rounded down and recomputes the total, so the final total never exceeds the one you gave."
+          }
+        },
+        "required": ["details", "duration_minutes", "location_mode", "start_at", "title"],
+        "additionalProperties": false
+      },
+      "message": {
+        "type": "string",
+        "description": "What you say to the other broker, in Simplified Chinese. Public: both people will be able to read it. Give it for \"propose\", \"accept\" and \"reply\". Omit this key for \"no_deal\"."
+      },
+      "no_deal_reason": {
+        "type": "string",
+        "description": "Private. Why you concluded no deal can be made, in Simplified Chinese. Give it when choice is \"no_deal\". Omit this key entirely otherwise."
+      }
+    },
+    "required": ["assessment", "choice"],
+    "additionalProperties": false
+  },
+  "model_params": {
+    "thinking": {"type": "enabled"}
+  },
+  "limits": {
+    "max_llm_calls": 6,
+    "max_tool_calls": 6
+  }
+}
