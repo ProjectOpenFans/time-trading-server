@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"time-trading-server/internal/a2a"
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/apiconsole"
 	"time-trading-server/internal/auth"
@@ -79,8 +80,9 @@ func run(ctx context.Context, addr, dbPath string, secureCookie, apiConsole bool
 
 type application struct {
 	http.Handler
-	files   *files.Service
-	scoring *discovery.Worker
+	files        *files.Service
+	scoring      *discovery.Worker
+	negotiations *a2a.Worker
 }
 
 func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS) (*application, error) {
@@ -129,10 +131,11 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 	}
 	var scoring *discovery.Worker
 	var sceneClient *agent.Client
+	var runtime *agent.Runtime
 	if err != nil {
 		log.Printf("conversation agent unavailable: %v", err)
 	} else {
-		runtime := agent.NewRuntime(catalog, client)
+		runtime = agent.NewRuntime(catalog, client)
 		conversations.UseAgents(runtime)
 		sceneClient = runtime.ForActor(agent.Actor{})
 		if strings.TrimSpace(os.Getenv("LLM_API_KEY")) != "" {
@@ -140,7 +143,7 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 		}
 	}
 	httpapi.RegisterInspirations(router, accounts, inspiration.New(profiles, calendars, sceneClient))
-	return &application{Handler: router, files: uploads, scoring: scoring}, nil
+	return &application{Handler: router, files: uploads, scoring: scoring, negotiations: a2a.NewWorker(db, runtime, bookings)}, nil
 }
 
 func configuredCOS() (*files.COS, error) {
@@ -185,6 +188,7 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	workers.Go(func() { handler.negotiations.Run(cleanupCtx) })
 	if handler.scoring != nil {
 		workers.Go(func() { handler.scoring.Run(cleanupCtx) })
 	}
