@@ -248,6 +248,16 @@
           "additionalProperties": false
         }
       },
+      "valuation_terms": {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1, "maxLength": 30},
+        "maxItems": 8,
+        "description": "估价要核对的职业、经历、技能关键词及常见同义词。如 PE、私募股权、创业；仅取公开需求。"
+      },
+      "valuation_local_city": {
+        "type": "string",
+        "description": "只在估价的活动必须线下且城市明确时填写。活动指定城市优先，其次取已知买家城市。"
+      },
       "valuation_request": {
         "type": "string",
         "description": "仅在开放单事情已清楚、尚需建议时价时填写公开需求摘要，step 为 price。平台将实际估价并展示。",

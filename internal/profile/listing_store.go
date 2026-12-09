@@ -25,13 +25,13 @@ func commitListing(ctx context.Context, tx *sql.Tx, userID int64) (Listing, erro
 func ReadListingInTx(ctx context.Context, tx *sql.Tx, userID int64) (Listing, error) {
 	var l Listing
 	var firstListed, updated int64
-	var attachments, preferences []byte
+	var attachments, preferences, suggestions []byte
 	var guide *int64
 	var explanation *string
 	err := tx.QueryRowContext(ctx, `
-		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at, suggested_hourly_rate_cents, valuation_explanation
+		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at, suggested_hourly_rate_cents, valuation_explanation, valuation_tag_suggestions
 		FROM seller_listings WHERE user_id=?
-	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated, &guide, &explanation)
+	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated, &guide, &explanation, &suggestions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Listing{}, ErrListingRequired
 	}
@@ -40,6 +40,9 @@ func ReadListingInTx(ctx context.Context, tx *sql.Tx, userID int64) (Listing, er
 	}
 	if guide != nil {
 		l.HourlyValuation = &discovery.Valuation{SuggestedHourlyRateCents: *guide, Explanation: *explanation}
+		if err := json.Unmarshal(suggestions, &l.HourlyValuation.TagSuggestions); err != nil {
+			return l, err
+		}
 	}
 	l.FirstListedAt = time.UnixMicro(firstListed).UTC()
 	l.UpdatedAt = time.UnixMicro(updated).UTC()

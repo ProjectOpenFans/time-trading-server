@@ -9,6 +9,7 @@ import (
 
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
@@ -86,13 +87,27 @@ func (s *Service) StartListing(ctx context.Context, userID int64, input IntakeRe
 	return result, nil
 }
 
-func (s *Service) ValueListing(ctx context.Context, userID int64, input agent.HourlyValuationInput) (agent.HourlyValuationOutput, error) {
+func (s *Service) ValueListing(ctx context.Context, userID int64, input agent.HourlyValuationInput) (discovery.Valuation, error) {
 	tags, err := profile.NormalizeTags(input.Tags)
 	if err != nil {
-		return agent.HourlyValuationOutput{}, err
+		return discovery.Valuation{}, err
+	}
+	var city string
+	if input.City != nil {
+		city = strings.TrimSpace(*input.City)
+		if utf8.RuneCountInString(city) > 40 || strings.ContainsAny(city, "\r\n\x00") {
+			return discovery.Valuation{}, ErrInvalidRequest
+		}
 	}
 	if err := s.beforeListing(ctx, userID); err != nil {
-		return agent.HourlyValuationOutput{}, err
+		return discovery.Valuation{}, err
 	}
-	return s.client.HourlyValuation(ctx, agent.HourlyValuationInput{Tags: tags})
+	if city == "" && userID > 0 {
+		seller, err := s.profiles.GetByUserID(ctx, userID)
+		if err != nil && !errors.Is(err, profile.ErrNotFound) {
+			return discovery.Valuation{}, err
+		}
+		city = seller.City
+	}
+	return s.client.ValueTags(ctx, tags, city)
 }

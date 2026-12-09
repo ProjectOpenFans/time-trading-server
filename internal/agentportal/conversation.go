@@ -269,6 +269,7 @@ func (r *recorder) observe(o agent.Observation) {
 }
 
 type turnReply struct {
+	Valuation  any           `json:"valuation,omitempty"`
 	Output     *agent.Output `json:"output,omitempty"`
 	Steps      []step        `json:"steps"`
 	DurationMS int64         `json:"duration_ms"`
@@ -312,5 +313,32 @@ func (c *conversation) run(ctx context.Context, client agent.Completer, message 
 		c.history = append(c.history, result.NewMessages...)
 	}
 	reply.Output = &result.Output
+	reply.Valuation = trialValuation(c.id, message, result.Output.JSON)
 	return reply, nil
+}
+
+func trialValuation(scene, message string, raw json.RawMessage) any {
+	switch scene {
+	case "hourly-valuation":
+		var input agent.HourlyValuationInput
+		var output agent.HourlyValuationOutput
+		if json.Unmarshal([]byte(message), &input) == nil && json.Unmarshal(raw, &output) == nil {
+			var city string
+			if input.City != nil {
+				city = *input.City
+			}
+			if quote, err := output.Quote(city); err == nil {
+				return quote
+			}
+		}
+	case "need-valuation":
+		var input agent.NeedValuationInput
+		var output agent.NeedValuationOutput
+		if json.Unmarshal([]byte(message), &input) == nil && json.Unmarshal(raw, &output) == nil {
+			if quote, err := output.Quote(input); err == nil {
+				return quote
+			}
+		}
+	}
+	return nil
 }

@@ -20,11 +20,30 @@ func useHomeModel(t *testing.T, reply func(json.RawMessage) any) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Messages []struct{ Content string } `json:"messages"`
-			Tools    []json.RawMessage          `json:"tools"`
+			Messages []struct{ Role, Content string } `json:"messages"`
+			Tools    []json.RawMessage                `json:"tools"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 2 || len(req.Tools) != 0 {
-			t.Error("expected one independent model turn with no tools", err)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) < 2 {
+			t.Error("invalid model request", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if strings.Contains(req.Messages[0].Content, "给本人已确认的完整标签") {
+			if len(req.Tools) != 1 || !strings.Contains(string(req.Tools[0]), "read_skill") {
+				t.Error("missing valuation rubric tool")
+				return
+			}
+			if len(req.Messages) == 2 {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"rubric","type":"function","function":{"name":"read_skill","arguments":"{\"id\":\"need-pricing\"}"}}]}}]}`)
+				return
+			}
+			if len(req.Messages) != 4 || req.Messages[3].Role != "tool" || !strings.Contains(req.Messages[3].Content, "定价标尺") {
+				t.Error("valuation did not read the common rubric")
+				return
+			}
+		} else if len(req.Messages) != 2 || len(req.Tools) != 0 {
+			t.Error("expected one independent model turn with no tools")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -173,7 +192,7 @@ func TestHomeSellBatchesAndFirstListing(t *testing.T) {
 		if string(fields["tags"]) != `["修老相机"]` {
 			t.Error("valuation used unconfirmed tags", string(raw))
 		}
-		return agent.HourlyValuationOutput{SuggestedHourlyRateCents: 20000, Explanation: "老相机维修经验"}
+		return map[string]any{"scores": map[string]int{"level": 2, "proof": 0, "scarcity": 1, "stakes": 1, "skills": 1, "brand": 0, "reach": 0, "charm": 0, "city": 0}, "explanation": "老相机维修经验", "tag_suggestions": []string{"补充修过的机型。"}}
 	})
 	withAPIConsoleSession(t, func(h http.Handler, listed *http.Cookie) {
 		ctx := t.Context()

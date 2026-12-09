@@ -11,12 +11,13 @@ import (
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/buyrequest"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/discovery"
 )
 
-func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.Editor, out agent.BuyRequestEditorOutput, change *buyrequest.EditorChanges, message string) (bool, error) {
+func (s *Service) buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.Editor, out agent.BuyRequestEditorOutput, change *buyrequest.EditorChanges, message string) (*agent.NeedQuote, error) {
 	privateTurn := editor.Guidance != nil && editor.Guidance.Step == "private" && (out.Step != nil || out.DraftChanges != nil || out.TimeSelection != nil || out.Pricing != nil || out.PriceCeiling != nil)
 	if !privateTurn && out.Step == nil && out.PriceCeiling == nil && out.ValuationRequest == nil {
-		return false, nil
+		return nil, nil
 	}
 	g := &buyrequest.GuidanceChange{}
 	change.Guidance = g
@@ -33,23 +34,71 @@ func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.
 		limitPrivateAnswer(change, out, message)
 		g.Step = "contract"
 	}
-	if out.ValuationRequest == nil || g.Step != "price" || editor.TargetUserID != nil || editor.Pricing.HourlyRateCents != nil || editor.Pricing.ExpectedTotalPriceCents != nil || change.Pricing.HourlyRateCents.Set || change.Pricing.ExpectedTotalPriceCents.Set {
-		return false, nil
+	if g.Step != "price" || editor.TargetUserID != nil || editor.Pricing.HourlyRateCents != nil || editor.Pricing.ExpectedTotalPriceCents != nil || change.Pricing.HourlyRateCents.Set || change.Pricing.ExpectedTotalPriceCents.Set {
+		return nil, nil
 	}
-	input := agent.NeedValuationInput{Request: *out.ValuationRequest}
+	request := editor.Details
+	if change.Draft.Details.Set {
+		request = change.Draft.Details.Value
+	}
+	if out.ValuationRequest != nil {
+		request = *out.ValuationRequest
+	}
+	if strings.TrimSpace(request) == "" {
+		request = editor.Title
+		if change.Draft.Title.Set {
+			request = change.Draft.Title.Value
+		}
+		if strings.TrimSpace(request) == "" {
+			return nil, nil
+		}
+	}
+	input := agent.NeedValuationInput{Request: request, OfflineCity: out.ValuationLocalCity}
 	if editor.BuyerCity != "" {
 		input.City = &editor.BuyerCity
 	}
-	quote, err := client.NeedValuation(ctx, input)
+	mode := editor.MeetingMode
+	if change.Draft.MeetingMode.Set {
+		mode = change.Draft.MeetingMode.Value
+	}
+	if mode != "" {
+		input.MeetingMode = &mode
+	}
+	if mode == "online" {
+		input.OfflineCity = nil
+	}
+	var buyerID int64
+	if editor.BuyerID != nil {
+		buyerID = *editor.BuyerID
+	}
+	var terms []string
+	if out.ValuationTerms != nil {
+		terms = *out.ValuationTerms
+	}
+	var city string
+	if input.OfflineCity != nil {
+		city = *input.OfflineCity
+	}
+	people, err := discovery.ValuationCandidates(ctx, s.db, buyerID, request, terms, city)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return nil, ctx.Err()
 		}
-		log.Printf("open request valuation unavailable: %v", err)
-		return true, nil
+		log.Printf("open request valuation candidates unavailable: %v", err)
 	}
-	g.SuggestedRate = quote.HourlyRateCents()
-	return true, nil
+	if len(people) > 0 {
+		input.Candidates = &people
+	}
+	quote, err := client.ValueNeed(ctx, input)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		log.Printf("open request valuation unavailable: %v", err)
+	} else if quote.SuggestedHourlyRateCents > 0 {
+		g.SuggestedRate = &quote.SuggestedHourlyRateCents
+	}
+	return &quote, nil
 }
 
 func limitPrivateAnswer(change *buyrequest.EditorChanges, out agent.BuyRequestEditorOutput, message string) {
@@ -87,11 +136,23 @@ func hourlyQuote(cents int64) string {
 	return "¥" + digits + "/时"
 }
 
-func suggestionReply(p buyrequest.Pricing) string {
+func suggestionReply(p buyrequest.Pricing, quote *agent.NeedQuote, title string) string {
 	if p.HourlyRateCents == nil {
 		return "这单你想按多少出？直接给一个总预算也可以。"
 	}
-	text := fmt.Sprintf("建议时价先按 %s 填好了，你可以改。", hourlyQuote(*p.HourlyRateCents))
+	reason := "按这次需求所需的经历和技能估算，"
+	if quote != nil {
+		switch quote.Basis {
+		case "full":
+			reason = "参考了符合这项需求的公开挂牌价，"
+		case "partial":
+			reason = "结合这项需求和相近人选的公开挂牌价，"
+		}
+	}
+	if title != "" {
+		reason = "「" + title + "」" + reason
+	}
+	text := reason + fmt.Sprintf("建议时价先按 %s 填好了，你可以改。", hourlyQuote(*p.HourlyRateCents))
 	if p.DurationMinutes == nil && p.ExpectedTotalPriceCents == nil {
 		text += "你想约多久，或总共出多少？"
 	}

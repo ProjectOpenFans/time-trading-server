@@ -535,6 +535,7 @@ function applyResponse(method, pattern, data) {
   if (pattern === listingPath && data.listing) {
     const quote = data.listing.hourly_valuation;
     listingValuation.textContent = quote ? "本人指导时价 " + (quote.suggested_hourly_rate_cents / 100).toFixed(2) + " 元/小时 · " + quote.explanation : "本人指导时价尚未生成";
+    if (quote?.tag_suggestions?.length) listingValuation.textContent += "　可补充：" + quote.tag_suggestions.join(" ");
     listingValuation.hidden = false;
   }
   if (pattern.startsWith("/api/conversations")) {

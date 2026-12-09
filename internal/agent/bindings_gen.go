@@ -108,11 +108,13 @@ type BuyRequestEditorOutput struct {
 			StartAt string `json:"start_at"`
 		} `json:"time_windows,omitempty"`
 	} `json:"time_selection,omitempty"`
-	ValuationRequest *string `json:"valuation_request,omitempty"`
+	ValuationLocalCity *string   `json:"valuation_local_city,omitempty"`
+	ValuationRequest   *string   `json:"valuation_request,omitempty"`
+	ValuationTerms     *[]string `json:"valuation_terms,omitempty"`
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "130766fb3442eaa79a4fb541299548b461f5b70280c66ff3b54f02660547cfcf", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "8bfd7d8a4b8dc45646216bd7002b662272e8d0ffc05ac486527680f58febdbf1", input)
 }
 
 type DiscoveryCardInput struct {
@@ -196,16 +198,28 @@ func (c *Client) EditorActionReply(ctx context.Context, input EditorActionReplyI
 }
 
 type HourlyValuationInput struct {
+	City *string  `json:"city,omitempty"`
 	Tags []string `json:"tags"`
 }
 
 type HourlyValuationOutput struct {
-	Explanation              string `json:"explanation"`
-	SuggestedHourlyRateCents int64  `json:"suggested_hourly_rate_cents"`
+	Explanation string `json:"explanation"`
+	Scores      *struct {
+		Brand    int64 `json:"brand"`
+		Charm    int64 `json:"charm"`
+		City     int64 `json:"city"`
+		Level    int64 `json:"level"`
+		Proof    int64 `json:"proof"`
+		Reach    int64 `json:"reach"`
+		Scarcity int64 `json:"scarcity"`
+		Skills   int64 `json:"skills"`
+		Stakes   int64 `json:"stakes"`
+	} `json:"scores,omitempty"`
+	TagSuggestions []string `json:"tag_suggestions"`
 }
 
 func (c *Client) HourlyValuation(ctx context.Context, input HourlyValuationInput) (HourlyValuationOutput, error) {
-	return callAgent[HourlyValuationOutput](ctx, c, "hourly-valuation", "f7c56de9ba5841f3f394be4feca0c4e0a339496953d8a66922f5161b227d6044", input)
+	return callAgent[HourlyValuationOutput](ctx, c, "hourly-valuation", "db3ecc6bf535f632d0e1ceab85c8466f5b4859863f3e00ca4624c842ece73044", input)
 }
 
 type ListingIntakeInput struct {
@@ -232,12 +246,27 @@ func (c *Client) ListingIntake(ctx context.Context, input ListingIntakeInput) (L
 }
 
 type NeedValuationInput struct {
-	City    *string `json:"city,omitempty"`
-	Request string  `json:"request"`
+	Candidates *[]struct {
+		Bio             string   `json:"bio"`
+		City            string   `json:"city"`
+		HourlyRateCents *int64   `json:"hourly_rate_cents,omitempty"`
+		Tags            []string `json:"tags"`
+		UserID          int64    `json:"user_id"`
+	} `json:"candidates,omitempty"`
+	City        *string `json:"city,omitempty"`
+	MeetingMode *string `json:"meeting_mode,omitempty"`
+	OfflineCity *string `json:"offline_city,omitempty"`
+	Request     string  `json:"request"`
 }
 
 type NeedValuationOutput struct {
-	Scores *struct {
+	Matches *[]struct {
+		Basis  string `json:"basis"`
+		Fit    string `json:"fit"`
+		UserID int64  `json:"user_id"`
+	} `json:"matches,omitempty"`
+	OfflineCity *string `json:"offline_city,omitempty"`
+	Scores      *struct {
 		Brand    int64 `json:"brand"`
 		Charm    int64 `json:"charm"`
 		City     int64 `json:"city"`
@@ -251,7 +280,7 @@ type NeedValuationOutput struct {
 }
 
 func (c *Client) NeedValuation(ctx context.Context, input NeedValuationInput) (NeedValuationOutput, error) {
-	return callAgent[NeedValuationOutput](ctx, c, "need-valuation", "092595d7fb9753398825c57768ee653356ff5a57592936b3a21524bcae73201f", input)
+	return callAgent[NeedValuationOutput](ctx, c, "need-valuation", "03b605052d58a4eaffa8fbd35c49ad2c3d21533ee627af1ef43bfcd11c470540", input)
 }
 
 type PlatformSupportInput = string

@@ -221,7 +221,7 @@ func (s *Service) buyerReply(ctx context.Context, client *agent.Client, id int64
 	if err != nil {
 		return nil, err
 	}
-	valued, err := buyerGuidance(ctx, client, editor, out, &change, message.Text)
+	quote, err := s.buyerGuidance(ctx, client, editor, out, &change, message.Text)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func (s *Service) buyerReply(ctx context.Context, client *agent.Client, id int64
 		}
 		if state.laterBuyerFields[buyrequest.Rate] || state.laterBuyerFields[buyrequest.Total] || state.laterBuyerFields["target_user_id"] {
 			change.Guidance.SuggestedRate = nil
-			valued = false
+			quote = nil
 		}
 	}
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
@@ -284,8 +284,8 @@ func (s *Service) buyerReply(ctx context.Context, client *agent.Client, id int64
 				content.awaiting = ""
 			}
 		}
-		if step == "price" && !keptManual && (valued || (editor.Pricing.RateSource == "seller" && current.Pricing.HourlyRateCents == nil)) {
-			content.Text = suggestionReply(current.Pricing)
+		if step == "price" && !keptManual && (quote != nil || (editor.Pricing.RateSource == "seller" && current.Pricing.HourlyRateCents == nil)) {
+			content.Text = suggestionReply(current.Pricing, quote, current.Title)
 		}
 		for _, item := range []struct {
 			show bool

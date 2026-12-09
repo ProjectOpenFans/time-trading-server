@@ -98,6 +98,7 @@
     {"label": "首次上架 · 明确职业", "path": "/api/listing/intake", "body": {"text": "我做了五年产品经理，一小时能卖多少钱"}},
     {"label": "首次上架 · 仅有动机", "path": "/api/listing/intake", "body": {"text": "这周末很空，想赚点外快"}},
     {"label": "首次上架 · 补充特长", "path": "/api/listing/intake", "body": {"text": "这周末很空，想赚点外快", "supplement": "我会修老相机，也会剪视频"}},
+    {"label": "首次上架 · 上海的产品经理", "path": "/api/listing/valuation", "body": {"tags": ["产品经理5年", "伦敦留学", "开过一家咖啡店"], "city": "上海"}},
     {"label": "首次上架 · 确认标签后估价", "path": "/api/listing/valuation", "body": {"tags": ["五年产品经理"]}}
   ],
   "llm_examples": [
@@ -165,7 +166,7 @@
       "listing": {
         "bio": "一起练习街头摄影和选片。",
         "card_score": {"look":8,"clear":13,"lane":"艺术"},
-        "hourly_valuation": {"suggested_hourly_rate_cents":18000,"explanation":"街头摄影和选片标签支持一对一摄影练习。"},
+        "hourly_valuation": {"suggested_hourly_rate_cents":18000,"explanation":"街头摄影和选片标签支持一对一摄影练习。","tag_suggestions":["可以补充常拍的题材或代表作品。"]},
         "tags": ["街头摄影", "选片"],
         "expected_hourly_rate_cents": 20000,
         "attachment_file_ids": ["sample-portfolio"],

@@ -166,6 +166,10 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 		return Listing{}, err
 	}
 	defer tx.Rollback()
+	now := s.now()
+	if err := touchPublicProfile(ctx, tx, userID, now); err != nil {
+		return Listing{}, err
+	}
 	changes, err := (ListingPatch{
 		Tags: &input.Tags, Bio: &input.Bio, AttachmentFileIDs: &input.AttachmentFileIDs,
 		TradingPreferences: &input.TradingPreferences, ExpectedHourlyRateCents: input.ExpectedHourlyRateCents,
@@ -173,7 +177,6 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	if err != nil {
 		return Listing{}, err
 	}
-	now := s.now()
 	result, err := tx.ExecContext(ctx, `
 		INSERT INTO seller_listings (user_id, first_listed_at, updated_at, bio, attachments, trading_preferences, expected_hourly_rate_cents)
 		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING
@@ -203,9 +206,6 @@ func (s *Service) CreateListing(ctx context.Context, userID int64, input Listing
 	}
 	if !open {
 		return Listing{}, ErrListingAvailability
-	}
-	if err := touchPublicProfile(ctx, tx, userID, now); err != nil {
-		return Listing{}, err
 	}
 	if err := discovery.QueueCard(ctx, tx, userID); err != nil {
 		return Listing{}, err

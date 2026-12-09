@@ -293,6 +293,16 @@ export function createTrial(source) {
           const content = turn.output.type === "json_object" ? printJSON(turn.output.json) : turn.output.text;
           block.append(el("div", {class:"bubble"}, el("p", {class:"role"}, "Agent"), content ?? ""));
         }
+        if (turn.valuation) {
+          const q = turn.valuation;
+          const hasBase = Object.hasOwn(q, "independent_hourly_rate_cents");
+          const amount = cents => "¥" + (Number(cents) / 100).toLocaleString("zh-CN") + "/时";
+          const price = Number(q.suggested_hourly_rate_cents) > 0 ? amount(q.suggested_hourly_rate_cents) : "信息不足";
+          const label = hasBase ? "买家建议时价" : "本人指导时价";
+          block.append(section(label, el("div", {}, el("strong", {}, price), el("p", {class:"hint"}, hasBase ?
+            "独立估价 " + amount(q.independent_hourly_rate_cents) + " · " + ({full:"完全符合人选", partial:"部分符合人选", independent:"按需求独立估价"}[q.basis]) :
+            [q.explanation, ...(q.tag_suggestions || [])].join(" "))), true));
+        }
         if (turn.error) block.append(el("p", {class:"local-error"}, turn.error));
         const trace = stepView(turn.steps, turn.duration_ms);
         if (trace) block.append(trace);

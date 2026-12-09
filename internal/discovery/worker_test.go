@@ -15,6 +15,7 @@ import (
 
 type sampleScorer struct {
 	cardBatches, fitBatches []int
+	quoteCities             []string
 	quotes                  [][]string
 	value                   int64
 	failCards               bool
@@ -42,7 +43,8 @@ func (m *sampleScorer) ScoreFits(_ context.Context, viewer Person, people []Pers
 	}
 	return scores, nil
 }
-func (m *sampleScorer) ValueTags(_ context.Context, tags []string) (Valuation, error) {
+func (m *sampleScorer) ValueTags(_ context.Context, tags []string, city string) (Valuation, error) {
+	m.quoteCities = append(m.quoteCities, city)
 	m.quotes = append(m.quotes, tags)
 	return Valuation{SuggestedHourlyRateCents: m.value, Explanation: "按公开标签估价"}, nil
 }

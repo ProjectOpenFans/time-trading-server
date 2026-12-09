@@ -7,16 +7,17 @@ import (
 )
 
 type Valuation struct {
-	SuggestedHourlyRateCents int64  `json:"suggested_hourly_rate_cents"`
-	Explanation              string `json:"explanation"`
+	SuggestedHourlyRateCents int64    `json:"suggested_hourly_rate_cents"`
+	TagSuggestions           []string `json:"tag_suggestions,omitempty"`
+	Explanation              string   `json:"explanation"`
 }
 
 func QueueValuation(ctx context.Context, tx *sql.Tx, sellerID int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE seller_listings SET valuation_revision = valuation_revision + 1 WHERE user_id=?`, sellerID); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO discovery_jobs(kind,seller_id,seller_revision,valuation_tags)
-		SELECT 'valuation', user_id, valuation_revision,
+	_, err := tx.ExecContext(ctx, `INSERT INTO discovery_jobs(kind,seller_id,seller_revision,valuation_city,valuation_tags)
+		SELECT 'valuation', user_id, valuation_revision, (SELECT city FROM profiles WHERE user_id=l.user_id),
 		    (SELECT json_group_array(tag ORDER BY position) FROM listing_tags WHERE user_id=l.user_id)
 		FROM seller_listings l WHERE user_id=?`, sellerID)
 	return err

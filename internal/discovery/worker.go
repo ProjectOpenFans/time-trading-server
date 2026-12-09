@@ -30,7 +30,7 @@ type CardScore struct {
 type Scorer interface {
 	ScoreCards(context.Context, []Person) (map[string]CardScore, error)
 	ScoreFits(context.Context, Person, []Person) (map[string]int64, error)
-	ValueTags(context.Context, []string) (Valuation, error)
+	ValueTags(context.Context, []string, string) (Valuation, error)
 }
 
 type Worker struct {
@@ -42,7 +42,7 @@ func NewWorker(db *sql.DB, model Scorer) *Worker { return &Worker{db: db, model:
 
 type job struct {
 	id, seller, revision, viewer, viewerRevision int64
-	kind, tags                                   string
+	kind, tags, city                             string
 }
 
 func (w *Worker) claim(ctx context.Context, token string, now time.Time) ([]job, error) {
@@ -55,7 +55,7 @@ func (w *Worker) claim(ctx context.Context, token string, now time.Time) ([]job,
 		LIMIT coalesce((SELECT CASE kind WHEN 'card' THEN 8 WHEN 'fit' THEN 10 ELSE 1 END FROM first),0)
 	)
 	UPDATE discovery_jobs SET claim=?, ready_at=? WHERE id IN (SELECT id FROM batch)
-	RETURNING id,kind,seller_id,seller_revision,ifnull(viewer_id,0),viewer_revision,ifnull(valuation_tags,'')`,
+	RETURNING id,kind,seller_id,seller_revision,ifnull(viewer_id,0),viewer_revision,ifnull(valuation_tags,''),ifnull(valuation_city,'')`,
 		now.Unix(), now.Unix(), token, now.Add(5*time.Minute).Unix())
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (w *Worker) claim(ctx context.Context, token string, now time.Time) ([]job,
 	var jobs []job
 	for rows.Next() {
 		var j job
-		if err := rows.Scan(&j.id, &j.kind, &j.seller, &j.revision, &j.viewer, &j.viewerRevision, &j.tags); err != nil {
+		if err := rows.Scan(&j.id, &j.kind, &j.seller, &j.revision, &j.viewer, &j.viewerRevision, &j.tags, &j.city); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)
@@ -147,8 +147,12 @@ func (r batchResult) save(ctx context.Context, tx *sql.Tx, j job) error {
 		return err
 	}
 	if q := r.valuation; q != nil {
-		_, err := tx.ExecContext(ctx, `UPDATE seller_listings SET suggested_hourly_rate_cents=?, valuation_explanation=?
-			WHERE user_id=? AND valuation_revision=?`, q.SuggestedHourlyRateCents, q.Explanation, j.seller, j.revision)
+		suggestions, err := json.Marshal(append([]string{}, q.TagSuggestions...))
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE seller_listings SET suggested_hourly_rate_cents=?, valuation_explanation=?, valuation_tag_suggestions=?
+			WHERE user_id=? AND valuation_revision=?`, q.SuggestedHourlyRateCents, q.Explanation, string(suggestions), j.seller, j.revision)
 		return err
 	}
 	return nil
@@ -201,7 +205,7 @@ func (w *Worker) process(ctx context.Context) (bool, error) {
 			return false, err
 		}
 		var q Valuation
-		q, err = w.model.ValueTags(call, tags)
+		q, err = w.model.ValueTags(call, tags, first.city)
 		r.valuation = &q
 	} else {
 		viewer, people, readErr := w.people(ctx, jobs)

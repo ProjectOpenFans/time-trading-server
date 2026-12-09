@@ -182,9 +182,16 @@ func (c *Client) ScoreFits(ctx context.Context, viewer discovery.Person, people 
 	})
 }
 
-func (c *Client) ValueTags(ctx context.Context, tags []string) (discovery.Valuation, error) {
+func (c *Client) ValueTags(ctx context.Context, tags []string, city string) (discovery.Valuation, error) {
+	input := HourlyValuationInput{Tags: tags}
+	if city != "" {
+		input.City = &city
+	}
 	return retryScoring(ctx, scoringBackoff, func() (discovery.Valuation, error) {
-		q, err := c.HourlyValuation(ctx, HourlyValuationInput{Tags: tags})
-		return discovery.Valuation{SuggestedHourlyRateCents: q.SuggestedHourlyRateCents, Explanation: q.Explanation}, err
+		out, err := c.HourlyValuation(ctx, input)
+		if err != nil {
+			return discovery.Valuation{}, err
+		}
+		return out.Quote(city)
 	})
 }

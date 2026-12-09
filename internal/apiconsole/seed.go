@@ -341,8 +341,12 @@ func seedDiscoveryScores(ctx context.Context, db *sql.DB, userID int64, l *seedL
 		}
 	}
 	if q := l.HourlyValuation; q != nil {
-		if _, err := tx.ExecContext(ctx, `UPDATE seller_listings SET suggested_hourly_rate_cents=?,valuation_explanation=? WHERE user_id=?`,
-			q.SuggestedHourlyRateCents, q.Explanation, userID); err != nil {
+		suggestions, err := json.Marshal(append([]string{}, q.TagSuggestions...))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE seller_listings SET suggested_hourly_rate_cents=?,valuation_explanation=?,valuation_tag_suggestions=? WHERE user_id=?`,
+			q.SuggestedHourlyRateCents, q.Explanation, string(suggestions), userID); err != nil {
 			return err
 		}
 	}

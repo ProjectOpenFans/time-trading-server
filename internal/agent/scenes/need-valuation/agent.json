@@ -17,6 +17,59 @@
       "city": {
         "type": "string",
         "description": "买家已知的城市"
+      },
+      "offline_city": {
+        "type": "string",
+        "description": "仅限必须线下完成的需求，使用明确的活动城市；不确定时省略。"
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "city": {
+              "type": "string",
+              "description": "候选人的公开城市"
+            },
+            "bio": {
+              "type": "string",
+              "description": "公开简介"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 50
+            },
+            "hourly_rate_cents": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000000,
+              "description": "卖家的公开挂牌价，缺少报价的样本不计价。"
+            }
+          },
+          "required": [
+            "user_id",
+            "city",
+            "bio",
+            "tags"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 24
+      },
+      "meeting_mode": {
+        "type": "string",
+        "enum": [
+          "online",
+          "offline"
+        ],
+        "description": "买家已经明确的见面方式。线上使用全国供给，线下只比较活动城市。"
       }
     },
     "required": [
@@ -88,6 +141,43 @@
           "city"
         ],
         "additionalProperties": false
+      },
+      "matches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "fit": {
+              "type": "string",
+              "enum": [
+                "full",
+                "partial"
+              ]
+            },
+            "basis": {
+              "type": "string",
+              "enum": [
+                "identity",
+                "hobby"
+              ]
+            }
+          },
+          "required": [
+            "user_id",
+            "fit",
+            "basis"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 24
+      },
+      "offline_city": {
+        "type": "string",
+        "description": "仅当活动必须线下且有已知城市时填写具体城市。"
       }
     },
     "required": [],
@@ -96,5 +186,8 @@
   "limits": {
     "max_llm_calls": 3,
     "max_tool_calls": 2
+  },
+  "model_params": {
+    "temperature": 0
   }
 }

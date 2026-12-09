@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     lane TEXT NOT NULL DEFAULT '其他' CHECK (lane IN ('金融','科技','学术','艺术','体育','其他')),
     suggested_hourly_rate_cents INTEGER CHECK (suggested_hourly_rate_cents >= 0),
     valuation_explanation TEXT,
+    valuation_tag_suggestions TEXT NOT NULL DEFAULT '[]' CHECK (json_type(valuation_tag_suggestions)='array'),
     CHECK ((suggested_hourly_rate_cents IS NULL) = (valuation_explanation IS NULL))
 ) STRICT;
 
@@ -105,6 +106,7 @@ CREATE TABLE IF NOT EXISTS discovery_jobs (
     viewer_id INTEGER REFERENCES seller_listings(user_id) ON DELETE CASCADE,
     viewer_revision INTEGER NOT NULL DEFAULT 0,
     valuation_tags TEXT,
+    valuation_city TEXT,
     claim TEXT,
     ready_at INTEGER NOT NULL DEFAULT 0,
     failed INTEGER NOT NULL DEFAULT 0 CHECK (failed IN (0,1)),

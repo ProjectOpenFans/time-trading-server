@@ -91,7 +91,7 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
   async function identify(request) {
     const result = await request("/api/profile");
     const profile = result?.profile;
-    const next = {id: profile ? JSON.stringify(profile.user_id) : "guest", listed: !!profile?.has_listed};
+    const next = {id: profile ? JSON.stringify(profile.user_id) : "guest", listed: !!profile?.has_listed, city: profile?.city || ""};
     if (viewer && (next.id !== viewer.id || next.listed !== viewer.listed)) {
       sellPool = [];
       clearComposer();
@@ -190,15 +190,17 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
     }, true);
   }
 
-  function reviewListing(result, tags, quote) {
+  function reviewListing(result, container, isConfirmed) {
+    let tags;
     const pending = result.prefill || {};
     const rate = document.createElement("input");
     rate.type = "number";
     rate.min = "1";
     rate.step = "1";
     rate.required = true;
-    const initial = pending.expected_hourly_rate_cents ?? quote.suggested_hourly_rate_cents;
-    rate.value = initial > 0 ? String(initial / 100) : "";
+    let ownRate = pending.expected_hourly_rate_cents != null;
+    if (ownRate) rate.value = String(pending.expected_hourly_rate_cents / 100);
+    rate.addEventListener("input", () => { ownRate = true; });
     const prefs = document.createElement("textarea");
     prefs.value = (pending.trading_preferences || []).join("\n");
     const slots = document.createElement("div");
@@ -220,10 +222,11 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
     for (const slot of pending.weekly_availabilities || []) addSlot(true, slot);
     for (const slot of pending.one_time_availabilities || []) addSlot(false, slot);
     const summary = document.createElement("p");
-    summary.textContent = "本人指导时价 ¥" + Number(quote.suggested_hourly_rate_cents) / 100 + "/时 · " + quote.explanation;
-    intake.append(summary, inputLabel("公开挂牌价（元/时）", rate), slots,
+    const suggestions = document.createElement("ul");
+    container.append(summary, suggestions, inputLabel("公开挂牌价（元/时）", rate), slots,
       button("添加每周固定时段", () => addSlot(true)), button("添加单次时段", () => addSlot(false)),
       inputLabel("只给经纪人的接单倾向（每行一条）", prefs), button("核对资料并继续首次上架", () => {
+        if (!isConfirmed()) { status.textContent = "标签或城市已修改，请先确认并重新估价。"; return; }
         if (!rate.reportValidity()) return;
         const availabilities = [];
         for (const {row, fields: [from, to], weekly} of selected) {
@@ -239,6 +242,18 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
           preferences: prefs.value.split("\n").map(value => value.trim()).filter(Boolean), availabilities};
         if (viewer.id === "guest") { guestListing = draft; register(); } else { startListing(draft); }
       }));
+    return (confirmed, quote) => {
+      tags = confirmed;
+      summary.textContent = "本人指导时价 ¥" + Number(quote.suggested_hourly_rate_cents) / 100 + "/时 · " + quote.explanation;
+      const items = (quote.tag_suggestions || []).map(text => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        return item;
+      });
+      suggestions.replaceChildren(...items);
+      suggestions.hidden = !items.length;
+      if (!ownRate) rate.value = quote.suggested_hourly_rate_cents > 0 ? String(quote.suggested_hourly_rate_cents / 100) : "";
+    };
   }
 
   function renderIntake(result, supplement = "") {
@@ -258,18 +273,28 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
     }
     const tags = document.createElement("textarea");
     tags.value = result.suggested_tags.join("\n");
-    intake.append(inputLabel("待确认的估价标签（每行一条，可修改）", tags), button("确认标签并估价", () => {
-      const confirmed = tags.value.split("\n").map(tag => tag.trim()).filter(Boolean);
+    const city = document.createElement("input");
+    city.maxLength = 40;
+    city.value = viewer?.city || "";
+    const review = document.createElement("div");
+    let updateQuote;
+    let confirmedKey;
+    const readTags = () => tags.value.split("\n").map(tag => tag.trim()).filter(Boolean);
+    const currentKey = () => JSON.stringify([readTags(), city.value.trim()]);
+    intake.append(inputLabel("待确认的估价标签（每行一条，可修改）", tags), inputLabel("估价城市（选填）", city), button("确认标签并估价", () => {
+      const confirmed = readTags();
       if (!confirmed.length) {
         status.textContent = "请先填写一个职业或特长。";
         return;
       }
       void task("正在估价…", async request => {
-        const quote = await request("/api/listing/valuation", "POST", {tags: confirmed});
-        intake.replaceChildren(original);
-        reviewListing(result, confirmed, quote);
+        const place = city.value.trim();
+        const quote = await request("/api/listing/valuation", "POST", {tags: confirmed, ...(place ? {city: place} : {})});
+        confirmedKey = currentKey();
+        if (!updateQuote) updateQuote = reviewListing(result, review, () => confirmedKey === currentKey());
+        updateQuote(confirmed, quote);
       });
-    }));
+    }), review);
   }
 
   function prepare(text, supplement) {

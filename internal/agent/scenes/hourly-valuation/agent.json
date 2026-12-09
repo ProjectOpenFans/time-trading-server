@@ -2,7 +2,9 @@
   "id": "hourly-valuation",
   "system_prompt": "system.md",
   "single_turn": true,
-  "skills": [],
+  "skills": [
+    "need-pricing"
+  ],
   "tools": [],
   "input": {
     "type": "object",
@@ -16,6 +18,11 @@
           "type": "string",
           "title": "标签"
         }
+      },
+      "city": {
+        "type": "string",
+        "description": "卖家已知的城市。未提供时按未知城市评分。",
+        "maxLength": 40
       }
     },
     "required": [
@@ -25,28 +32,96 @@
   },
   "output": {
     "type": "object",
-    "title": "指导时薪估价结果",
     "properties": {
-      "suggested_hourly_rate_cents": {
-        "type": "integer",
-        "title": "建议时薪（分/小时）",
-        "minimum": 0,
-        "description": "建议时薪，单位为人民币分/小时。"
+      "scores": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "proof": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "scarcity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "stakes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "skills": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "brand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "reach": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "charm": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "city": {
+            "type": "integer",
+            "minimum": -11,
+            "maximum": 0
+          }
+        },
+        "required": [
+          "level",
+          "proof",
+          "scarcity",
+          "stakes",
+          "skills",
+          "brand",
+          "reach",
+          "charm",
+          "city"
+        ],
+        "additionalProperties": false
       },
       "explanation": {
         "type": "string",
-        "title": "估价说明",
-        "minLength": 1,
-        "description": "给卖家的估价说明。"
+        "description": "一至两句，说明买家可以约这一小时做什么。金额由服务端计算。",
+        "minLength": 1
+      },
+      "tag_suggestions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "卖家可能补充的一项信息。",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "maxItems": 3
       }
     },
     "required": [
-      "suggested_hourly_rate_cents",
-      "explanation"
+      "explanation",
+      "tag_suggestions"
     ],
     "additionalProperties": false
   },
   "limits": {
-    "max_llm_calls": 1
+    "max_llm_calls": 3,
+    "max_tool_calls": 2
+  },
+  "model_params": {
+    "temperature": 0
   }
 }
