@@ -80,7 +80,8 @@ func TestPublishWithOptionalPreferences(t *testing.T) {
 		{"missing meeting mode", Patch{Title: Set("交流"), Details: Set("需求")}, ErrMeetingMode},
 		{"missing windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online")}, ErrWindows},
 		{"duration only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), DurationMinutes: number(30)}, ErrPricing},
-		{"open budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), ExpectedTotalPriceCents: number(50000)}, nil},
+		{"open budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000)}, nil},
+		{"one expired window", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), ExpectedTotalPriceCents: number(50000)}, ErrWindows},
 		{"expired windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past}), ExpectedTotalPriceCents: number(50000)}, ErrWindows},
 		{"directed budget only", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{future}), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrPricing},
 		{"directed multiple windows", Patch{Title: Set("交流"), Details: Set("需求"), MeetingMode: Set("online"), TimeWindows: Set([]calendar.Slot{past, future}), DurationMinutes: number(60), ExpectedTotalPriceCents: number(50000), TargetUserID: number(2)}, ErrWindows},
@@ -103,7 +104,7 @@ func TestPublishWithOptionalPreferences(t *testing.T) {
 	}
 }
 
-func TestOpenRequestFitsDurationInOneFutureWindow(t *testing.T) {
+func TestOpenRequestRequiresDurationInEveryFutureWindow(t *testing.T) {
 	s, start := newRequestService(t)
 	ctx := t.Context()
 	owner := Owner{UserID: 1}
@@ -119,6 +120,13 @@ func TestOpenRequestFitsDurationInOneFutureWindow(t *testing.T) {
 	draft, err := s.Get(ctx, owner, r.ID)
 	if err != nil || draft.Status != Draft || !reflect.DeepEqual(draft.TimeWindows, windows) {
 		t.Fatal(draft, err)
+	}
+	mixed := []calendar.Slot{windows[0], {StartAt: start.Add(24 * time.Hour), EndAt: start.Add(26 * time.Hour)}}
+	if _, err := s.Update(ctx, owner, r.ID, Patch{TimeWindows: Set(mixed)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
+		t.Fatal("one short window was accepted", err)
 	}
 	past := []calendar.Slot{{StartAt: start.Add(-72 * time.Hour), EndAt: start.Add(-49 * time.Hour)}}
 	if _, err := s.Update(ctx, owner, r.ID, Patch{TimeWindows: Set(past)}); err != nil {
@@ -163,7 +171,7 @@ func TestTargetChangesKeepBuyerPrice(t *testing.T) {
 	}
 }
 
-func TestTargetWindowsRequireDurationAndAvailableOverlap(t *testing.T) {
+func TestTargetRequiresEntireSelectedWindowToBeAvailable(t *testing.T) {
 	s, start := newRequestService(t)
 	ctx := t.Context()
 	owner := Owner{UserID: 1}
@@ -185,6 +193,13 @@ func TestTargetWindowsRequireDurationAndAvailableOverlap(t *testing.T) {
 		StartAt: window.EndAt.Add(-5 * time.Minute), EndAt: window.EndAt.Add(time.Hour),
 	}})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
+		t.Fatal("accepted a partially available selection", err)
+	}
+	window.StartAt = window.EndAt.Add(-5 * time.Minute)
+	if _, err := s.Update(ctx, owner, r.ID, Patch{TimeWindows: Set([]calendar.Slot{window})}); err != nil {
 		t.Fatal(err)
 	}
 	published, err := s.Publish(ctx, owner, r.ID)
@@ -241,6 +256,13 @@ func TestTargetPublishUsesCurrentWeeklyCalendarWithoutReserving(t *testing.T) {
 	}
 	change.State = calendar.Inherit
 	if err := s.calendars.SetDateOverride(ctx, 2, change); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
+		t.Fatal("accepted a selection spanning another booking", err)
+	}
+	r, err = s.Update(ctx, owner, r.ID, Patch{TimeWindows: Set([]calendar.Slot{{StartAt: start.Add(2 * time.Hour), EndAt: start.Add(4 * time.Hour)}})})
+	if err != nil {
 		t.Fatal(err)
 	}
 	published, err := s.Publish(ctx, owner, r.ID)
@@ -320,6 +342,12 @@ func TestTargetWithWideWindowAndDistantAvailability(t *testing.T) {
 		owner := Owner{UserID: 1}
 		r, _, err := s.Create(ctx, owner, patch)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrWindows) {
+			t.Fatal("accepted a distant gap", err)
+		}
+		if _, err := s.Update(ctx, owner, r.ID, Patch{TimeWindows: Set([]calendar.Slot{{StartAt: boundary.Add(-time.Hour), EndAt: boundary.Add(time.Hour)}})}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Publish(ctx, owner, r.ID); err != nil {

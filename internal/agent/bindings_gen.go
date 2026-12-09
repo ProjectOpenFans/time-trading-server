@@ -175,7 +175,7 @@ type BuyRequestEditorOutput struct {
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "8bfd7d8a4b8dc45646216bd7002b662272e8d0ffc05ac486527680f58febdbf1", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "4e103b39f3da1555bb9b6727aff8007b986077f5606ab092facdfcf0fbb1a75c", input)
 }
 
 type DiscoveryCardInput struct {

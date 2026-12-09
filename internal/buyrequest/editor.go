@@ -11,6 +11,7 @@ import (
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/statechange"
+	"time-trading-server/internal/tradeprice"
 )
 
 type TargetSeller struct {
@@ -120,6 +121,9 @@ func initialPricing(r BuyRequest, rate *int64) (Pricing, error) {
 	}
 	if r.ExpectedTotalPriceCents != nil {
 		in.ExpectedTotalPriceCents = Set(r.ExpectedTotalPriceCents)
+	}
+	if r.DurationMinutes != nil && r.HourlyRateCents != nil && r.ExpectedTotalPriceCents != nil && tradeprice.Total(*r.DurationMinutes, *r.HourlyRateCents) == *r.ExpectedTotalPriceCents {
+		in.Basis = []string{Duration, Rate}
 	}
 	return PreviewPricing(p, in, r.TargetUserID != nil)
 }

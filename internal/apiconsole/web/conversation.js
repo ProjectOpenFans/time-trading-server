@@ -271,11 +271,12 @@ function buyerPanel(draft, form) {
   const price = section("价格 · " + (current.confirmed ? "已确认" : "待确认"), !step || step === "price");
   price.dataset.field = "pricing";
   if (priceSummary(current)) price.append(element("p", priceSummary(current)));
+  const inputs = {...current, expected_total_price_cents: current.entered_total_price_cents ?? current.expected_total_price_cents};
   const numbers = {};
-  for (const [key, label] of Object.entries(priceNames)) numbers[key] = input(price, label, numberText(current[key]), key);
+  for (const [key, label] of Object.entries(priceNames)) numbers[key] = input(price, label, numberText(inputs[key]), key);
   const rateSource = {seller: "卖家公开报价", buyer: "买家指定", calculated: "系统推算", suggested: "平台需求估价"};
   if (current.rate_source) price.append(element("p", "时价来源 · " + rateSource[current.rate_source]));
-  if (current.issue) price.append(element("p", current.issue === "not_exact" ? "不能精确换算，请调整金额或整分钟数。" : "可补充" + (current.need_one_of || []).map(name => priceNames[name]).join("或") + "。"));
+  if (current.issue) price.append(element("p", current.issue === "not_exact" ? "当前输入无法换算为有效报价，请调整金额或时长。" : "可补充" + (current.need_one_of || []).map(name => priceNames[name]).join("或") + "。"));
   const basis = element("select");
   basis.append(new Option("沿用当前计算依据", ""));
   for (const [a, b] of [["hourly_rate_cents","duration_minutes"],["duration_minutes","expected_total_price_cents"],["hourly_rate_cents","expected_total_price_cents"]]) {
@@ -288,7 +289,7 @@ function buyerPanel(draft, form) {
     const data = {};
     for (const [key, node] of Object.entries(numbers)) {
       const value = node.value.trim();
-      if (value !== numberText(current[key])) {
+      if (value !== numberText(inputs[key])) {
         if (value && !/^[1-9][0-9]*$/.test(value)) {
           node.setCustomValidity("请填写正整数"); node.reportValidity(); node.setCustomValidity(""); return;
         }

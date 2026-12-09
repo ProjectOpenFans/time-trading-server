@@ -91,7 +91,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 	if _, err := db.Exec("UPDATE profiles SET nickname='新昵称' WHERE user_id=?", a.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := profile.NewService(db).UpdateListing(ctx, a.UserID, profile.ListingPatch{ExpectedHourlyRateCents: new(int64(12345))}); err != nil {
+	if _, err := profile.NewService(db).UpdateListing(ctx, a.UserID, profile.ListingPatch{ExpectedHourlyRateCents: new(int64(12300))}); err != nil {
 		t.Fatal(err)
 	}
 	act(t, s, a, id, "fix", "edit_seller_preview", fmt.Sprintf(`{"availability_changes":[{"op":"update","id":%d,"start_at":%q,"end_at":%q}]}`, before.Preview.Availabilities[0].ID, end.Format(time.RFC3339), end.Add(time.Hour).Format(time.RFC3339)))
@@ -110,7 +110,7 @@ func TestSellerCombinedPreviewRollbackRepairAndSave(t *testing.T) {
 		savedID = result.Message.ID
 	}
 	p, err := profile.NewService(db).GetByUserID(ctx, a.UserID)
-	if err != nil || p.Nickname != "新昵称" || *p.ExpectedHourlyRateCents != 12345 || !slices.Contains(p.Tags, "网球") {
+	if err != nil || p.Nickname != "新昵称" || *p.ExpectedHourlyRateCents != 12300 || !slices.Contains(p.Tags, "网球") {
 		t.Fatal(p, err)
 	}
 	records, err := calendar.OpenRecords(ctx, db, a.UserID)

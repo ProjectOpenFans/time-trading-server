@@ -47,13 +47,13 @@ func TestExpectedHourlyRate(t *testing.T) {
 
 	createTestListing(t, router, cookie, sampleListingRequest())
 	checkReads("20000")
-	if updated := expectListing(t, update("1"), 200); *updated.ExpectedHourlyRateCents != 1 {
+	if updated := expectListing(t, update("100"), 200); *updated.ExpectedHourlyRateCents != 100 {
 		t.Fatal(updated)
 	}
-	for _, invalid := range []string{"0", "-1", "1.5", `"20000"`, "9223372036854775808", "null"} {
+	for _, invalid := range []string{"0", "1", "199", "-1", "1.5", `"20000"`, "9223372036854775808", "null"} {
 		expectAuthError(t, update(invalid), 400, "invalid_listing_expected_hourly_rate_cents")
 	}
-	checkReads("1")
+	checkReads("100")
 	if updated := expectListing(t, update("25000"), 200); *updated.ExpectedHourlyRateCents != 25000 {
 		t.Fatal(updated)
 	}

@@ -20,9 +20,9 @@ func TestPriceInputsAndExactDerivation(t *testing.T) {
 		{"时价和时长", PricingInput{HourlyRateCents: number(80000), DurationMinutes: number(90)}, 80000, 90, 120000, ""},
 		{"反算时长", PricingInput{HourlyRateCents: number(80000), ExpectedTotalPriceCents: number(120000)}, 80000, 90, 120000, ""},
 		{"反算时价", PricingInput{DurationMinutes: number(90), ExpectedTotalPriceCents: number(120000)}, 80000, 90, 120000, ""},
-		{"不足整分", PricingInput{HourlyRateCents: number(1), DurationMinutes: number(1)}, 1, 1, 0, "not_exact"},
+		{"四舍五入到分", PricingInput{HourlyRateCents: number(10000), DurationMinutes: number(25)}, 10000, 25, 4167, ""},
 		{"不足整分钟", PricingInput{HourlyRateCents: number(10000), ExpectedTotalPriceCents: number(1)}, 10000, 0, 1, "not_exact"},
-		{"溢出", PricingInput{HourlyRateCents: number(math.MaxInt64), DurationMinutes: number(61)}, math.MaxInt64, 61, 0, "not_exact"},
+		{"溢出", PricingInput{HourlyRateCents: number(math.MaxInt64 / 100 * 100), DurationMinutes: number(61)}, math.MaxInt64 / 100 * 100, 61, 0, "not_exact"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := PreviewPricing(Pricing{}, tc.in, false)
@@ -52,7 +52,7 @@ func TestPriceInputsAndExactDerivation(t *testing.T) {
 	if err != nil || *p.HourlyRateCents != 60000 || p.Confirmed {
 		t.Fatal(p, err)
 	}
-	if _, err := PreviewPricing(p, PricingInput{HourlyRateCents: number(50), DurationMinutes: number(60), ExpectedTotalPriceCents: number(70)}, false); !errors.Is(err, ErrPricing) {
+	if _, err := PreviewPricing(p, PricingInput{HourlyRateCents: number(500), DurationMinutes: number(60), ExpectedTotalPriceCents: number(700)}, false); !errors.Is(err, ErrPricing) {
 		t.Fatal(err)
 	}
 }
@@ -94,7 +94,7 @@ func TestDirectedEditorUsesEarlyFreeTimeAndRechecksPublish(t *testing.T) {
 	if _, err = s.EditConversation(ctx, tx, 1, e.BuyRequest, EditorChanges{ConfirmTime: true}); !errors.Is(err, ErrWindows) {
 		t.Fatal(err)
 	}
-	e, err = s.EditConversation(ctx, tx, 1, e.BuyRequest, EditorChanges{Pricing: PricingInput{HourlyRateCents: number(80000), DurationMinutes: number(90)}, ConfirmTime: true, ConfirmPricing: true})
+	e, err = s.EditConversation(ctx, tx, 1, e.BuyRequest, EditorChanges{Draft: Patch{TimeWindows: Set([]calendar.Slot{first.Slot})}, Pricing: PricingInput{HourlyRateCents: number(80000), DurationMinutes: number(90)}, ConfirmTime: true, ConfirmPricing: true})
 	if err != nil || *e.ExpectedTotalPriceCents != 120000 || e.Pricing.RateSource != "buyer" {
 		t.Fatal(e, err)
 	}
@@ -122,6 +122,21 @@ func TestIncompletePricingBasisRetainsUserInputs(t *testing.T) {
 	}
 }
 
+func TestBudgetFloorsDurationAndKeepsOriginalForRateEdits(t *testing.T) {
+	p, err := PreviewPricing(Pricing{}, PricingInput{HourlyRateCents: number(90000), ExpectedTotalPriceCents: number(50000)}, true)
+	if err != nil || p.Issue != "" || *p.DurationMinutes != 33 || *p.ExpectedTotalPriceCents != 49500 || *p.EnteredTotalPriceCents != 50000 {
+		t.Fatal(p, err)
+	}
+	p, err = PreviewPricing(p, PricingInput{HourlyRateCents: number(60000)}, true)
+	if err != nil || *p.DurationMinutes != 50 || *p.ExpectedTotalPriceCents != 50000 {
+		t.Fatal(p, err)
+	}
+	p, err = PreviewPricing(p, PricingInput{ExpectedTotalPriceCents: number(4999)}, true)
+	if err != nil || p.Issue == "" || p.DurationMinutes != nil {
+		t.Fatal(p, err)
+	}
+}
+
 func TestClearingDerivedPriceKeepsTheTwoInputs(t *testing.T) {
 	p, err := PreviewPricing(Pricing{}, PricingInput{DurationMinutes: number(90), ExpectedTotalPriceCents: number(120000)}, false)
 	if err != nil {
@@ -133,6 +148,22 @@ func TestClearingDerivedPriceKeepsTheTwoInputs(t *testing.T) {
 	}
 	p, err = PreviewPricing(p, PricingInput{}, false)
 	if err != nil || p.HourlyRateCents != nil || p.DurationMinutes == nil || *p.DurationMinutes != 90 || p.ExpectedTotalPriceCents == nil || *p.ExpectedTotalPriceCents != 120000 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestBudgetRetainsOriginalAcrossEditorTurns(t *testing.T) {
+	p, err := PreviewPricing(Pricing{}, PricingInput{DurationMinutes: number(45), ExpectedTotalPriceCents: number(10000)}, true)
+	if err != nil || *p.HourlyRateCents != 13300 || *p.ExpectedTotalPriceCents != 9975 {
+		t.Fatal(p, err)
+	}
+	p, err = PreviewPricing(p, PricingInput{DurationMinutes: number(25)}, true)
+	if err != nil || *p.HourlyRateCents != 24000 || *p.ExpectedTotalPriceCents != 10000 {
+		t.Fatal(p, err)
+	}
+	r := BuyRequest{DurationMinutes: new(int64(25)), HourlyRateCents: new(int64(10100)), ExpectedTotalPriceCents: new(int64(4208))}
+	p, err = initialPricing(r, nil)
+	if err != nil || *p.HourlyRateCents != 10100 || *p.ExpectedTotalPriceCents != 4208 {
 		t.Fatal(p, err)
 	}
 }

@@ -1,8 +1,9 @@
 package buyrequest
 
 import (
-	"math/big"
 	"slices"
+
+	"time-trading-server/internal/tradeprice"
 )
 
 const (
@@ -21,6 +22,7 @@ type PricingInput struct {
 }
 
 type Pricing struct {
+	EnteredTotalPriceCents  *int64   `json:"entered_total_price_cents,omitempty"`
 	DurationMinutes         *int64   `json:"duration_minutes"`
 	HourlyRateCents         *int64   `json:"hourly_rate_cents"`
 	ExpectedTotalPriceCents *int64   `json:"expected_total_price_cents"`
@@ -73,19 +75,13 @@ func (p *Pricing) set(name string, value *int64) {
 	}
 }
 
-func exactRatio(a, b, d int64) *int64 {
-	var product, remainder big.Int
-	product.Mul(big.NewInt(a), big.NewInt(b))
-	product.QuoRem(&product, big.NewInt(d), &remainder)
-	if remainder.Sign() != 0 || !product.IsInt64() || product.Sign() <= 0 {
-		return nil
-	}
-	return new(product.Int64())
-}
-
 func (p *Pricing) calculate(directed bool) {
 	p.Issue = ""
 	p.NeedOneOf = nil
+	if p.EnteredTotalPriceCents != nil && slices.Contains(p.Basis, Total) {
+		p.ExpectedTotalPriceCents = p.EnteredTotalPriceCents
+	}
+	p.EnteredTotalPriceCents = nil
 	for _, name := range []string{Rate, Duration, Total} {
 		if !slices.Contains(p.Basis, name) {
 			*p.field(name) = nil
@@ -106,26 +102,33 @@ func (p *Pricing) calculate(directed bool) {
 		return
 	}
 	var derived string
-	var value *int64
+	var value int64
 	switch {
 	case p.DurationMinutes == nil:
 		derived = Duration
-		value = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.HourlyRateCents)
+		value = tradeprice.Minutes(*p.HourlyRateCents, *p.ExpectedTotalPriceCents)
 	case p.ExpectedTotalPriceCents == nil:
 		derived = Total
-		value = exactRatio(*p.DurationMinutes, *p.HourlyRateCents, 60)
+		value = tradeprice.Total(*p.DurationMinutes, *p.HourlyRateCents)
 	default:
 		derived = Rate
-		value = exactRatio(*p.ExpectedTotalPriceCents, 60, *p.DurationMinutes)
+		value = tradeprice.Rate(*p.DurationMinutes, *p.ExpectedTotalPriceCents)
 	}
-	if value == nil {
+	if value == 0 {
 		p.Issue = "not_exact"
 		return
 	}
 	if derived != p.ClearedField {
-		*p.field(derived) = value
+		*p.field(derived) = &value
 		if derived == Rate {
 			p.RateSource = "calculated"
+		}
+		if derived != Total {
+			actual := tradeprice.Total(*p.DurationMinutes, *p.HourlyRateCents)
+			if actual != *p.ExpectedTotalPriceCents {
+				p.EnteredTotalPriceCents = p.ExpectedTotalPriceCents
+				p.ExpectedTotalPriceCents = &actual
+			}
 		}
 	}
 }
@@ -144,6 +147,12 @@ func PreviewPricing(previous Pricing, in PricingInput, directed bool) (Pricing, 
 		}
 		if f.change.Value != nil && *f.change.Value <= 0 {
 			return previous, FieldError(f.name)
+		}
+		if f.change.Value != nil && ((f.name == Rate && !tradeprice.ValidRate(*f.change.Value)) || (f.name == Duration && *f.change.Value < tradeprice.MinMinutes)) {
+			return previous, FieldError(f.name)
+		}
+		if f.name == Total {
+			p.EnteredTotalPriceCents = nil
 		}
 		p.ClearedField = ""
 		p.set(f.name, f.change.Value)
@@ -182,6 +191,9 @@ func PreviewPricing(previous Pricing, in PricingInput, directed bool) (Pricing, 
 	}
 	p.calculate(directed)
 	for _, field := range fields {
+		if field.name == Total && sameNumber(p.EnteredTotalPriceCents, field.change.Value) {
+			continue
+		}
 		if field.change.Set && field.change.Value != nil && !sameNumber(*p.field(field.name), field.change.Value) {
 			return previous, ErrPricing
 		}

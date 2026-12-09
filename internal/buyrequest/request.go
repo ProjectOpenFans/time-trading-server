@@ -10,6 +10,7 @@ import (
 
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/files"
+	"time-trading-server/internal/tradeprice"
 )
 
 var (
@@ -112,7 +113,7 @@ func (p Patch) apply(r *BuyRequest) error {
 	p.TargetUserID.apply(&r.TargetUserID)
 	p.Title.apply(&r.Title)
 	p.HourlyRateCents.apply(&r.HourlyRateCents)
-	if r.HourlyRateCents != nil && *r.HourlyRateCents <= 0 {
+	if r.HourlyRateCents != nil && !tradeprice.ValidRate(*r.HourlyRateCents) {
 		return ErrHourlyRate
 	}
 	p.Details.apply(&r.Details)
@@ -129,7 +130,7 @@ func (p Patch) apply(r *BuyRequest) error {
 	if r.ExpectedTotalPriceCents != nil && *r.ExpectedTotalPriceCents <= 0 {
 		return ErrExpectedTotalPrice
 	}
-	if r.DurationMinutes != nil && *r.DurationMinutes <= 0 {
+	if r.DurationMinutes != nil && *r.DurationMinutes < tradeprice.MinMinutes {
 		return ErrDuration
 	}
 	switch r.MeetingMode {

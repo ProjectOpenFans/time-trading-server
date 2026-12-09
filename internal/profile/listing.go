@@ -12,6 +12,7 @@ import (
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
+	"time-trading-server/internal/tradeprice"
 )
 
 var (
@@ -142,7 +143,7 @@ func (p ListingPatch) normalize(ctx context.Context, tx *sql.Tx, userID int64) (
 			return c, err
 		}
 	}
-	if rate := p.ExpectedHourlyRateCents; rate != nil && (*rate < 1 || *rate > 100_000_000) {
+	if rate := p.ExpectedHourlyRateCents; rate != nil && (!tradeprice.ValidRate(*rate) || *rate > 100_000_000) {
 		return c, ErrListingRate
 	}
 	c.rate = p.ExpectedHourlyRateCents

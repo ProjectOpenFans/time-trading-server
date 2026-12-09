@@ -32,14 +32,14 @@
           "duration_minutes": {
             "type": "integer",
             "title": "预计时长（分钟）",
-            "minimum": 1,
-            "description": "本轮买家明确输入的整分钟数。"
+            "minimum": 5,
+            "description": "本轮买家明确指定的整分钟数，至少 5 分钟。"
           },
           "hourly_rate_cents": {
             "type": "integer",
             "title": "预期时价（分/小时）",
-            "minimum": 1,
-            "description": "本轮买家明确输入的人民币分/小时。"
+            "minimum": 100,
+            "description": "买家指定的整元时价，以分/小时传递，如 100 元传 10000。"
           },
           "expected_total_price_cents": {
             "type": "integer",

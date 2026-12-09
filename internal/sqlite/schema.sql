@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     bio TEXT NOT NULL DEFAULT '' CHECK (length(bio) <= 20),
     attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 10),
     trading_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(trading_preferences) = 'array'),
-    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 1 AND 100000000),
+    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 100 AND 100000000 AND expected_hourly_rate_cents % 100 = 0),
     card_revision INTEGER NOT NULL DEFAULT 1,
     valuation_revision INTEGER NOT NULL DEFAULT 0,
     look_score INTEGER NOT NULL DEFAULT 0 CHECK (look_score BETWEEN 0 AND 30),
@@ -158,13 +158,13 @@ CREATE TABLE IF NOT EXISTS buy_requests (
     details TEXT NOT NULL DEFAULT '',
     counterparty_requirements TEXT NOT NULL DEFAULT '',
     expected_total_price_cents INTEGER CHECK (expected_total_price_cents > 0),
-    duration_minutes INTEGER CHECK (duration_minutes > 0),
+    duration_minutes INTEGER CHECK (duration_minutes >= 5),
     meeting_mode TEXT NOT NULL DEFAULT '' CHECK (meeting_mode IN ('', 'online', 'offline')),
     location TEXT NOT NULL DEFAULT '',
     private_notes TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    hourly_rate_cents INTEGER CHECK (hourly_rate_cents > 0),
+    hourly_rate_cents INTEGER CHECK (hourly_rate_cents >= 100 AND hourly_rate_cents % 100 = 0),
     attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 9),
     CHECK ((buyer_id IS NULL) != (guest_hash IS NULL)),
     CHECK (guest_hash IS NULL OR length(guest_hash) = 64),
@@ -221,7 +221,7 @@ WHEN NOT EXISTS (
         AND r.expected_total_price_cents IS NOT NULL
         AND ((r.target_user_id IS NULL AND r.duration_minutes IS NULL AND r.hourly_rate_cents IS NULL)
             OR (r.duration_minutes IS NOT NULL AND r.hourly_rate_cents IS NOT NULL
-                AND r.duration_minutes * r.hourly_rate_cents = r.expected_total_price_cents * 60))
+                AND r.expected_total_price_cents = r.duration_minutes * (r.hourly_rate_cents / 60) + (r.duration_minutes / 60) * (r.hourly_rate_cents % 60) + ((r.duration_minutes % 60) * (r.hourly_rate_cents % 60) + 30) / 60))
         AND (r.target_user_id IS NULL OR (SELECT count(*) FROM buy_request_time_windows WHERE buy_request_id = r.id) = 1)
         AND NEW.matching_deadline_at = (SELECT max(end_at) FROM buy_request_time_windows WHERE buy_request_id = r.id)
 )

@@ -13,6 +13,7 @@ import (
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/tradeprice"
 )
 
 type Service struct {
@@ -217,7 +218,7 @@ func requiredPublishField(buyerID int64, r BuyRequest) FieldError {
 		return ""
 	}
 	if r.DurationMinutes == nil || r.HourlyRateCents == nil ||
-		!sameNumber(exactRatio(*r.DurationMinutes, *r.HourlyRateCents, 60), r.ExpectedTotalPriceCents) {
+		tradeprice.Total(*r.DurationMinutes, *r.HourlyRateCents) != *r.ExpectedTotalPriceCents {
 		return ErrPricing
 	}
 	return ""
@@ -227,31 +228,27 @@ func (s *Service) validateWindows(ctx context.Context, tx *sql.Tx, r BuyRequest,
 	if len(r.TimeWindows) == 0 {
 		return nil
 	}
-	requiredMinutes := int64(1)
-	if r.DurationMinutes != nil {
-		requiredMinutes = *r.DurationMinutes
-	}
 	cutoff := calendar.CeilToMinute(now)
 	for _, slot := range r.TimeWindows {
-		if slot.StartAt.Before(cutoff) {
-			slot.StartAt = cutoff
+		from := slot.StartAt
+		if from.Before(cutoff) {
+			from = cutoff
 		}
-		if (slot.EndAt.Unix()-slot.StartAt.Unix())/60 < requiredMinutes {
-			continue
+		minutes := (slot.EndAt.Unix() - from.Unix()) / 60
+		if minutes <= 0 || (r.DurationMinutes != nil && minutes < *r.DurationMinutes) {
+			return ErrWindows
 		}
-		if r.TargetUserID == nil {
-			return nil
-		}
-		ok, err := s.calendars.HasAvailableMinutes(ctx, tx, *r.TargetUserID,
-			calendar.Window{From: slot.StartAt, To: slot.EndAt}, requiredMinutes)
-		if err != nil {
-			return err
-		}
-		if ok {
-			return nil
+		if r.TargetUserID != nil {
+			ok, err := s.calendars.HasAvailableMinutes(ctx, tx, *r.TargetUserID, calendar.Window{From: from, To: slot.EndAt}, minutes)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrWindows
+			}
 		}
 	}
-	return ErrWindows
+	return nil
 }
 
 func (s *Service) Publish(ctx context.Context, owner Owner, id int64) (BuyRequest, error) {
