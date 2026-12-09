@@ -1,0 +1,119 @@
+{
+  "id": "matching-gate",
+  "system_prompt": "system.md",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "description": "One open request and one seller.",
+    "properties": {
+      "now": {
+        "type": "string",
+        "description": "Current Beijing time, with the day of the week."
+      },
+      "request": {
+        "type": "object",
+        "description": "The buyer's open request (开放委托) exactly as posted: title, price as the buyer filled it in (an open request may give only a total), the time the buyer chose, location, and details in the buyer's own words. Public.",
+        "additionalProperties": true
+      },
+      "buyer": {
+        "type": "object",
+        "description": "The buyer's public profile.",
+        "additionalProperties": true
+      },
+      "buyer_private": {
+        "type": "object",
+        "description": "Private. What the buyer told only the platform: 想找谁, 私密底线, and 下单对话 (the conversation in which they placed the request).",
+        "additionalProperties": true
+      },
+      "seller": {
+        "type": "object",
+        "description": "The seller's public profile, including their name, their tags and the hourly rate they set.",
+        "additionalProperties": true
+      },
+      "seller_private": {
+        "type": "object",
+        "description": "Private. 卖家亲口交代过的话 (what the seller told their broker, in their own words, about the deals they will and will not take) and 本周已卖出分钟 (time already sold this week, relevant only if the seller set a weekly limit).",
+        "additionalProperties": true
+      },
+      "slots": {
+        "type": "array",
+        "description": "Every stretch of time in which these two could meet: inside the time the buyer chose and inside the seller's available time. Worked out by the system.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "start_at": {
+              "type": "string",
+              "description": "RFC3339, Beijing time."
+            },
+            "end_at": {
+              "type": "string",
+              "description": "RFC3339, Beijing time."
+            },
+            "weekday": {
+              "type": "string"
+            },
+            "minutes": {
+              "type": "integer",
+              "description": "Length of this stretch."
+            }
+          },
+          "required": [
+            "start_at",
+            "end_at",
+            "weekday",
+            "minutes"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "now",
+      "request",
+      "buyer",
+      "buyer_private",
+      "seller",
+      "seller_private",
+      "slots"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "reading": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Write this first. Private, never shown to anyone. In Simplified Chinese, a few sentences: what the buyer fixed and what they left open, what in this seller's material connects or blocks, and your call."
+      },
+      "pass": {
+        "type": "boolean",
+        "description": "true when this request should be taken to this seller, false when it should not."
+      },
+      "block": {
+        "type": "string",
+        "description": "Give it when pass is false: the one reason that blocks, exactly one of 不沾, 反证, 碰线, 要换事, 价格说死, 不同城, 不具体. Omit this key when pass is true."
+      },
+      "lead": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Only when pass is true: the piece of the seller's public profile these two would best build on. One tag, or a few words from the seller's one-line description, copied character for character and nothing else. Omit this key when pass is false or when nothing in the profile connects in particular."
+      }
+    },
+    "required": [
+      "reading",
+      "pass"
+    ],
+    "additionalProperties": false
+  },
+  "model_params": {
+    "thinking": {
+      "type": "enabled"
+    }
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

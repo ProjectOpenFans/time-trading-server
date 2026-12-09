@@ -306,6 +306,82 @@ func (c *Client) ListingIntake(ctx context.Context, input ListingIntakeInput) (L
 	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "d99948a6c1eb15f8d96c742442b941ce449f3054a92f1f963f4d3da101b3eb9e", input)
 }
 
+type MatchingAngleInput struct {
+	Buyer         map[string]json.RawMessage `json:"buyer"`
+	BuyerPrivate  map[string]json.RawMessage `json:"buyer_private"`
+	Lead          *string                    `json:"lead,omitempty"`
+	Now           string                     `json:"now"`
+	Request       map[string]json.RawMessage `json:"request"`
+	Seller        map[string]json.RawMessage `json:"seller"`
+	SellerPrivate map[string]json.RawMessage `json:"seller_private"`
+}
+
+type MatchingAngleOutput struct {
+	Basis *[]string `json:"basis,omitempty"`
+	Open  bool      `json:"open"`
+	What  *string   `json:"what,omitempty"`
+	Why   *string   `json:"why,omitempty"`
+}
+
+func (c *Client) MatchingAngle(ctx context.Context, input MatchingAngleInput) (MatchingAngleOutput, error) {
+	return callAgent[MatchingAngleOutput](ctx, c, "matching-angle", "dfdf24c94db8efebbc3eb3c31e363d5a0a87defb004358f40a2cfb6bf26026bd", input)
+}
+
+type MatchingGateInput struct {
+	Buyer         map[string]json.RawMessage `json:"buyer"`
+	BuyerPrivate  map[string]json.RawMessage `json:"buyer_private"`
+	Now           string                     `json:"now"`
+	Request       map[string]json.RawMessage `json:"request"`
+	Seller        map[string]json.RawMessage `json:"seller"`
+	SellerPrivate map[string]json.RawMessage `json:"seller_private"`
+	Slots         []struct {
+		EndAt   string `json:"end_at"`
+		Minutes int64  `json:"minutes"`
+		StartAt string `json:"start_at"`
+		Weekday string `json:"weekday"`
+	} `json:"slots"`
+}
+
+type MatchingGateOutput struct {
+	Block   *string `json:"block,omitempty"`
+	Lead    *string `json:"lead,omitempty"`
+	Pass    bool    `json:"pass"`
+	Reading string  `json:"reading"`
+}
+
+func (c *Client) MatchingGate(ctx context.Context, input MatchingGateInput) (MatchingGateOutput, error) {
+	return callAgent[MatchingGateOutput](ctx, c, "matching-gate", "55c68772c74ae89628a925577065a62da665b6e4020cb2eedbb6da617f349fc8", input)
+}
+
+type MatchingRankInput struct {
+	Buyer        map[string]json.RawMessage `json:"buyer"`
+	BuyerPrivate map[string]json.RawMessage `json:"buyer_private"`
+	Candidates   []struct {
+		Key           string                     `json:"key"`
+		PriceNote     string                     `json:"price_note"`
+		Seller        map[string]json.RawMessage `json:"seller"`
+		SellerPrivate map[string]json.RawMessage `json:"seller_private"`
+		What          *string                    `json:"what,omitempty"`
+		Why           *string                    `json:"why,omitempty"`
+	} `json:"candidates"`
+	Now     string                     `json:"now"`
+	Request map[string]json.RawMessage `json:"request"`
+}
+
+type MatchingRankOutput struct {
+	Ranking []struct {
+		Key         string `json:"key"`
+		Reason      string `json:"reason"`
+		SameAsAbove *bool  `json:"same_as_above,omitempty"`
+		Tier        string `json:"tier"`
+	} `json:"ranking"`
+	Reading string `json:"reading"`
+}
+
+func (c *Client) MatchingRank(ctx context.Context, input MatchingRankInput) (MatchingRankOutput, error) {
+	return callAgent[MatchingRankOutput](ctx, c, "matching-rank", "2d2a5fcfd027c7eca255e6e806eb92b9b53509a7bb20399ba852692a8c149b38", input)
+}
+
 type NeedValuationInput struct {
 	Candidates *[]struct {
 		Bio             string   `json:"bio"`
