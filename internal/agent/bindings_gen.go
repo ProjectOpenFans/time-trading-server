@@ -82,6 +82,10 @@ type BuyRequestEditorOutput struct {
 		PrivateNotes             *string   `json:"private_notes,omitempty"`
 		Title                    *string   `json:"title,omitempty"`
 	} `json:"draft_changes,omitempty"`
+	ExplicitPublicEdits *[]struct {
+		Field       string `json:"field"`
+		Instruction string `json:"instruction"`
+	} `json:"explicit_public_edits,omitempty"`
 	PriceCeiling *struct {
 		HourlyRateCents *int64 `json:"hourly_rate_cents,omitempty"`
 		TotalPriceCents *int64 `json:"total_price_cents,omitempty"`
@@ -108,7 +112,7 @@ type BuyRequestEditorOutput struct {
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "ff73ffa201cf0b30398f27966bfd8800b2f0e7123375411745ca96e9734c6cb0", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "130766fb3442eaa79a4fb541299548b461f5b70280c66ff3b54f02660547cfcf", input)
 }
 
 type DiscoveryCardInput struct {

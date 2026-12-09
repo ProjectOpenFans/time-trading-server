@@ -228,6 +228,26 @@
         ],
         "description": "事情模糊、事情明确但缺人选条件、缺买家背景、已经清楚。"
       },
+      "explicit_public_edits": {
+        "type": "array",
+        "description": "仅在回答私密追问的同一轮，买家主动要求修改具体公开字段时填写。每项逐字引用本轮明确要求修改这个字段的指令。",
+        "items": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": ["title", "details", "meeting_mode", "location", "attachment_file_ids", "time_windows", "duration_minutes", "hourly_rate_cents", "expected_total_price_cents"]
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1,
+              "description": "含修改意图的完整原话片段，如「把时长改为90分钟」。"
+            }
+          },
+          "required": ["field", "instruction"],
+          "additionalProperties": false
+        }
+      },
       "valuation_request": {
         "type": "string",
         "description": "仅在开放单事情已清楚、尚需建议时价时填写公开需求摘要，step 为 price。平台将实际估价并展示。",

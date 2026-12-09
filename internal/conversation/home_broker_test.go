@@ -160,3 +160,29 @@ func TestHomeDirectedTimeRequiresOneContinuousFreeSlot(t *testing.T) {
 		}
 	}
 }
+
+func TestHomePrivateAnswerAlsoEditsNamedPublicField(t *testing.T) {
+	s, _, owner := conversationDB(t)
+	id := openChat(t, s, owner, BuyRequest).Conversation.ID
+	from := time.Now().UTC().Truncate(time.Hour).Add(24 * time.Hour)
+	intro := fmt.Sprintf(`{"reply":"还有什么在意的？可以跳过。","step":"private","draft_changes":{"title":"模拟面试","details":"练三道题。","meeting_mode":"online"},"pricing":{"expected_total_price_cents":30000},"time_selection":{"time_windows":[{"start_at":%q,"end_at":%q}]}}`, from.Format(time.RFC3339), from.Add(3*time.Hour).Format(time.RFC3339))
+	turns := []string{intro, `{"reply":"时长已调整。","step":"contract","explicit_public_edits":[{"field":"duration_minutes","instruction":"把时长改为90分钟"},{"field":"title","instruction":"把推课写进标题"}],"pricing":{"duration_minutes":90,"hourly_rate_cents":88000},"draft_changes":{"title":"不要推课","details":"我怕推课","counterparty_requirements":"不想对方推课"}}`}
+	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) {
+		answer := turns[0]
+		turns = turns[1:]
+		return modelAnswer(answer), nil
+	})
+	for _, turn := range []struct{ key, text, step string }{
+		{"intro", "明天线上模拟面试，想练三道题，总共出三百元。", "private"},
+		{"change", "我不想让他推课，另外把时长改为90分钟。", "contract"},
+	} {
+		result, err := s.Send(t.Context(), owner, id, SendInput{ClientMessageID: turn.key, Text: turn.text})
+		var e buyrequest.Editor
+		if err != nil || len(result.PinnedCards) != 1 || json.Unmarshal(result.PinnedCards[0].Data, &e) != nil || e.Guidance == nil || e.Guidance.Step != turn.step {
+			t.Fatal(turn.key, e, err)
+		}
+		if turn.key == "change" && (e.Title != "模拟面试" || e.Details != "练三道题。" || e.CounterpartyRequirements != "不想对方推课" || e.DurationMinutes == nil || *e.DurationMinutes != 90 || e.ExpectedTotalPriceCents == nil || *e.ExpectedTotalPriceCents != 30000) {
+			t.Fatal(e)
+		}
+	}
+}

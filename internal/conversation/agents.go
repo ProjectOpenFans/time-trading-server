@@ -221,7 +221,7 @@ func (s *Service) buyerReply(ctx context.Context, client *agent.Client, id int64
 	if err != nil {
 		return nil, err
 	}
-	valued, err := buyerGuidance(ctx, client, editor, out, &change)
+	valued, err := buyerGuidance(ctx, client, editor, out, &change, message.Text)
 	if err != nil {
 		return nil, err
 	}

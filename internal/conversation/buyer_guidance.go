@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"strings"
 	"time"
 
 	"time-trading-server/internal/agent"
@@ -12,7 +13,7 @@ import (
 	"time-trading-server/internal/calendar"
 )
 
-func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.Editor, out agent.BuyRequestEditorOutput, change *buyrequest.EditorChanges) (bool, error) {
+func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.Editor, out agent.BuyRequestEditorOutput, change *buyrequest.EditorChanges, message string) (bool, error) {
 	privateTurn := editor.Guidance != nil && editor.Guidance.Step == "private" && (out.Step != nil || out.DraftChanges != nil || out.TimeSelection != nil || out.Pricing != nil || out.PriceCeiling != nil)
 	if !privateTurn && out.Step == nil && out.PriceCeiling == nil && out.ValuationRequest == nil {
 		return false, nil
@@ -29,10 +30,7 @@ func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.
 		g.PriceCeiling = buyrequest.PriceCeiling{HourlyRateCents: c.HourlyRateCents, TotalPriceCents: c.TotalPriceCents}
 	}
 	if privateTurn {
-		change.Draft = buyrequest.Patch{CounterpartyRequirements: change.Draft.CounterpartyRequirements, PrivateNotes: change.Draft.PrivateNotes}
-		change.Pricing = buyrequest.PricingInput{}
-		change.ConfirmPricing = false
-		change.ConfirmTime = false
+		limitPrivateAnswer(change, out, message)
 		g.Step = "contract"
 	}
 	if out.ValuationRequest == nil || g.Step != "price" || editor.TargetUserID != nil || editor.Pricing.HourlyRateCents != nil || editor.Pricing.ExpectedTotalPriceCents != nil || change.Pricing.HourlyRateCents.Set || change.Pricing.ExpectedTotalPriceCents.Set {
@@ -52,6 +50,30 @@ func buyerGuidance(ctx context.Context, client *agent.Client, editor buyrequest.
 	}
 	g.SuggestedRate = quote.HourlyRateCents()
 	return true, nil
+}
+
+func limitPrivateAnswer(change *buyrequest.EditorChanges, out agent.BuyRequestEditorOutput, message string) {
+	allowed := make(map[string]bool)
+	if edits := out.ExplicitPublicEdits; edits != nil {
+		for _, edit := range *edits {
+			if quote := strings.TrimSpace(edit.Instruction); quote != "" && strings.Contains(message, quote) {
+				allowed[edit.Field] = true
+			}
+		}
+	}
+	draft, price := &change.Draft, &change.Pricing
+	for name, set := range map[string]*bool{
+		"title": &draft.Title.Set, "details": &draft.Details.Set, "meeting_mode": &draft.MeetingMode.Set,
+		"location": &draft.Location.Set, "attachment_file_ids": &draft.AttachmentFileIDs.Set, "time_windows": &draft.TimeWindows.Set,
+		buyrequest.Duration: &price.DurationMinutes.Set, buyrequest.Rate: &price.HourlyRateCents.Set, buyrequest.Total: &price.ExpectedTotalPriceCents.Set,
+	} {
+		if !allowed[name] {
+			*set = false
+		}
+	}
+	price.Basis = nil
+	change.ConfirmPricing = false
+	change.ConfirmTime = false
 }
 
 func hourlyQuote(cents int64) string {
