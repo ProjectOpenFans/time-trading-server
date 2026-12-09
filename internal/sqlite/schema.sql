@@ -564,6 +564,7 @@ CREATE TABLE IF NOT EXISTS buy_request_conversations (
     conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
     direct_edit_after_message_id INTEGER NOT NULL DEFAULT 0 CHECK (direct_edit_after_message_id >= 0),
     pricing TEXT CHECK (pricing IS NULL OR json_type(pricing) = 'object'),
+    guidance TEXT CHECK (guidance IS NULL OR json_type(guidance) = 'object'),
     time_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (time_confirmed IN (0, 1)),
     buy_request_id INTEGER NOT NULL UNIQUE REFERENCES buy_requests(id) ON DELETE CASCADE
 ) STRICT;

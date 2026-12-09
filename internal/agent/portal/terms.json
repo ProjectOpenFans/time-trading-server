@@ -47,7 +47,7 @@
     "scenes": ["buy-request-editor"],
     "terms": [
       {"path":"current_state[0].data.title","title":"当前买单标题","description":"发布前以面板上的标题为准。"},
-      {"path":"current_state[0].data.counterparty_requirements","title":"对交易对象的要求","description":"开放买单中希望找到什么人。"},
+      {"path":"current_state[0].data.counterparty_requirements","title":"想找谁（私密）","description":"只有买家和经纪人能看到的挑选条件和排除项。任务需要的经历可写进公开详情。"},
       {"path":"current_state[0].data.private_notes","title":"买家私密备注","description":"仅供买家与经纪人起草买单时参考。"},
       {"path":"current_state[0].data.pricing","title":"当前定价","description":"包含已有金额、时长、计算依据和面板确认状态。"},
       {"path":"current_state[0].data.pricing.expected_total_price_cents","title":"当前总预算（分）","description":"现有总预算，单位人民币分。向用户回答金额时换算为元。"},

@@ -49,6 +49,25 @@ func (c *Client) BuyInspiration(ctx context.Context, input BuyInspirationInput) 
 	return callAgent[BuyInspirationOutput](ctx, c, "buy-inspiration", "4f891799ff364c86a6c4545bc591a84668dad48914d5454d45d8f3daa255a9dd", input)
 }
 
+type BuyIntakeJudgeInput struct {
+	Task       string `json:"task"`
+	Transcript string `json:"transcript"`
+}
+
+type BuyIntakeJudgeOutput struct {
+	Verdicts []struct {
+		ID      int64   `json:"id"`
+		Quote   *string `json:"quote,omitempty"`
+		Reason  *string `json:"reason,omitempty"`
+		Turn    *int64  `json:"turn,omitempty"`
+		Verdict string  `json:"verdict"`
+	} `json:"verdicts"`
+}
+
+func (c *Client) BuyIntakeJudge(ctx context.Context, input BuyIntakeJudgeInput) (BuyIntakeJudgeOutput, error) {
+	return callAgent[BuyIntakeJudgeOutput](ctx, c, "buy-intake-judge", "0f03797c39eda4a8ad03b91f6ce83ff40ebf1ef5f1f99c085342b62ed35cfc2b", input)
+}
+
 type BuyRequestEditorInput = string
 
 type BuyRequestEditorOutput struct {
@@ -63,6 +82,10 @@ type BuyRequestEditorOutput struct {
 		PrivateNotes             *string   `json:"private_notes,omitempty"`
 		Title                    *string   `json:"title,omitempty"`
 	} `json:"draft_changes,omitempty"`
+	PriceCeiling *struct {
+		HourlyRateCents *int64 `json:"hourly_rate_cents,omitempty"`
+		TotalPriceCents *int64 `json:"total_price_cents,omitempty"`
+	} `json:"price_ceiling,omitempty"`
 	Pricing *struct {
 		Basis                   *[]string `json:"basis,omitempty"`
 		ClearFields             *[]string `json:"clear_fields,omitempty"`
@@ -71,7 +94,9 @@ type BuyRequestEditorOutput struct {
 		ExpectedTotalPriceCents *int64    `json:"expected_total_price_cents,omitempty"`
 		HourlyRateCents         *int64    `json:"hourly_rate_cents,omitempty"`
 	} `json:"pricing,omitempty"`
-	Reply         string `json:"reply"`
+	Reply         string  `json:"reply"`
+	Step          *string `json:"step,omitempty"`
+	SubjectState  *string `json:"subject_state,omitempty"`
 	TimeSelection *struct {
 		Confirm     *bool `json:"confirm,omitempty"`
 		TimeWindows *[]struct {
@@ -79,10 +104,11 @@ type BuyRequestEditorOutput struct {
 			StartAt string `json:"start_at"`
 		} `json:"time_windows,omitempty"`
 	} `json:"time_selection,omitempty"`
+	ValuationRequest *string `json:"valuation_request,omitempty"`
 }
 
 func (c *Client) BuyRequestEditor(ctx context.Context, input BuyRequestEditorInput) (BuyRequestEditorOutput, error) {
-	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "cb1bdef6b4fdcfe99886df7eb0176619983d4a490e41db3436ac634a6980b739", input)
+	return callAgent[BuyRequestEditorOutput](ctx, c, "buy-request-editor", "ff73ffa201cf0b30398f27966bfd8800b2f0e7123375411745ca96e9734c6cb0", input)
 }
 
 type DiscoveryCardInput struct {
@@ -179,16 +205,49 @@ func (c *Client) HourlyValuation(ctx context.Context, input HourlyValuationInput
 }
 
 type ListingIntakeInput struct {
+	ServerTime *string `json:"server_time,omitempty"`
 	Supplement *string `json:"supplement,omitempty"`
 	Text       string  `json:"text"`
 }
 
 type ListingIntakeOutput struct {
-	Tags []string `json:"tags"`
+	Availability *[]struct {
+		Date        *string `json:"date,omitempty"`
+		EndMinute   int64   `json:"end_minute"`
+		StartMinute int64   `json:"start_minute"`
+		Weekday     *int64  `json:"weekday,omitempty"`
+	} `json:"availability,omitempty"`
+	ExpectedHourlyRateCents *int64    `json:"expected_hourly_rate_cents,omitempty"`
+	Question                *string   `json:"question,omitempty"`
+	Tags                    []string  `json:"tags"`
+	TradingPreferences      *[]string `json:"trading_preferences,omitempty"`
 }
 
 func (c *Client) ListingIntake(ctx context.Context, input ListingIntakeInput) (ListingIntakeOutput, error) {
-	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "bf54bdee231e13a2ddebe9c72ff61f33924fcc6992106e67fa4c3bde9999178c", input)
+	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "d99948a6c1eb15f8d96c742442b941ce449f3054a92f1f963f4d3da101b3eb9e", input)
+}
+
+type NeedValuationInput struct {
+	City    *string `json:"city,omitempty"`
+	Request string  `json:"request"`
+}
+
+type NeedValuationOutput struct {
+	Scores *struct {
+		Brand    int64 `json:"brand"`
+		Charm    int64 `json:"charm"`
+		City     int64 `json:"city"`
+		Level    int64 `json:"level"`
+		Proof    int64 `json:"proof"`
+		Reach    int64 `json:"reach"`
+		Scarcity int64 `json:"scarcity"`
+		Skills   int64 `json:"skills"`
+		Stakes   int64 `json:"stakes"`
+	} `json:"scores,omitempty"`
+}
+
+func (c *Client) NeedValuation(ctx context.Context, input NeedValuationInput) (NeedValuationOutput, error) {
+	return callAgent[NeedValuationOutput](ctx, c, "need-valuation", "092595d7fb9753398825c57768ee653356ff5a57592936b3a21524bcae73201f", input)
 }
 
 type PlatformSupportInput = string
@@ -254,6 +313,10 @@ type SellerProfileEditorOutput struct {
 		Nickname                *string   `json:"nickname,omitempty"`
 		TradingPreferences      *[]string `json:"trading_preferences,omitempty"`
 	} `json:"profile_changes,omitempty"`
+	RateAdjustment *struct {
+		DeltaCents *int64 `json:"delta_cents,omitempty"`
+		Percent    *int64 `json:"percent,omitempty"`
+	} `json:"rate_adjustment,omitempty"`
 	Reply      string `json:"reply"`
 	TagChanges *struct {
 		Add    *[]string `json:"add,omitempty"`
@@ -262,5 +325,5 @@ type SellerProfileEditorOutput struct {
 }
 
 func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
-	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "2e1edf451bd9935b908b42f178312e1e42a709ddca487bdd07e90975249a6710", input)
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "ad691445cf905a1528501023fee048e3ee37a9b6d0a54b91ff84f9a51544bbcc", input)
 }

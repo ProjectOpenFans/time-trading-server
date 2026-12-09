@@ -1,0 +1,73 @@
+{
+  "id": "buy-intake-judge",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string",
+        "description": "conversation：评一段完整的对话，按标准 1 到 18。variety：比较同一句买家的话在几次运行里的回复，只评标准 19。"
+      },
+      "transcript": {
+        "type": "string",
+        "description": "要评的内容，由 Portal 的批量检查按固定格式拼好。"
+      }
+    },
+    "required": [
+      "task",
+      "transcript"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "verdicts": {
+        "type": "array",
+        "description": "每条标准一行。",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "标准的编号。"
+            },
+            "verdict": {
+              "type": "string",
+              "description": "过、不过 或 不适用。"
+            },
+            "turn": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "不过时，最先出问题的是第几轮；其余填 0。"
+            },
+            "quote": {
+              "type": "string",
+              "description": "不过时，引用记录里的原话作证据，不超过 40 个字；其余为空字符串。"
+            },
+            "reason": {
+              "type": "string",
+              "description": "不过时，用一句话说明哪里不符合；其余为空字符串。"
+            }
+          },
+          "required": [
+            "id",
+            "verdict"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "verdicts"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

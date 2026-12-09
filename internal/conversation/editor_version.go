@@ -12,13 +12,18 @@ import (
 var ErrEditorVersion = errors.New("editor contents have changed")
 
 type buyerTerms struct {
+	PriceCeiling  buyrequest.PriceCeiling `json:"price_ceiling,omitzero"`
 	Draft         buyrequest.BuyRequest
 	Pricing       buyrequest.Pricing
 	TimeConfirmed bool
 }
 
 func termsOf(editor buyrequest.Editor) buyerTerms {
-	return buyerTerms{editor.BuyRequest, editor.Pricing, editor.TimeSelection.Confirmed}
+	terms := buyerTerms{Draft: editor.BuyRequest, Pricing: editor.Pricing, TimeConfirmed: editor.TimeSelection.Confirmed}
+	if editor.Guidance != nil {
+		terms.PriceCeiling = editor.Guidance.PriceCeiling
+	}
+	return terms
 }
 
 func editorVersion(contents any) (string, error) {

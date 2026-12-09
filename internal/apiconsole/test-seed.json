@@ -6,7 +6,7 @@
       "scene": "buy_request", "owner": "runner",
       "messages": [
         {"client_message_id": "initial", "text": "求购可以只填总预算吗？", "reply": {"editor": {"reply": "可以，告诉我你的预算和想聊的事情就好。"}}},
-        {"client_message_id": "budget", "text": "花 500 元和开过咖啡店的人聊聊。", "reply": {"editor": {"reply": "已填入 500 元总预算和开店交流主题。", "draft_changes": {"title": "咖啡店经营交流", "counterparty_requirements": "有咖啡店经营经验"}, "pricing": {"expected_total_price_cents": 50000}}}}
+        {"client_message_id": "budget", "text": "花 500 元和开过咖啡店的人聊聊。", "reply": {"editor": {"reply": "500 元总预算填好了。你想聊选址、开业准备，还是日常经营？", "step":"subject", "subject_state":"unclear", "draft_changes": {"title": "咖啡店经营交流", "details": "我想和亲自开过咖啡店的人聊聊经营。"}, "pricing": {"expected_total_price_cents": 50000}}}}
       ],
       "actions": [{"client_action_id": "confirm-budget", "action": "confirm_pricing", "data": {}}]
     },
@@ -94,6 +94,7 @@
     {"label": "买入首屏", "path": "/api/home/inspirations", "body": {"side": "buy"}},
     {"label": "买入换批", "path": "/api/home/inspirations", "body": {"side": "buy", "seen_user_ids": [1, 2], "recent": ["线上约一小时，请面试官帮我练一轮产品面试", "在上海走一小时，找同样刚搬来的人逛逛街区"]}},
     {"label": "卖出灵感（随登录账号切换上架状态）", "path": "/api/home/inspirations", "body": {"side": "sell"}},
+    {"label": "首次上架 · 同时核对四项", "path": "/api/listing/intake", "body": {"text": "我做了五年产品经理，挂牌800一小时，只接线上，以后每周三15点到17点有空。这周六14点半到16点也可以。"}},
     {"label": "首次上架 · 明确职业", "path": "/api/listing/intake", "body": {"text": "我做了五年产品经理，一小时能卖多少钱"}},
     {"label": "首次上架 · 仅有动机", "path": "/api/listing/intake", "body": {"text": "这周末很空，想赚点外快"}},
     {"label": "首次上架 · 补充特长", "path": "/api/listing/intake", "body": {"text": "这周末很空，想赚点外快", "supplement": "我会修老相机，也会剪视频"}},

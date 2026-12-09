@@ -1,0 +1,100 @@
+{
+  "id": "need-valuation",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [
+    "need-pricing"
+  ],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "request": {
+        "type": "string",
+        "description": "公开的需求摘要",
+        "minLength": 1
+      },
+      "city": {
+        "type": "string",
+        "description": "买家已知的城市"
+      }
+    },
+    "required": [
+      "request"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "scores": {
+        "type": "object",
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "proof": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "scarcity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "stakes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "skills": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "brand": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "reach": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "charm": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "city": {
+            "type": "integer",
+            "minimum": -11,
+            "maximum": 0
+          }
+        },
+        "required": [
+          "level",
+          "proof",
+          "scarcity",
+          "stakes",
+          "skills",
+          "brand",
+          "reach",
+          "charm",
+          "city"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 3,
+    "max_tool_calls": 2
+  }
+}

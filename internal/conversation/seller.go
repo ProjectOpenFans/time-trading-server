@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -86,6 +87,26 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 		}
 		changes.ProfileChanges = &sellerprofile.ProfileChanges{Nickname: p.Nickname, City: p.City, Gender: p.Gender, AvatarFileID: p.AvatarFileID, Bio: p.Bio, ExpectedHourlyRateCents: p.ExpectedHourlyRateCents, TradingPreferences: p.TradingPreferences, AttachmentFileIDs: p.AttachmentFileIds}
 	}
+	if adj := out.RateAdjustment; adj != nil {
+		if (adj.Percent == nil) == (adj.DeltaCents == nil) || (changes.ProfileChanges != nil && changes.ProfileChanges.ExpectedHourlyRateCents != nil) {
+			return nil, agent.ErrInvalidOutput
+		}
+		base := editor.Preview.ExpectedHourlyRateCents
+		value := base
+		if adj.Percent != nil {
+			value = (base*(100+*adj.Percent) + 50) / 100
+		} else {
+			value += *adj.DeltaCents
+		}
+		value = (value + 500) / 1000 * 1000
+		if value <= 0 || value > 100000000 {
+			return nil, agent.ErrInvalidOutput
+		}
+		if changes.ProfileChanges == nil {
+			changes.ProfileChanges = &sellerprofile.ProfileChanges{}
+		}
+		changes.ProfileChanges.ExpectedHourlyRateCents = &value
+	}
 	if tags := out.TagChanges; tags != nil {
 		changes.TagChanges = &sellerprofile.TagChanges{}
 		if tags.Add != nil {
@@ -136,7 +157,7 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 		if out.AwaitingConfirmation != nil {
 			content.awaiting = *out.AwaitingConfirmation
 		}
-		if out.ProfileChanges == nil && out.TagChanges == nil && out.AvailabilityChanges == nil && out.DateOverrides == nil {
+		if changes.ProfileChanges == nil && out.TagChanges == nil && out.AvailabilityChanges == nil && out.DateOverrides == nil {
 			return content, nil
 		}
 		if stale {
@@ -147,7 +168,10 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 			return content, err
 		}
 		content.StateUpdate = update
-		if out.ProfileChanges != nil {
+		if out.RateAdjustment != nil {
+			content.Text = fmt.Sprintf("右侧的挂牌价已调为 %s。", hourlyQuote(e.Preview.ExpectedHourlyRateCents)) + out.Reply
+		}
+		if changes.ProfileChanges != nil {
 			card, err := makeCard("seller_profile", e)
 			if err != nil {
 				return content, err

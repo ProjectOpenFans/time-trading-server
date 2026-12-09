@@ -139,12 +139,12 @@
           "details": {
             "type": "string",
             "title": "需求详情",
-            "description": "具体想交流或请教的内容说明。"
+            "description": "写给对方看的事情、买家的背景、准备要求和任务需要的经验。"
           },
           "counterparty_requirements": {
             "type": "string",
-            "title": "对手方要求",
-            "description": "开放单中买家对理想卖家背景或经历的要求。"
+            "title": "想找谁（仅经纪人可见）",
+            "description": "买家私下挑人、排除人选的条件。任务本身需要的经历写进公开详情。"
           },
           "meeting_mode": {
             "type": "string",
@@ -204,6 +204,51 @@
           "confirm_time",
           "publish_buy_request"
         ]
+      },
+      "step": {
+        "type": "string",
+        "enum": [
+          "subject",
+          "price",
+          "time",
+          "place",
+          "private",
+          "contract",
+          "none"
+        ],
+        "description": "发起或继续收集时必填，指出本轮实际停留的一步；纯查询、闲聊和显式编辑可省略。"
+      },
+      "subject_state": {
+        "type": "string",
+        "enum": [
+          "unclear",
+          "need_who",
+          "need_context",
+          "clear"
+        ],
+        "description": "事情模糊、事情明确但缺人选条件、缺买家背景、已经清楚。"
+      },
+      "valuation_request": {
+        "type": "string",
+        "description": "仅在开放单事情已清楚、尚需建议时价时填写公开需求摘要，step 为 price。平台将实际估价并展示。",
+        "minLength": 1
+      },
+      "price_ceiling": {
+        "type": "object",
+        "properties": {
+          "hourly_rate_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "买家私下的每小时上限（分），0 表示明确撤销。"
+          },
+          "total_price_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "本单总上限（分），0 表示明确撤销。"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
       }
     },
     "required": [

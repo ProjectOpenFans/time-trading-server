@@ -54,7 +54,7 @@ const timeRange = slot => beijing.format(new Date(slot.start_at)) + " — " + be
 const dateStates = {unavailable: "关闭", available: "开放", inherit: "恢复原排班"};
 const overrideLabel = slot => timeRange(slot) + " · " + dateStates[slot.state];
 const priceNames = {duration_minutes: "时长（分钟）", hourly_rate_cents: "时价（分/小时）", expected_total_price_cents: "总价（分）"};
-const draftNames = {title: "标题", details: "详情", counterparty_requirements: "对手方要求", meeting_mode: "交易方式", location: "线下地点", private_notes: "买家私密备注"};
+const draftNames = {title: "标题", details: "详情", counterparty_requirements: "想找谁（仅买家和经纪人可见）", meeting_mode: "交易方式", location: "线下地点", private_notes: "买家私密备注"};
 const actionNames = {edit_draft: "编辑合同", edit_pricing: "暂存价格", confirm_pricing: "确认价格", confirm_time: "确认日期", publish_buy_request: "发布买单", edit_seller_preview: "修改资料预览", save_seller_profile: "保存资料"};
 
 const lines = value => value.split(/[\n,，]+/).map(item => item.trim()).filter(Boolean);
@@ -204,7 +204,11 @@ function buyerPanel(draft, form) {
     panel.append(snapshot({type: "buy_request", data: draft}));
     return panel;
   }
-  const contract = section("合同字段", true);
+  const step = draft.guidance?.step;
+  const steps = {subject: "要做的事", price: "时长和出价", time: "候选时间", place: "见面地点", private: "只给经纪人的话", contract: "核对并发出委托"};
+  if (steps[step]) panel.append(element("p", "当前正在聊 · " + steps[step]));
+  const ceiling = draft.guidance?.price_ceiling;
+  const contract = section("合同字段", !step || step === "contract" || step === "place");
   const edits = {};
   for (const [key, label] of Object.entries(draftNames)) {
     if (key === "meeting_mode") {
@@ -218,9 +222,21 @@ function buyerPanel(draft, form) {
       edits[key] = input(contract, label, draft[key], key);
     }
   }
+  const caps = {};
+  for (const [key, label] of [["hourly_rate_cents", "私密时价上限（分/小时）"], ["total_price_cents", "私密总价上限（分）"]]) {
+    caps[key] = input(contract, label, numberText(ceiling?.[key]), "cap_" + key);
+  }
   contract.append(button("暂存合同修改", () => {
     const patch = {};
     for (const [key, node] of Object.entries(edits)) if (node.value !== (draft[key] || "")) patch[key] = node.value;
+    for (const [key, node] of Object.entries(caps)) {
+      const value = node.value.trim();
+      if (value === numberText(ceiling?.[key])) continue;
+      if (value && !/^[1-9][0-9]*$/.test(value)) {
+        node.setCustomValidity("请填写正整数分，或留空撤销上限。"); node.reportValidity(); node.setCustomValidity(""); return;
+      }
+      (patch.price_ceiling ??= {})[key] = value ? parseLLMJSON(value) : 0;
+    }
     form.stage("contract", "edit_draft", patch);
   }));
   form.track("contract", contract);
@@ -252,12 +268,12 @@ function buyerPanel(draft, form) {
   panel.append(target);
 
   const current = draft.pricing;
-  const price = section("价格 · " + (current.confirmed ? "已确认" : "待确认"), true);
+  const price = section("价格 · " + (current.confirmed ? "已确认" : "待确认"), !step || step === "price");
   price.dataset.field = "pricing";
   if (priceSummary(current)) price.append(element("p", priceSummary(current)));
   const numbers = {};
   for (const [key, label] of Object.entries(priceNames)) numbers[key] = input(price, label, numberText(current[key]), key);
-  const rateSource = {seller: "卖家公开报价", buyer: "买家指定", calculated: "系统推算"};
+  const rateSource = {seller: "卖家公开报价", buyer: "买家指定", calculated: "系统推算", suggested: "平台需求估价"};
   if (current.rate_source) price.append(element("p", "时价来源 · " + rateSource[current.rate_source]));
   if (current.issue) price.append(element("p", current.issue === "not_exact" ? "不能精确换算，请调整金额或整分钟数。" : "可补充" + (current.need_one_of || []).map(name => priceNames[name]).join("或") + "。"));
   const basis = element("select");
@@ -286,7 +302,7 @@ function buyerPanel(draft, form) {
   form.track("price", price);
   panel.append(price);
 
-  const dates = section("候选日期 · " + (draft.time_selection.confirmed ? "已确认" : "待确认"));
+  const dates = section("候选日期 · " + (draft.time_selection.confirmed ? "已确认" : "待确认"), step === "time");
   dates.dataset.field = "time_windows";
   if (draft.time_selection.issue) dates.append(element("p", "候选窗口内缺少足够长的连续空档，请重新选择。"));
   const rows = element("div");

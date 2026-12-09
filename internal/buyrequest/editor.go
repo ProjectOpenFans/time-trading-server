@@ -14,6 +14,8 @@ import (
 )
 
 type TargetSeller struct {
+	Bio             string          `json:"bio,omitempty"`
+	Tags            []string        `json:"tags,omitempty"`
 	UserID          int64           `json:"user_id"`
 	Handle          string          `json:"handle"`
 	Nickname        string          `json:"nickname"`
@@ -34,6 +36,8 @@ type PublishCheck struct {
 }
 
 type Editor struct {
+	Guidance     *Guidance    `json:"guidance,omitempty"`
+	BuyerCity    string       `json:"buyer_city,omitempty"`
 	PublishCheck PublishCheck `json:"publish_check"`
 	BuyRequest
 	Pricing       Pricing       `json:"pricing"`
@@ -52,11 +56,20 @@ func targetSeller(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (*Ta
 	if err != nil {
 		return nil, err
 	}
-	return &TargetSeller{id, p.Handle, p.Nickname, p.ExpectedHourlyRateCents, slots}, nil
+	return &TargetSeller{UserID: id, Handle: p.Handle, Nickname: p.Nickname, Bio: p.Bio, Tags: p.Tags, HourlyRateCents: p.ExpectedHourlyRateCents, AvailableSlots: slots}, nil
 }
 
 func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyRequest, now time.Time) (Editor, error) {
 	e := Editor{BuyRequest: r, TimeSelection: TimeSelection{Windows: r.TimeWindows}}
+	var raw, guided []byte
+	if err := tx.QueryRowContext(ctx, `SELECT pricing,time_confirmed,guidance,coalesce((SELECT city FROM profiles WHERE user_id=?),'') FROM buy_request_conversations WHERE conversation_id=? AND buy_request_id=?`, r.BuyerID, id, r.ID).Scan(&raw, &e.TimeSelection.Confirmed, &guided, &e.BuyerCity); err != nil {
+		return e, err
+	}
+	if guided != nil {
+		if err := json.Unmarshal(guided, &e.Guidance); err != nil {
+			return e, err
+		}
+	}
 	if terms := r.PublishedTerms; terms != nil {
 		e.Pricing = Pricing{
 			DurationMinutes: r.DurationMinutes, ExpectedTotalPriceCents: r.ExpectedTotalPriceCents,
@@ -65,10 +78,6 @@ func (s *Service) ReadEditor(ctx context.Context, tx *sql.Tx, id int64, r BuyReq
 		}
 		e.TimeSelection.Confirmed = terms.TimeConfirmed
 		return e, nil
-	}
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, "SELECT pricing,time_confirmed FROM buy_request_conversations WHERE conversation_id=? AND buy_request_id=?", id, r.ID).Scan(&raw, &e.TimeSelection.Confirmed); err != nil {
-		return e, err
 	}
 	if r.TargetUserID != nil {
 		target, err := targetSeller(ctx, tx, *r.TargetUserID, now)
@@ -147,6 +156,7 @@ func (s *Service) checkEditor(ctx context.Context, tx *sql.Tx, e *Editor, now ti
 }
 
 type EditorChanges struct {
+	Guidance       *GuidanceChange
 	Draft          Patch
 	Pricing        PricingInput
 	ConfirmPricing bool
@@ -183,13 +193,28 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 		in.ExpectedTotalPriceCents = patch.ExpectedTotalPriceCents
 	}
 	p := e.Pricing
+	p.Basis = slices.Clone(p.Basis)
+	var g Guidance
+	if e.Guidance != nil {
+		g = *e.Guidance
+	}
+	if c := changes.Guidance; c != nil {
+		g.PriceCeiling = g.PriceCeiling.apply(c.PriceCeiling)
+		if c.PriceCeiling != (PriceCeiling{}) && !patch.PrivateNotes.Set {
+			patch.PrivateNotes = Set(updateCeilingNote(r.PrivateNotes, e.priceCeiling(), g.PriceCeiling))
+		}
+	}
+	if changes.Guidance == nil && patch.PrivateNotes.Set && patch.PrivateNotes.Value == "" {
+		g.PriceCeiling = PriceCeiling{}
+	}
 	target := r.TargetUserID
 	if patch.TargetUserID.Set && !sameNumber(target, patch.TargetUserID.Value) {
 		p.Basis = slices.Clone(p.Basis)
 		p.ClearedField = ""
 		target = patch.TargetUserID.Value
 		e.TimeSelection.Target = nil
-		if p.RateSource == "seller" {
+		g.RateShown = false
+		if p.RateSource == "seller" || p.RateSource == "suggested" {
 			p.set(Rate, nil)
 			p.RateSource = ""
 		}
@@ -207,9 +232,21 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 		p.Confirmed = false
 		e.TimeSelection.Confirmed = false
 	}
+	if target == nil && p.RateSource == "suggested" && in.ExpectedTotalPriceCents.Set && !in.HourlyRateCents.Set && !in.DurationMinutes.Set {
+		p.set(Rate, nil)
+	}
+	if cg := changes.Guidance; cg != nil && cg.SuggestedRate != nil && target == nil && p.HourlyRateCents == nil && !in.HourlyRateCents.Set && p.ExpectedTotalPriceCents == nil && !in.ExpectedTotalPriceCents.Set {
+		p.set(Rate, cg.SuggestedRate)
+		p.RateSource = "suggested"
+	}
 	p, err := PreviewPricing(p, in, target != nil)
 	if err != nil {
 		return e, err
+	}
+	if (p.RateSource == "seller" || p.RateSource == "suggested") && !g.PriceCeiling.allows(p) {
+		p.set(Rate, nil)
+		p.calculate(target != nil)
+		p.Confirmed = false
 	}
 	if changes.ConfirmPricing {
 		if p.Issue != "" {
@@ -246,7 +283,19 @@ func (s *Service) applyEditorChanges(ctx context.Context, tx *sql.Tx, id int64, 
 	if err != nil {
 		return e, err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE buy_request_conversations SET pricing=?,time_confirmed=? WHERE conversation_id=?", string(raw), e.TimeSelection.Confirmed, id)
+	g.advance(e, changes.Guidance)
+	var guidanceJSON *string
+	if g != (Guidance{}) {
+		e.Guidance = &g
+		data, err := json.Marshal(g)
+		if err != nil {
+			return e, err
+		}
+		guidanceJSON = new(string(data))
+	} else {
+		e.Guidance = nil
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE buy_request_conversations SET pricing=?,time_confirmed=?,guidance=? WHERE conversation_id=?", string(raw), e.TimeSelection.Confirmed, guidanceJSON, id)
 	return e, err
 }
 

@@ -868,9 +868,8 @@ const home = setupHomePanel({
   startListing(draft) {
     document.getElementById("listing-source").textContent = "上架原话　" + draft.text;
     chooseRoute("POST " + listingPath);
-    const input = parseExactJSON(field("listing_create").value);
-    input.tags = draft.tags;
-    input.expected_hourly_rate_cents = draft.rate;
+    const input = {tags: draft.tags, expected_hourly_rate_cents: draft.rate,
+      availabilities: draft.availabilities, trading_preferences: draft.preferences};
     field("listing_create").value = JSON.stringify(input, null, 2);
     field("listing_create").focus();
   },

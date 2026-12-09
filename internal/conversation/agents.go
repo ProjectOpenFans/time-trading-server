@@ -54,7 +54,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 			}
 			ctx = agent.WithBuyerEditor(ctx, editor)
 			decode = func(raw json.RawMessage) (ApplyReply, error) {
-				return s.buyerReply(id, editor, raw, state, m)
+				return s.buyerReply(ctx, runtime.ForActor(identity), id, editor, raw, state, m)
 			}
 		case TimeListing:
 			agentID = "seller-profile-editor"
@@ -76,8 +76,7 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 		default:
 			return nil, nil
 		}
-		ctx, command := agent.WithEditorCommand(ctx, commandName, identity)
-		result, err := runtime.RunWithSnapshot(ctx, agentID, identity, history, state.snapshot, m.Text, nil)
+		result, command, err := runEditorTurn(ctx, runtime, agentID, commandName, identity, history, state.snapshot, m.Text)
 		if err != nil {
 			return nil, err
 		}
@@ -125,6 +124,26 @@ func (s *Service) UseAgents(runtime *agent.Runtime) {
 			_, err = tx.ExecContext(ctx, "RELEASE editor_reply")
 			return reply, err
 		}, nil
+	}
+}
+
+func runEditorTurn(ctx context.Context, runtime *agent.Runtime, scene, commandName string, actor agent.Actor, history []json.RawMessage, snapshot json.RawMessage, message string) (agent.RunResult, *agent.EditorCommand, error) {
+	for attempt := 0; ; attempt++ {
+		turn, command := agent.WithEditorCommand(ctx, commandName, actor)
+		result, err := runtime.RunWithSnapshot(turn, scene, actor, history, snapshot, message, nil)
+		var issue *agent.ContractError
+		if attempt == 1 || !errors.As(err, &issue) || !errors.Is(err, agent.ErrInvalidOutput) {
+			return result, command, err
+		}
+		var facts map[string]json.RawMessage
+		if jsonErr := json.Unmarshal(snapshot, &facts); jsonErr != nil {
+			return result, command, jsonErr
+		}
+		facts["output_correction"], _ = json.Marshal("上一份结构化回复未写入。请保持本轮用户意图，按输出契约纠正字段位置或类型：" + issue.Error())
+		snapshot, err = json.Marshal(facts)
+		if err != nil {
+			return result, command, err
+		}
 	}
 }
 
@@ -187,7 +206,7 @@ func editFeedback(err error) string {
 	return sellerFeedback(err)
 }
 
-func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMessage, state replyState, message Message) (ApplyReply, error) {
+func (s *Service) buyerReply(ctx context.Context, client *agent.Client, id int64, editor buyrequest.Editor, raw json.RawMessage, state replyState, message Message) (ApplyReply, error) {
 	var out agent.BuyRequestEditorOutput
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, err
@@ -195,7 +214,14 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 	if strings.TrimSpace(out.Reply) == "" {
 		return nil, agent.ErrInvalidOutput
 	}
+	if out.Step != nil && *out.Step == "none" {
+		return func(context.Context, *sql.Tx) (ReplyContent, error) { return ReplyContent{Text: out.Reply}, nil }, nil
+	}
 	change, err := buyerChanges(out)
+	if err != nil {
+		return nil, err
+	}
+	valued, err := buyerGuidance(ctx, client, editor, out, &change)
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +236,15 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 		return func(context.Context, *sql.Tx) (ReplyContent, error) { return ReplyContent{}, ErrEditorVersion }, nil
 	}
 	keptManual := preserveManualEdits(&change, editor, state.laterBuyerFields)
+	if change.Guidance != nil && len(state.laterBuyerFields) > 0 {
+		if state.laterBuyerFields["private_notes"] || state.laterBuyerFields["price_ceiling"] {
+			change.Guidance.PriceCeiling = buyrequest.PriceCeiling{}
+		}
+		if state.laterBuyerFields[buyrequest.Rate] || state.laterBuyerFields[buyrequest.Total] || state.laterBuyerFields["target_user_id"] {
+			change.Guidance.SuggestedRate = nil
+			valued = false
+		}
+	}
 	return func(ctx context.Context, tx *sql.Tx) (ReplyContent, error) {
 		content := ReplyContent{Text: out.Reply}
 		if out.AwaitingConfirmation != nil {
@@ -222,7 +257,18 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 		if keptManual {
 			content.Text = "已保留你随后在面板填写的内容，卡片显示按最新输入计算的草稿。"
 		}
-		if out.DraftChanges == nil && out.Pricing == nil && out.TimeSelection == nil {
+		validWindows := validAgentWindows(change, editor, state.at)
+		if !validWindows {
+			change.Draft.TimeWindows.Set = false
+			change.ConfirmTime = false
+			if change.Guidance == nil || change.Guidance.Step != "subject" && change.Guidance.Step != "price" {
+				if change.Guidance != nil {
+					change.Guidance.Step = "time"
+				}
+				content.Text = "这段时间现在选不了。可以在未来七天的日历里选一段足够长的时间，也可以告诉我另一个时间。"
+			}
+		}
+		if change.Guidance == nil && out.DraftChanges == nil && out.Pricing == nil && out.TimeSelection == nil {
 			return content, nil
 		}
 		current, err := s.requests.EditConversation(ctx, tx, id, editor.BuyRequest, change)
@@ -230,14 +276,25 @@ func (s *Service) buyerReply(id int64, editor buyrequest.Editor, raw json.RawMes
 			return content, err
 		}
 		content.StateUpdate = current.Update
+		step := ""
+		if change.Guidance != nil && change.Guidance.Step != "" && current.Guidance != nil {
+			step = current.Guidance.Step
+			if out.Step != nil && *out.Step != step && validWindows && !keptManual && !pricingUnclear && !timeUnclear {
+				content.Text = guideReply(current.Editor)
+				content.awaiting = ""
+			}
+		}
+		if step == "price" && !keptManual && (valued || (editor.Pricing.RateSource == "seller" && current.Pricing.HourlyRateCents == nil)) {
+			content.Text = suggestionReply(current.Pricing)
+		}
 		for _, item := range []struct {
 			show bool
 			kind string
 			data any
 		}{
-			{out.Pricing != nil, "pricing", current.Pricing},
-			{out.TimeSelection != nil, "time_selection", current.TimeSelection},
-			{out.DraftChanges != nil, BuyRequest, current.BuyRequest},
+			{step == "price" || (step == "" && out.Pricing != nil), "pricing", current.Pricing},
+			{step == "time" || (step == "" && out.TimeSelection != nil), "time_selection", current.TimeSelection},
+			{step == "contract" || (step == "" && out.DraftChanges != nil), BuyRequest, current.BuyRequest},
 		} {
 			if item.show {
 				card, err := makeCard(item.kind, item.data)

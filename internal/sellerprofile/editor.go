@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -155,8 +154,6 @@ func tagDelta(current, desired []string) TagChanges {
 	return change
 }
 
-var privatePrice = regexp.MustCompile(`(低于|少于|最低(接单|时薪|价|报价)?|起步价|不低于)[¥￥人民币0-9一二三四五六七八九十百千万]|[0-9]+(元|块)(以下|起接)|不(用叫我|接.{0,8}单)`)
-
 func (tags TagChanges) edit(current []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, list := range [][]string{tags.Add, tags.Remove} {
@@ -170,7 +167,7 @@ func (tags TagChanges) edit(current []string) ([]string, error) {
 		}
 	}
 	for _, tag := range tags.Add {
-		if privatePrice.MatchString(strings.Join(strings.Fields(tag), "")) {
+		if profile.IsTradingPreference(tag) {
 			return nil, ErrPreference
 		}
 	}

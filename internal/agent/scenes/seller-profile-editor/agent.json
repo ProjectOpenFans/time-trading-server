@@ -220,6 +220,24 @@
         "enum": [
           "save_seller_profile"
         ]
+      },
+      "rate_adjustment": {
+        "type": "object",
+        "description": "相对调整预览中的挂牌价，percent 或 delta_cents 二选一。百分比涨两成为20，降一成为-10。",
+        "properties": {
+          "percent": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 10000
+          },
+          "delta_cents": {
+            "type": "integer",
+            "minimum": -100000000,
+            "maximum": 100000000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
       }
     },
     "required": [

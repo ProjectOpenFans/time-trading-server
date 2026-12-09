@@ -190,6 +190,57 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
     }, true);
   }
 
+  function reviewListing(result, tags, quote) {
+    const pending = result.prefill || {};
+    const rate = document.createElement("input");
+    rate.type = "number";
+    rate.min = "1";
+    rate.step = "1";
+    rate.required = true;
+    const initial = pending.expected_hourly_rate_cents ?? quote.suggested_hourly_rate_cents;
+    rate.value = initial > 0 ? String(initial / 100) : "";
+    const prefs = document.createElement("textarea");
+    prefs.value = (pending.trading_preferences || []).join("\n");
+    const slots = document.createElement("div");
+    const selected = [];
+    function addSlot(weekly, value = {}) {
+      const row = document.createElement("div");
+      const fields = ["start_at", "end_at"].map((key, index) => {
+        const el = document.createElement("input");
+        el.type = "datetime-local";
+        el.required = true;
+        if (value[key]) el.value = new Date(Date.parse(value[key]) + 8 * 3600000).toISOString().slice(0, 16);
+        row.append(inputLabel((weekly ? "每周固定 · 首次" : "仅这一次 · ") + (index ? "结束" : "开始") + "（北京时间）", el));
+        return el;
+      });
+      row.append(button("移除此时段", () => row.remove()));
+      slots.append(row);
+      selected.push({row, fields, weekly});
+    }
+    for (const slot of pending.weekly_availabilities || []) addSlot(true, slot);
+    for (const slot of pending.one_time_availabilities || []) addSlot(false, slot);
+    const summary = document.createElement("p");
+    summary.textContent = "本人指导时价 ¥" + Number(quote.suggested_hourly_rate_cents) / 100 + "/时 · " + quote.explanation;
+    intake.append(summary, inputLabel("公开挂牌价（元/时）", rate), slots,
+      button("添加每周固定时段", () => addSlot(true)), button("添加单次时段", () => addSlot(false)),
+      inputLabel("只给经纪人的接单倾向（每行一条）", prefs), button("核对资料并继续首次上架", () => {
+        if (!rate.reportValidity()) return;
+        const availabilities = [];
+        for (const {row, fields: [from, to], weekly} of selected) {
+          if (!row.isConnected) continue;
+          if (!from.reportValidity() || !to.reportValidity()) return;
+          if (to.value <= from.value) { status.textContent = "结束时间须晚于开始时间。"; return; }
+          const slot = {start_at: from.value + ":00+08:00", end_at: to.value + ":00+08:00"};
+          if (weekly) slot.repeat = "weekly";
+          availabilities.push(slot);
+        }
+        if (!availabilities.length) { status.textContent = "请添加至少一段可交易时间。"; return; }
+        const draft = {text: result.text, tags, rate: Number(rate.value) * 100,
+          preferences: prefs.value.split("\n").map(value => value.trim()).filter(Boolean), availabilities};
+        if (viewer.id === "guest") { guestListing = draft; register(); } else { startListing(draft); }
+      }));
+  }
+
   function renderIntake(result, supplement = "") {
     intake.replaceChildren();
     const original = document.createElement("p");
@@ -215,17 +266,8 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
       }
       void task("正在估价…", async request => {
         const quote = await request("/api/listing/valuation", "POST", {tags: confirmed});
-        const line = document.createElement("p");
-        line.textContent = "指导时价 ¥" + Number(quote.suggested_hourly_rate_cents) / 100 + "/时 · " + quote.explanation;
-        intake.replaceChildren(original, line, button("继续填写首次上架资料", () => {
-          const draft = {text: result.text, tags: confirmed, rate: quote.suggested_hourly_rate_cents};
-          if (viewer.id === "guest") {
-            guestListing = draft;
-            register();
-          } else {
-            startListing(draft);
-          }
-        }));
+        intake.replaceChildren(original);
+        reviewListing(result, confirmed, quote);
       });
     }));
   }

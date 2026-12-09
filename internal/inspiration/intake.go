@@ -8,14 +8,21 @@ import (
 	"unicode/utf8"
 
 	"time-trading-server/internal/agent"
+	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 )
 
+type IntakeRequest struct {
+	Text       string  `json:"text"`
+	Supplement *string `json:"supplement,omitempty"`
+}
+
 type Intake struct {
-	Text          string   `json:"text"`
-	SuggestedTags []string `json:"suggested_tags"`
-	Question      string   `json:"question,omitempty"`
+	Prefill       *ListingPrefill `json:"prefill,omitempty"`
+	Text          string          `json:"text"`
+	SuggestedTags []string        `json:"suggested_tags"`
+	Question      string          `json:"question,omitempty"`
 }
 
 func (s *Service) beforeListing(ctx context.Context, userID int64) error {
@@ -34,7 +41,7 @@ func (s *Service) beforeListing(ctx context.Context, userID int64) error {
 	return nil
 }
 
-func (s *Service) StartListing(ctx context.Context, userID int64, input agent.ListingIntakeInput) (Intake, error) {
+func (s *Service) StartListing(ctx context.Context, userID int64, input IntakeRequest) (Intake, error) {
 	if strings.TrimSpace(input.Text) == "" || utf8.RuneCountInString(input.Text) > 2000 {
 		return Intake{}, ErrInvalidRequest
 	}
@@ -48,13 +55,22 @@ func (s *Service) StartListing(ctx context.Context, userID int64, input agent.Li
 	if err := s.beforeListing(ctx, userID); err != nil {
 		return Intake{}, err
 	}
-	out, err := s.client.ListingIntake(ctx, input)
+	now := s.now().In(beijing)
+	clock := now.Format("2006-01-02T15:04:05-07:00") + "。" + calendar.BeijingDateReference(now)
+	out, err := s.client.ListingIntake(ctx, agent.ListingIntakeInput{Text: input.Text, Supplement: input.Supplement, ServerTime: &clock})
 	if err != nil {
 		return Intake{}, err
 	}
-	result := Intake{Text: input.Text, SuggestedTags: out.Tags}
+	prefill, err := listingPrefill(out, now)
+	if err != nil {
+		return Intake{}, err
+	}
+	result := Intake{Text: input.Text, SuggestedTags: out.Tags, Prefill: prefill}
 	if len(out.Tags) == 0 {
 		result.Question = "你会什么，或者别人常找你帮什么忙？"
+		if out.Question != nil && strings.TrimSpace(*out.Question) != "" {
+			result.Question = strings.TrimSpace(*out.Question)
+		}
 		return result, nil
 	}
 	tags, err := profile.NormalizeTags(out.Tags)
@@ -62,8 +78,8 @@ func (s *Service) StartListing(ctx context.Context, userID int64, input agent.Li
 		return Intake{}, fmt.Errorf("%w: invalid suggested tags", agent.ErrInvalidOutput)
 	}
 	for _, tag := range tags {
-		if !strings.Contains(input.Text, tag) && !strings.Contains(supplement, tag) {
-			return Intake{}, fmt.Errorf("%w: suggested tag missing from seller's words", agent.ErrInvalidOutput)
+		if profile.IsTradingPreference(tag) || (!strings.Contains(input.Text, tag) && !strings.Contains(supplement, tag)) {
+			return Intake{}, fmt.Errorf("%w: invalid public tag from seller intake", agent.ErrInvalidOutput)
 		}
 	}
 	result.SuggestedTags = tags

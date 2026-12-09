@@ -65,6 +65,13 @@ func editorUpdate(before, after Editor, in EditorChanges) (*statechange.Update, 
 	if err != nil {
 		return nil, err
 	}
+	ceiling, err := statechange.Diff(before.priceCeiling(), after.priceCeiling())
+	if err != nil {
+		return nil, err
+	}
+	if len(ceiling) > 0 {
+		changes["price_ceiling"] = ceiling
+	}
 	oldPrice := before.Pricing
 	if sameBasis(oldPrice.Basis, after.Pricing.Basis) {
 		oldPrice.Basis = after.Pricing.Basis

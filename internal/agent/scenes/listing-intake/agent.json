@@ -15,6 +15,11 @@
       "supplement": {
         "type": "string",
         "description": "用户对追问的补充。"
+      },
+      "server_time": {
+        "type": "string",
+        "description": "服务端提供的北京时间与星期，用来解析相对日期。",
+        "minLength": 1
       }
     },
     "required": [
@@ -33,6 +38,61 @@
           "maxLength": 20
         },
         "maxItems": 20
+      },
+      "expected_hourly_rate_cents": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000000,
+        "description": "卖家明确设定的公开挂牌时价（分），与估价、最低接单门槛分开。"
+      },
+      "trading_preferences": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "description": "本人明确的私密接单条件。",
+          "minLength": 1
+        },
+        "maxItems": 20
+      },
+      "availability": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "weekday": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7,
+              "description": "长期安排的周几，1 为周一；与 date 二选一。"
+            },
+            "date": {
+              "type": "string",
+              "description": "单次安排的实际日期 YYYY-MM-DD。",
+              "minLength": 1
+            },
+            "start_minute": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1439
+            },
+            "end_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            }
+          },
+          "required": [
+            "start_minute",
+            "end_minute"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 45
+      },
+      "question": {
+        "type": "string",
+        "description": "缺职业或特长时，顺着本轮动机问一个具体问题。",
+        "minLength": 1
       }
     },
     "required": [

@@ -19,8 +19,19 @@ func (s *Service) buyerAction(ctx context.Context, tx *sql.Tx, id int64, self Pa
 	var change buyrequest.EditorChanges
 	switch in.Action {
 	case "edit_draft":
-		if err := decodeFields(in.Data, &change.Draft); err != nil {
+		var fields struct {
+			buyrequest.Patch
+			PriceCeiling *buyrequest.PriceCeiling `json:"price_ceiling,omitempty"`
+		}
+		if err := decodeFields(in.Data, &fields); err != nil {
 			return out, err
+		}
+		change.Draft = fields.Patch
+		if c := fields.PriceCeiling; c != nil {
+			if (c.HourlyRateCents != nil && *c.HourlyRateCents < 0) || (c.TotalPriceCents != nil && *c.TotalPriceCents < 0) {
+				return out, ErrInvalid
+			}
+			change.Guidance = &buyrequest.GuidanceChange{PriceCeiling: *c}
 		}
 	case "edit_pricing", "confirm_pricing":
 		if err := decodeFields(in.Data, &change.Pricing); err != nil {

@@ -114,11 +114,28 @@ export function createTrial(source) {
     return schema?.type === "string" ? source.cases().filter(item => item.scene_id === draft.id) : [];
   }
 
+  const messageExample = byID("message-example");
+  messageExample.onchange = () => {
+    const sample = source.inputExamples(active.scene)[Number(messageExample.value)];
+    if (messageExample.value && sample) {
+      question.value = sample.input;
+      question.focus();
+    }
+    messageExample.value = "";
+  };
+
   function updateControls() {
     const hasScene = source.sceneOptions().some(([key]) => key === target);
     start.disabled = starting || !!pending || !hasScene;
     start.textContent = starting ? "正在创建…" : active ? "用草稿新开对话" : "用草稿试聊";
     const disabled = !active || starting || !!pending;
+    const examples = active && !active.form ? source.inputExamples(active.scene).filter(example => typeof example.input === "string") : [];
+    messageExample.hidden = !examples.length;
+    messageExample.disabled = disabled;
+    if (messageExample.dataset.scene !== active?.scene) {
+      messageExample.dataset.scene = active?.scene || "";
+      messageExample.replaceChildren(new Option("填入产品对话样例", ""), ...examples.map((example, i) => new Option(example.title, String(i))));
+    }
     question.hidden = !!active?.form;
     question.disabled = disabled || question.hidden;
     structured.hidden = !active?.form;

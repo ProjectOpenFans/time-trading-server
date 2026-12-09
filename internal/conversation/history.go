@@ -10,6 +10,7 @@ import (
 
 	"time-trading-server/internal/booking"
 	"time-trading-server/internal/buyrequest"
+	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/sellerprofile"
 )
@@ -255,12 +256,13 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 		return state, nil, err
 	}
 	state.snapshot, err = json.Marshal(struct {
-		Awaiting   string         `json:"awaiting_confirmation,omitempty"`
-		Selected   []selectedFile `json:"selected_files,omitempty"`
-		ServerTime time.Time      `json:"server_time"`
-		InputID    int64          `json:"responding_to_message_id,omitempty"`
-		Cards      []Card         `json:"current_state"`
-	}{state.awaiting, state.selected, state.at, delayedID, cards})
+		Awaiting     string         `json:"awaiting_confirmation,omitempty"`
+		Selected     []selectedFile `json:"selected_files,omitempty"`
+		ServerTime   time.Time      `json:"server_time"`
+		BeijingDates string         `json:"beijing_dates"`
+		InputID      int64          `json:"responding_to_message_id,omitempty"`
+		Cards        []Card         `json:"current_state"`
+	}{state.awaiting, state.selected, state.at, calendar.BeijingDateReference(state.at), delayedID, cards})
 	if err != nil {
 		return state, nil, err
 	}

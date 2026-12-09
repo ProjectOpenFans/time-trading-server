@@ -1,7 +1,7 @@
 {
   "samples": [
     {"name":"开放单","arguments":{},"result":{"target_seller":null}},
-    {"name":"定向卖家有早间空档","arguments":{},"result":{"target_seller":{"user_id":2,"handle":"TENNIS","nickname":"小林","hourly_rate_cents":80000,"available_slots":[{"start_at":"2026-12-03T05:00:00+08:00","end_at":"2026-12-03T08:00:00+08:00"}]}}},
+    {"name":"定向卖家有早间空档","arguments":{},"result":{"target_seller":{"user_id":2,"handle":"TENNIS","nickname":"小林","bio":"陪练网球和晨跑","tags":["网球4.0"],"hourly_rate_cents":80000,"available_slots":[{"start_at":"2026-12-03T05:00:00+08:00","end_at":"2026-12-03T08:00:00+08:00"}]}}},
     {"name":"定向卖家未报价","arguments":{},"result":{"target_seller":{"user_id":3,"handle":"COFFEE","nickname":"阿珂","hourly_rate_cents":null,"available_slots":[]}}}
   ]
 }
