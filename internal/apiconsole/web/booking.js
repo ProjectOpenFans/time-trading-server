@@ -115,7 +115,8 @@ export function showBooking(root, booking, select) {
   const buttons = append(root, "div", "");
   buttons.className = "example-buttons";
   for (const action of booking.actions) {
-    const [name, route] = actions[action.name];
+    let [name, route] = actions[action.name];
+    if (action.name === "accept_version" && booking.role === "buyer" && booking.contract.versions.at(-1).accepted_at.seller) name = "接受并付款";
     const label = action.enabled ? name : name + "（" + (blocked[action.reason] ?? action.reason) + "）";
     const button = append(buttons, "button", label);
     button.type = "button";

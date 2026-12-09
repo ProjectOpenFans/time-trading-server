@@ -54,7 +54,13 @@ type Terms struct {
 	Title      string `json:"title"`
 }
 
+type SellerBrief struct {
+	Rate        *int64
+	Preferences []string
+}
+
 type Agreement struct {
+	SellerBrief  SellerBrief
 	BuyRequestID int64
 	SellerID     int64
 	VersionInput

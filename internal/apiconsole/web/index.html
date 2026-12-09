@@ -128,6 +128,9 @@
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">交易详情、合同版本与操作</option>
               <option data-route="GET /api/bookings/:bookingId/a2a-transcript">查看两位经纪人的公开谈判记录</option>
+              <option data-route="GET /api/bookings/:bookingId/negotiation-draft">读取我的未发草稿</option>
+              <option data-route="PUT /api/bookings/:bookingId/negotiation-draft" data-fields="expected_draft_revision base_version_no changes">保存或核对我的草稿</option>
+              <option data-route="POST /api/bookings/:bookingId/negotiation-draft/send" data-fields="expected_revision expected_draft_revision">发出已保存的谈判草稿</option>
               <option data-route="POST /api/bookings/:bookingId/contract-versions" data-fields="expected_revision base_version_no terms trade_files">发出合同新版</option>
               <option data-route="POST /api/bookings/:bookingId/contract-versions/:versionNo/accept" data-fields="expected_revision">接受当前版本（双方同意后锁定时段）</option>
               <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_revision">买家模拟付款成功</option>
@@ -218,6 +221,8 @@
             <button type="button" id="draft-restore">放弃改动，恢复最新版</button>
             <button type="button" id="draft-rebase">用最新版更新未改动的字段</button>
           </div>
+          <label>私有草稿修订号<input name="expected_draft_revision" type="number" min="0" required></label>
+          <label class="wide">相对正式版的改动（JSON）<textarea name="changes" rows="4" spellcheck="false">{}</textarea></label>
           <label>交易修订号<input name="expected_revision" type="number" min="1" required placeholder="可从交易详情回填"></label>
           <label>公开 ID（3–10 位英文字母或数字，至少一个字母）<input name="handle" placeholder="例如 TOM7" required></label>
           <label>昵称<input name="nickname" value="测试用户"></label>

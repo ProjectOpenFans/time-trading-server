@@ -27,6 +27,7 @@ const MaxLimit = 50
 
 type Service struct {
 	db            *sql.DB
+	roomAgent     *agent.Runtime
 	now           func() time.Time
 	bookings      *booking.Service
 	requests      *buyrequest.Service

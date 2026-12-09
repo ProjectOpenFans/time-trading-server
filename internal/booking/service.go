@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -26,7 +27,7 @@ func NewServiceWithClock(db *sql.DB, calendars *calendar.Service, now func() tim
 	return &Service{db: db, calendars: calendars, now: now}
 }
 
-func (s *Service) checkSellerConflict(ctx context.Context, conn *sql.Conn, sellerID int64, role Role, slot calendar.Slot, now time.Time) error {
+func (s *Service) checkSellerConflict(ctx context.Context, conn calendar.Executor, sellerID int64, role Role, slot calendar.Slot, now time.Time) error {
 	busy, err := s.calendars.HasEventConflict(ctx, conn, sellerID, slot, now)
 	if err != nil || !busy {
 		return err
@@ -37,7 +38,7 @@ func (s *Service) checkSellerConflict(ctx context.Context, conn *sql.Conn, selle
 	return ErrSlotUnavailable
 }
 
-func (s *Service) checkEventConflicts(ctx context.Context, conn *sql.Conn, b Summary, role Role, slot calendar.Slot, now time.Time) error {
+func (s *Service) checkEventConflicts(ctx context.Context, conn calendar.Executor, b Summary, role Role, slot calendar.Slot, now time.Time) error {
 	if err := s.checkSellerConflict(ctx, conn, b.SellerID, role, slot, now); err != nil {
 		return err
 	}
@@ -51,12 +52,17 @@ func (s *Service) checkEventConflicts(ctx context.Context, conn *sql.Conn, b Sum
 	return nil
 }
 
-func (s *Service) prepareOfferSlot(ctx context.Context, conn *sql.Conn, b Booking, role Role, slot calendar.Slot, now time.Time) error {
+func (s *Service) prepareOfferSlot(ctx context.Context, conn calendar.Executor, b Booking, role Role, slot calendar.Slot, now time.Time) error {
 	cutoff := calendar.CeilToMinute(now)
 	if !now.Before(slot.StartAt) || slot.StartAt.Before(cutoff) {
 		return ErrInvalidRequest
 	}
 	if role == Seller {
+		if slot != b.LatestOffer.Slot {
+			if err := s.checkEventConflicts(ctx, conn, b.Summary, role, slot, now); err != nil {
+				return err
+			}
+		}
 		return s.calendars.EnsureAvailability(ctx, conn, b.SellerID, slot, now)
 	}
 	if b.ID != 0 && b.LatestOffer.Slot == slot {
@@ -68,6 +74,9 @@ func (s *Service) prepareOfferSlot(ctx context.Context, conn *sql.Conn, b Bookin
 	}
 	if !covered {
 		return ErrSlotUnavailable
+	}
+	if b.ID != 0 {
+		return s.checkEventConflicts(ctx, conn, b.Summary, Buyer, slot, now)
 	}
 	return s.checkSellerConflict(ctx, conn, b.SellerID, Buyer, slot, now)
 }
@@ -133,8 +142,16 @@ func (s *Service) CreateAgreement(ctx context.Context, conn *sql.Conn, buyer int
 	if busy {
 		return Booking{}, ErrBuyerCalendarConflict
 	}
-	err = conn.QueryRowContext(ctx, `INSERT INTO bookings(buy_request_id,seller_id,state,revision,next_deadline_at,created_at,updated_at)
-        VALUES(?,?,'negotiating',1,?,?,?) RETURNING id`, in.BuyRequestID, in.SellerID, terms.StartAt.UnixMicro(), now.UnixMicro(), now.UnixMicro()).Scan(&b.ID)
+	prefs := in.SellerBrief.Preferences
+	if prefs == nil {
+		prefs = []string{}
+	}
+	preferences, err := json.Marshal(prefs)
+	if err != nil {
+		return Booking{}, err
+	}
+	err = conn.QueryRowContext(ctx, `INSERT INTO bookings(buy_request_id,seller_id,state,revision,next_deadline_at,created_at,updated_at,original_seller_rate,original_seller_preferences)
+        VALUES(?,?,'negotiating',1,?,?,?,?,?) RETURNING id`, in.BuyRequestID, in.SellerID, terms.StartAt.UnixMicro(), now.UnixMicro(), now.UnixMicro(), in.SellerBrief.Rate, string(preferences)).Scan(&b.ID)
 	if err != nil {
 		return Booking{}, err
 	}
@@ -191,7 +208,7 @@ func (s *Service) modify(ctx context.Context, actor, id, revision int64, payment
 	return result, err
 }
 
-func (b Booking) advance(ctx context.Context, conn *sql.Conn, state Status, deadline *time.Time, now time.Time) error {
+func (b Booking) advance(ctx context.Context, conn calendar.Executor, state Status, deadline *time.Time, now time.Time) error {
 	var due *int64
 	if deadline != nil {
 		due = new(deadline.UnixMicro())

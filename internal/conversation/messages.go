@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -118,6 +120,7 @@ type messageOrigin struct {
 	version, draft                     string
 	messageID, actionID, actionRequest string
 	replyTo                            *int64
+	eventVersion                       *int
 }
 
 func insertMessage(ctx context.Context, tx *sql.Tx, id, sender int64, origin messageOrigin, content ReplyContent) (Message, error) {
@@ -147,8 +150,8 @@ func insertMessage(ctx context.Context, tx *sql.Tx, id, sender int64, origin mes
 	}
 	now := time.Now().UnixMicro()
 	row := tx.QueryRowContext(ctx, `INSERT INTO conversation_messages
-		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at, draft_context, editor_version, awaiting_confirmation)
-		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, '')) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now, origin.draft, origin.version, content.awaiting)
+		(conversation_id, sender_participant_id, client_message_id, client_action_id, action_request, text, cards, state_update, reply_to_id, created_at, draft_context, editor_version, awaiting_confirmation,event_version_no)
+		VALUES (?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?, ?, ?, ?, ?, nullif(?, ''), nullif(?, ''), nullif(?, ''), ?) RETURNING `+messageColumns, id, sender, origin.messageID, origin.actionID, origin.actionRequest, content.Text, string(cards), update, origin.replyTo, now, origin.draft, origin.version, content.awaiting, origin.eventVersion)
 	m, err := scanMessage(row)
 	if err != nil {
 		return Message{}, err
@@ -189,25 +192,41 @@ func (s *Service) saveUserMessage(ctx context.Context, actor Actor, id int64, in
 		if err := s.requireWritable(ctx, tx, id); err != nil {
 			return savedMessage{}, err
 		}
-		if input.DraftContext != nil {
+		var version string
+		if sceneID == Negotiation {
 			d, err := s.negotiationDetail(ctx, tx, actor, id, s.now())
 			if err != nil {
 				return savedMessage{}, err
 			}
-			terms, err := input.DraftContext.terms(d)
+			stored, err := booking.ReadRoomDraft(ctx, tx, d)
 			if err != nil {
 				return savedMessage{}, err
 			}
-			if err = terms.ResolveFiles(ctx, tx, actor.UserID, d.ID); err != nil {
-				return savedMessage{}, err
+			if input.DraftContext != nil {
+				terms, err := input.DraftContext.terms(d)
+				if err != nil {
+					return savedMessage{}, err
+				}
+				base := d.Contract.Versions[len(d.Contract.Versions)-1].Terms
+				changes, err := booking.DraftDifference(base.VersionInput, terms.VersionInput)
+				if err != nil {
+					return savedMessage{}, err
+				}
+				if stored.Stale || stored.Revision > 0 && !reflect.DeepEqual(stored.Changes, changes) {
+					return savedMessage{}, booking.ErrDraftConflict
+				}
+				stored, err = s.bookings.WriteRoomDraft(ctx, tx, d, booking.DraftEdit{ExpectedRevision: &stored.Revision, BaseVersionNo: input.DraftContext.BaseVersionNo, Changes: changes}, s.now())
+				if err != nil {
+					return savedMessage{}, err
+				}
 			}
+			version = fmt.Sprintf("%d/%d", d.Revision, stored.Revision)
 		}
 		var cards []Card
 		cards, err = editorSelection(ctx, tx, sceneID, self, id, input.FileIDs)
 		if err != nil {
 			return savedMessage{}, err
 		}
-		var version string
 		if sceneID == BuyRequest || sceneID == TimeListing {
 			panel, err := s.pinnedCards(ctx, tx, sceneID, id, self, s.now())
 			if err != nil {
@@ -291,7 +310,7 @@ var ErrRetrySuperseded = errors.New("conversation has progressed since this mess
 func conversationProgress(ctx context.Context, tx *sql.Tx, id int64) (latestMessageID, directEditAfter int64, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0),
 		coalesce((SELECT direct_edit_after_message_id FROM buy_request_conversations WHERE conversation_id=?1),0)
-		FROM conversation_messages WHERE conversation_id=?1`, id).Scan(&latestMessageID, &directEditAfter)
+		FROM conversation_messages WHERE conversation_id=?1 AND event_version_no IS NULL`, id).Scan(&latestMessageID, &directEditAfter)
 	return
 }
 
@@ -306,8 +325,7 @@ func checkRetryCurrent(ctx context.Context, tx *sql.Tx, id, messageID int64) err
 	var stale bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM conversation_messages m
   JOIN booking_conversations link ON link.conversation_id=m.conversation_id JOIN bookings b ON b.id=link.booking_id
-  WHERE m.id=? AND m.draft_context IS NOT NULL AND (b.state!='negotiating' OR
-  json_extract(m.draft_context,'$.base_version_no')!=(SELECT max(version_no) FROM booking_contract_versions WHERE booking_id=b.id)))`, messageID).Scan(&stale)
+  WHERE m.id=? AND m.editor_version IS NOT NULL AND m.editor_version!=printf('%d/%d',b.revision,link.draft_revision))`, messageID).Scan(&stale)
 	if err != nil {
 		return err
 	}
@@ -394,8 +412,16 @@ func (s *Service) sendResult(ctx context.Context, actor Actor, id int64, m Messa
 		return SendResult{}, err
 	}
 	result := SendResult{Message: m, Reply: reply, PinnedCards: cards}
-	if reply == nil && (sceneID == BuyRequest || sceneID == TimeListing) {
+	if reply == nil && (sceneID == BuyRequest || sceneID == TimeListing || sceneID == Negotiation) {
 		result.Feedback = "消息已收到，经纪人暂时未能回复。可以重试这条消息。"
+		if sceneID == Negotiation {
+			err := checkRetryCurrent(ctx, tx, id, m.ID)
+			if errors.Is(err, ErrRetrySuperseded) {
+				result.Feedback = "合同或草稿已有更新，请核对最新内容再发一条消息。"
+			} else if err != nil {
+				return SendResult{}, err
+			}
+		}
 	}
 	return commit(tx, result)
 }

@@ -38,9 +38,9 @@
       "label": "街头摄影 · 买家的私有建议卡",
       "scene": "booking_negotiation", "owner": "buyer", "booking": "street",
       "messages": [
-        {"client_message_id":"street-focus","text":"我已经写了练习目标，能再把点评方式说具体吗？",
+        {"client_message_id":"street-focus","text":"我已经写了练习目标。把点评方式改成结束前选两张照片，逐张点评。",
          "draft_context":{"base_version_no":2,"changes":{"title":"街拍构图练习"}},
-         "reply":{"editor":{"reply":"可以在结束前一起选出两张照片，逐张讨论构图。建议已放在你的私有卡片里。","changes":{"details":"在约定时间练习街拍构图，结束前共同选出两张照片，逐张点评。"}}}}
+         "reply":{"editor":{"reply":"已把结束前逐张点评两张照片写入你的私有草稿，还没发出。","changes":{"details":"在约定时间练习街拍构图，结束前共同选出两张照片，逐张点评。"}}}}
       ]
     },
     {

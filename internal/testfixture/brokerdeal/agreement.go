@@ -3,6 +3,8 @@ package brokerdeal
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"time"
 
 	"time-trading-server/internal/booking"
@@ -21,7 +23,16 @@ func Record(ctx context.Context, db *sql.DB, svc *booking.Service, now time.Time
 		if err != nil {
 			return err
 		}
-		b, err = svc.CreateAgreement(ctx, conn, buyer, booking.Agreement{BuyRequestID: id, SellerID: seller, VersionInput: in, Transcript: messages}, at)
+		var brief booking.SellerBrief
+		var prefs []byte
+		err = conn.QueryRowContext(ctx, "SELECT expected_hourly_rate_cents,trading_preferences FROM seller_listings WHERE user_id=?", seller).Scan(&brief.Rate, &prefs)
+		if err == nil {
+			err = json.Unmarshal(prefs, &brief.Preferences)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		b, err = svc.CreateAgreement(ctx, conn, buyer, booking.Agreement{BuyRequestID: id, SellerID: seller, VersionInput: in, Transcript: messages, SellerBrief: brief}, at)
 		return err
 	})
 	return b, err

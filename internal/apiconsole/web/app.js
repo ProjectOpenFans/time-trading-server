@@ -4,7 +4,8 @@ import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
 import {clientID, sellerSaved, showConversation} from "./conversation.js";
 
-import {canApplySuggestion, draftContext, rebaseTerms, showBooking, showTranscript} from "./booking.js";
+import {rebaseTerms, showBooking, showTranscript} from "./booking.js";
+import {confirmRoomPayment} from "./room-draft.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -131,53 +132,6 @@ function followMatching(id, initial) {
 
 let latestContract = null;
 let tradeRoom;
-const sentDrafts = new Map();
-
-function currentDraft(room) {
-  if (latestContract?.room !== room || latestContract.status !== "negotiating") return null;
-  return draftContext(parseExactJSON(field("terms").defaultValue), parseExactJSON(field("terms").value), Number(field("base_version_no").value));
-}
-
-function showSuggestion(article, room, inputKey, patch, refreshBooking) {
-  const section = document.createElement("section");
-  const title = document.createElement("strong");
-  title.textContent = "私有草稿建议 · 基于第 " + patch.base_version_no + " 版";
-  const comparison = document.createElement("pre");
-  comparison.textContent = JSON.stringify(patch.changes, null, 2);
-  const status = document.createElement("p");
-  section.append(title, comparison, status);
-  article.append(section);
-  const apply = actionButton(section, "核对并带入我的草稿", async () => {
-    try {
-      const booking = await refreshBooking();
-      if (!booking) return;
-      const current = currentDraft(room);
-      const sent = sentDrafts.get(room + "/" + inputKey());
-      if (!canApplySuggestion(patch, sent, current, booking.contract.current_version_no)) {
-        status.textContent = booking.status === "negotiating"
-          ? "请逐项核对。原提问时的草稿与当前草稿未能匹配。"
-          : "合同已定稿，建议仅供回看。";
-        const mine = parseExactJSON(field("terms").value);
-        comparison.textContent = JSON.stringify(Object.fromEntries(Object.entries(patch.changes).map(([key, proposed]) =>
-          [key, {"我的草稿": mine[key], "建议": proposed}])), null, 2);
-        if (booking.status === "negotiating") openDraftEditor();
-        return;
-      }
-      field("terms").value = JSON.stringify({...parseExactJSON(field("terms").value), ...patch.changes}, null, 2);
-      status.textContent = "已带入你的草稿。点击「发出新版」后对方可见。";
-      openDraftEditor();
-    } catch (error) {
-      if (error.name !== "AbortError") status.textContent = error.message;
-    }
-  });
-  apply.dataset.draftSuggestion = "";
-}
-
-function openDraftEditor() {
-  chooseRoute("POST /api/bookings/:bookingId/contract-versions");
-  field("terms").focus();
-}
-
 function clearRoomInput() {
   for (const name of ["text", "file_ids", "client_message_id", "draft_context", "last_read_message_id"]) field(name).value = "";
 }
@@ -199,12 +153,6 @@ function roomNavigate(action, id, message) {
   if (action === "send") {
     field("client_message_id").value = field("text").value = field("file_ids").value = "";
     field("draft_context").value = "";
-    try {
-      const draft = currentDraft(id);
-      if (draft && draft.base_version_no === latestContract.version) field("draft_context").value = JSON.stringify(draft, null, 2);
-    } catch (error) {
-      statusOutput.textContent = "当前草稿无法随问题发送。" + error.message;
-    }
     chooseRoute("POST /api/conversations/:conversationId/messages");
     field("text").focus();
   } else if (action === "retry") {
@@ -511,7 +459,7 @@ function readValue(name) {
   if (name === "file_ids") return field(name).value.trim() ? field(name).value.trim().split(/[\s,，]+/) : undefined;
   if (name === "draft_context") return field(name).value.trim() ? parseExactJSON(field(name).value) : undefined;
   if (name === "stop_matching") return field(name).value === "true";
-  if (["terms", "allocation", "cancel_booking_ids"].includes(name)) return parseExactJSON(field(name).value);
+  if (["terms", "allocation", "cancel_booking_ids", "changes"].includes(name)) return parseExactJSON(field(name).value);
   const input = field(name);
   if (name === "repeat" && input.value === "") return undefined;
   if (["expected_revision", "matching_revision", "last_read_message_id"].includes(name) && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
@@ -657,9 +605,10 @@ function applyResponse(method, pattern, data) {
       tradeRoom = openTradeRoom(document.getElementById("trade-room"), data, roomNavigate, booking => {
         buyRequestLinks.replaceChildren();
         applyResponse("GET", "/api/bookings/:bookingId", {booking});
-      }, showSuggestion);
+      });
     } else if (tradeRoom) {
       void tradeRoom.poll();
+      if (data.reply) void tradeRoom.presentReply(data.reply);
     } else {
       showConversation(root, method, pattern, data, field, (route, send) => {
         chooseRoute(route);
@@ -704,7 +653,6 @@ function applyResponse(method, pattern, data) {
     field("cursor").value = "";
     setNextCursor("");
     document.getElementById("file-result").replaceChildren();
-    sentDrafts.clear();
     clearRoomInput();
     resetListingForms();
     home.reset(pattern !== "/api/auth/logout");
@@ -718,6 +666,11 @@ function applyResponse(method, pattern, data) {
     for (const name of ["handle", "nickname", "city", "gender", "avatar_file_id"]) {
       field(name).value = profile[name] ?? "";
     }
+  }
+  if (data?.draft && pattern.endsWith("/negotiation-draft")) {
+    field("expected_draft_revision").value = JSON.stringify(data.draft.revision);
+    field("base_version_no").value = data.draft.base_version_no;
+    field("changes").value = JSON.stringify(data.draft.changes, null, 2);
   }
   if (data?.booking) {
     const b = data.booking;
@@ -747,6 +700,20 @@ function applyResponse(method, pattern, data) {
     field("end_at").value = beijingDateTime(new Date(terms.end_at));
     refreshDraftReview();
     showBooking(document.getElementById("booking-detail"), b, route => {
+      if (route.endsWith("/contract-versions")) {
+        const room = JSON.stringify(b.negotiation_conversation_id);
+        if (tradeRoom?.id === room) tradeRoom.editDraft();
+        else roomNavigate("open", room);
+        return;
+      }
+      if (route.endsWith("/contract-versions/:versionNo/accept") && b.role === "buyer" && version.accepted_at.seller) {
+        confirmRoomPayment(document.getElementById("booking-detail"), b,
+          {expected_revision: b.revision, version_no: version.version_no, total_price_cents: total_price_cents},
+          async (p, body, method) => (await fileRequest(p, method, body)).data,
+          async () => applyResponse("GET", "/api/bookings/:bookingId", (await fileRequest("/api/bookings/" + id)).data),
+          chat => roomNavigate("open", chat), msg => { statusOutput.textContent = msg; });
+        return;
+      }
       chooseRoute(route);
       sendRequest.focus();
     });
@@ -829,12 +796,6 @@ form.addEventListener("submit", async event => {
     if (portfolioFiles.length) await appendFiles(body, portfolioFiles, "portfolio", "", method === "PATCH" ? path : "", "listing");
     if (tradeFiles.length && pattern.endsWith("/contract-versions")) await appendFiles(body.terms, tradeFiles, "trade");
     if (tradeFiles.length && method === "PATCH") await appendFiles(body, tradeFiles, "trade", field("id").value, path, "buy_request");
-    if (body?.client_message_id && latestContract?.room === field("conversationId").value) {
-      const key = latestContract.room + "/" + body.client_message_id;
-      if (!sentDrafts.has(key)) {
-        sentDrafts.set(key, body.draft_context ?? {base_version_no: latestContract.version, changes: {}});
-      }
-    }
     if (sellerSessionID && (!pattern.startsWith("/api/conversations/:conversationId") || field("conversationId").value !== sellerSessionID)) {
       await leaveSellerSession();
     }

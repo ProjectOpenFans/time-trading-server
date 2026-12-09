@@ -10,75 +10,88 @@
   },
   "output": {
     "type": "object",
-    "title": "谈判经纪人回复与合同草稿建议",
     "properties": {
       "reply": {
         "type": "string",
-        "title": "给当前用户的回复",
-        "description": "面向当前用户的中文完整回答。",
+        "description": "对用户说的话。",
         "minLength": 1
       },
       "changes": {
         "type": "object",
-        "title": "合同草稿修改建议",
-        "description": "仅在 negotiating 状态且用户要求改写条款时填写，包含本次要修改的字段。",
         "properties": {
           "title": {
             "type": "string",
-            "title": "合同标题"
+            "description": "标题，一句话说清约什么。"
           },
-          "details": {
-            "type": "string",
-            "title": "合同详情"
-          },
-          "start_at": {
-            "type": "string",
-            "title": "开始时间",
-            "description": "RFC3339 格式，含时区偏移。"
-          },
-          "end_at": {
-            "type": "string",
-            "title": "结束时间",
-            "description": "RFC3339 格式，含时区偏移。"
+          "duration_minutes": {
+            "type": "integer",
+            "description": "时长，单位为分钟。",
+            "minimum": 1
           },
           "hourly_rate_cents": {
             "type": "integer",
-            "title": "时价（分/小时）",
-            "description": "人民币分/小时。",
+            "description": "时价，单位为分。",
             "minimum": 1
+          },
+          "total_price_cents": {
+            "type": "integer",
+            "description": "总价，单位为分，等于时价乘以时长。",
+            "minimum": 1
+          },
+          "start_at": {
+            "type": "string",
+            "description": "开始时间，RFC3339 格式，带时区偏移。"
+          },
+          "end_at": {
+            "type": "string",
+            "description": "结束时间，RFC3339 格式，带时区偏移。"
           },
           "meeting_mode": {
             "type": "string",
-            "title": "会面方式",
-            "description": "online 表示线上，offline 表示线下。",
-            "enum": [
-              "online",
-              "offline"
-            ]
+            "description": "online 或 offline。"
           },
           "location": {
             "type": "string",
-            "title": "线下地点",
-            "description": "线下地点。明确清空时传空字符串。"
+            "description": "线下见面的地点，线上时为空字符串。"
           },
-          "attachment_file_ids": {
-            "type": "array",
-            "title": "附件文件 ID",
-            "description": "仅引用当前草稿或本合约版本中用户已选的文件。",
-            "maxItems": 9,
-            "items": {
-              "type": "string",
-              "title": "文件 ID"
-            }
+          "details": {
+            "type": "string",
+            "description": "详情，双方都能看到。"
           }
         },
-        "required": [],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "要落到合同上的改动，只放改了的项。"
+      },
+      "action": {
+        "type": "string",
+        "description": "要替用户触发的动作：accept 接受，send 发出，discard 放弃改动，没有就不输出。",
+        "enum": [
+          "accept",
+          "send",
+          "discard"
+        ]
+      },
+      "open_time_picker": {
+        "type": "boolean",
+        "description": "是否需要页面打开时间轴让用户自己选时间。"
+      },
+      "requested_date": {
+        "type": "string",
+        "description": "需另查的北京时间日期 YYYY-MM-DD，仅在窗口外且没有该日资料时请求。"
+      },
+      "total_price_rule": {
+        "type": "string",
+        "enum": [
+          "at_most",
+          "at_least",
+          "exact"
+        ],
+        "description": "改总价时区分上限、下限和指定金额。"
       }
     },
+    "additionalProperties": false,
     "required": [
       "reply"
-    ],
-    "additionalProperties": false
+    ]
   }
 }

@@ -15,6 +15,7 @@ import (
 )
 
 func (s *Service) UseAgents(runtime *agent.Runtime) {
+	s.roomAgent = runtime
 	s.explainAction = func(ctx context.Context, actor Actor, facts string) (agent.EditorActionReplyOutput, error) {
 		var output agent.EditorActionReplyOutput
 		result, err := runtime.Run(ctx, "editor-action-reply", agent.Actor{UserID: actor.UserID}, nil, facts)

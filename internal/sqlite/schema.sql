@@ -349,6 +349,8 @@ END;
 CREATE TABLE IF NOT EXISTS bookings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id) ON DELETE RESTRICT,
+    original_seller_rate INTEGER,
+    original_seller_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(original_seller_preferences)='array'),
     seller_id INTEGER NOT NULL REFERENCES users(id),
     state TEXT NOT NULL CHECK (state IN ('negotiating','awaiting_payment','paid','cancelled','disputed','completed','settled')),
     revision INTEGER NOT NULL CHECK (revision >= 1),
@@ -422,7 +424,7 @@ BEGIN
 END;
 
 CREATE TRIGGER IF NOT EXISTS booking_source_immutable
-BEFORE UPDATE OF buy_request_id, seller_id ON bookings
+BEFORE UPDATE OF buy_request_id, seller_id, original_seller_rate, original_seller_preferences ON bookings
 BEGIN
     SELECT RAISE(ABORT, 'booking participants are immutable');
 END;
@@ -633,8 +635,12 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE TABLE IF NOT EXISTS booking_conversations (
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE RESTRICT,
+    draft_revision INTEGER NOT NULL DEFAULT 0 CHECK (draft_revision>=0),
+    draft_base INTEGER,
+    draft_changes TEXT NOT NULL DEFAULT '{}' CHECK (json_type(draft_changes)='object'),
     room TEXT NOT NULL CHECK (room IN ('buyer_agent','seller_agent','discussion')),
     conversation_id INTEGER NOT NULL UNIQUE REFERENCES conversations(id) ON DELETE RESTRICT,
+    FOREIGN KEY (booking_id,draft_base) REFERENCES booking_contract_versions(booking_id,version_no),
     PRIMARY KEY (booking_id, room)
 ) STRICT;
 
@@ -674,14 +680,16 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
     text TEXT NOT NULL,
     cards TEXT NOT NULL CHECK (json_type(cards) = 'array'),
     state_update TEXT CHECK (state_update IS NULL OR json_type(state_update) = 'object'),
+    event_version_no INTEGER CHECK(event_version_no > 0),
     reply_to_id INTEGER,
     created_at INTEGER NOT NULL,
     UNIQUE (conversation_id, id),
     UNIQUE (sender_participant_id, client_message_id),
     UNIQUE (conversation_id, reply_to_id),
+    UNIQUE (conversation_id, event_version_no),
     FOREIGN KEY (conversation_id, sender_participant_id) REFERENCES conversation_participants(conversation_id, id),
     FOREIGN KEY (conversation_id, reply_to_id) REFERENCES conversation_messages(conversation_id, id),
-    CHECK ((client_message_id IS NOT NULL) + (client_action_id IS NOT NULL) + (reply_to_id IS NOT NULL) = 1),
+    CHECK ((client_message_id IS NOT NULL) + (client_action_id IS NOT NULL) + (reply_to_id IS NOT NULL) + (event_version_no IS NOT NULL) = 1),
     CHECK ((client_action_id IS NULL) = (action_request IS NULL)),
     CHECK (text != '' OR json_array_length(cards) > 0)
 ) STRICT;
@@ -715,3 +723,28 @@ CREATE TABLE IF NOT EXISTS seller_save_receipts (
     saved_at INTEGER NOT NULL,
     result TEXT NOT NULL CHECK (json_type(result) = 'object')
 ) STRICT;
+
+CREATE TABLE IF NOT EXISTS booking_room_reports (
+    conversation_id INTEGER NOT NULL REFERENCES booking_conversations(conversation_id),
+    booking_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    through_message_id INTEGER NOT NULL DEFAULT 0,
+    ready_at INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (conversation_id,version_no),
+    FOREIGN KEY (booking_id,version_no) REFERENCES booking_contract_versions(booking_id,version_no)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS room_reports_on_open AFTER INSERT ON booking_conversations
+WHEN NEW.room!='discussion'
+BEGIN
+    INSERT INTO booking_room_reports(conversation_id,booking_id,version_no)
+        SELECT NEW.conversation_id,NEW.booking_id,version_no FROM booking_contract_versions WHERE booking_id=NEW.booking_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS room_reports_on_publication AFTER INSERT ON booking_contract_versions
+BEGIN
+    INSERT INTO booking_room_reports(conversation_id,booking_id,version_no,through_message_id)
+        SELECT room.conversation_id,NEW.booking_id,NEW.version_no,coalesce((SELECT max(id) FROM conversation_messages WHERE conversation_id=room.conversation_id),0)
+        FROM booking_conversations room WHERE room.booking_id=NEW.booking_id AND room.room!='discussion';
+END;

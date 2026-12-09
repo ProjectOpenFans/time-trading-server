@@ -32,81 +32,82 @@
         "reason": null
       }
     ],
+    "available_slots": [],
     "booking_id": 1,
-    "buyer": {
-      "user_id": 1,
-      "handle": "",
-      "nickname": "",
-      "avatar": null
-    },
     "contract": {
       "current_version_no": 1,
-      "final_version_no": null,
-      "finalized_at": null,
-      "remaining_proposals": {
-        "buyer": 3,
-        "seller": 3
-      },
       "versions": [
         {
-          "version_no": 1,
-          "proposed_by": "broker",
-          "created_at": "2026-12-08T02:00:00Z",
           "accepted_at": {
             "buyer": null,
             "seller": null
           },
+          "proposed_by": "broker",
           "terms": {
-            "start_at": "2026-12-10T02:00:00Z",
-            "end_at": "2026-12-10T03:00:00Z",
-            "title": "作品集交流",
-            "details": "讨论约定主题",
-            "hourly_rate_cents": 6000,
-            "meeting_mode": "online",
-            "location": null,
-            "attachment_file_ids": [],
             "attachments": [],
+            "details": "讨论约定主题",
             "duration_minutes": 60,
+            "end_at": "2026-12-10T11:00:00+08:00",
+            "hourly_rate_cents": 6000,
+            "location": null,
+            "meeting_mode": "online",
+            "start_at": "2026-12-10T10:00:00+08:00",
+            "title": "作品集交流",
             "total_price_cents": 6000
-          }
+          },
+          "version_no": 1
         }
       ]
     },
+    "counterparty": {
+      "initial_hourly_rate_cents": null,
+      "nickname": ""
+    },
+    "counterparty_accepted": false,
+    "event": "message",
+    "mine": {
+      "request": {
+        "details": "讨论约定主题",
+        "duration_minutes": null,
+        "expected_total_price_cents": 30000,
+        "location": "",
+        "meeting_mode": "online",
+        "time_windows": [
+          {
+            "start_at": "2026-12-08T03:00:00Z",
+            "end_at": "2027-01-08T03:00:00Z"
+          }
+        ],
+        "title": "交流"
+      }
+    },
+    "negotiation": [],
     "next_deadline": {
       "kind": "negotiation_expiry",
       "at": "2026-12-10T02:00:00Z"
     },
     "payment": null,
     "private_draft": {
-      "start_at": "2026-12-10T02:00:00Z",
-      "end_at": "2026-12-10T03:00:00Z",
-      "title": "产品设计作品集评审",
-      "details": "讨论约定主题",
-      "hourly_rate_cents": 6000,
-      "meeting_mode": "online",
-      "location": null,
-      "attachment_file_ids": [],
       "attachments": [],
+      "details": "讨论约定主题",
       "duration_minutes": 60,
+      "end_at": "2026-12-10T11:00:00+08:00",
+      "hourly_rate_cents": 6000,
+      "location": null,
+      "meeting_mode": "online",
+      "start_at": "2026-12-10T10:00:00+08:00",
+      "title": "产品设计作品集评审",
       "total_price_cents": 6000
     },
-    "role": "buyer",
-    "seller": {
-      "user_id": 2,
-      "handle": "",
-      "nickname": "",
-      "avatar": null
+    "remaining_proposals": {
+      "buyer": 3,
+      "seller": 3
     },
-    "server_time": "2026-12-08T02:00:00Z",
-    "status": "negotiating",
-    "timeline": [
-      {
-        "kind": "version_published",
-        "actor": "broker",
-        "at": "2026-12-08T02:00:00Z",
-        "version_no": 1
-      }
-    ],
+    "role": "buyer",
+    "server_time": "2026-12-08T10:00:00+08:00",
+    "stale_draft": false,
+    "status": "draft",
+    "today": "2026-12-08 周二",
     "waiting_for": [
       "buyer",
       "seller"

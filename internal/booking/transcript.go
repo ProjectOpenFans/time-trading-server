@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -29,6 +30,14 @@ func (s *Service) Transcript(ctx context.Context, actor, id int64) ([]BrokerMess
 	if err != nil {
 		return nil, err
 	}
+	messages, err := ReadBrokerMessages(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return messages, tx.Commit()
+}
+
+func ReadBrokerMessages(ctx context.Context, tx *sql.Tx, id int64) ([]BrokerMessage, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT round_no,side,said_at,summary,message FROM booking_broker_messages WHERE booking_id=? ORDER BY round_no,side`, id)
 	if err != nil {
 		return nil, err
@@ -47,5 +56,15 @@ func (s *Service) Transcript(ctx context.Context, actor, id int64) ([]BrokerMess
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return messages, tx.Commit()
+	return messages, nil
+}
+
+func ReadNegotiatedSeller(ctx context.Context, tx *sql.Tx, d Detail) (SellerBrief, error) {
+	var brief SellerBrief
+	var prefs []byte
+	err := tx.QueryRowContext(ctx, "SELECT original_seller_rate,CASE WHEN seller_id=? THEN original_seller_preferences ELSE '[]' END FROM bookings WHERE id=?", d.RoleUserID(), d.ID).Scan(&brief.Rate, &prefs)
+	if err == nil {
+		err = json.Unmarshal(prefs, &brief.Preferences)
+	}
+	return brief, err
 }

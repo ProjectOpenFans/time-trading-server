@@ -20,6 +20,8 @@ type replyState struct {
 	version          string
 	selected         []selectedFile
 	booking          *booking.Detail
+	roomDraft        booking.RoomDraft
+	roomFacts        map[string]any
 	service          *Service
 	at               time.Time
 	viewer           Participant
@@ -43,6 +45,14 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 			return state, err
 		}
 		state.booking = &d
+		state.roomDraft, err = booking.ReadRoomDraft(ctx, tx, d)
+		if err != nil {
+			return state, err
+		}
+		state.roomFacts, err = roomFacts(ctx, tx, d, state.roomDraft, "message", d.Contract.CurrentVersionNo, at)
+		if err != nil {
+			return state, err
+		}
 	}
 	state.cards, err = s.pinnedCards(ctx, tx, scene, id, self, at)
 	if err != nil {
@@ -61,12 +71,12 @@ func (s *Service) readReplyState(ctx context.Context, tx *sql.Tx, actor Actor, i
 
 func (state replyState) check(ctx context.Context, tx *sql.Tx, actor Actor, id int64) error {
 	if state.booking != nil {
-		var revision, latest int64
-		err := tx.QueryRowContext(ctx, `SELECT revision,(SELECT max(id) FROM conversation_messages WHERE conversation_id=?) FROM bookings WHERE id=?`, id, state.booking.ID).Scan(&revision, &latest)
+		var revision, latest, draftRevision int64
+		err := tx.QueryRowContext(ctx, `SELECT revision,(SELECT max(id) FROM conversation_messages WHERE conversation_id=?1 AND event_version_no IS NULL),(SELECT draft_revision FROM booking_conversations WHERE conversation_id=?1) FROM bookings WHERE id=?2`, id, state.booking.ID).Scan(&revision, &latest, &draftRevision)
 		if err != nil {
 			return err
 		}
-		if revision != state.booking.Revision || latest != state.latestID {
+		if revision != state.booking.Revision || latest != state.latestID || draftRevision != state.roomDraft.Revision {
 			return ErrRetrySuperseded
 		}
 		return nil
@@ -123,12 +133,13 @@ func laterBuyerFields(ctx context.Context, tx *sql.Tx, id, inputID int64) (map[s
 }
 
 type historyEntry struct {
-	Action  json.RawMessage `json:"action_result,omitempty"`
-	Cards   json.RawMessage `json:"cards,omitempty"`
-	ID      int64           `json:"message_id"`
-	Text    string          `json:"text,omitempty"`
-	ReplyTo *int64          `json:"reply_to_id,omitempty"`
-	Update  json.RawMessage `json:"state_update,omitempty"`
+	EventVersion *int            `json:"event_version_no,omitempty"`
+	Action       json.RawMessage `json:"action_result,omitempty"`
+	Cards        json.RawMessage `json:"cards,omitempty"`
+	ID           int64           `json:"message_id"`
+	Text         string          `json:"text,omitempty"`
+	ReplyTo      *int64          `json:"reply_to_id,omitempty"`
+	Update       json.RawMessage `json:"state_update,omitempty"`
 }
 
 func (entry historyEntry) message() (json.RawMessage, error) {
@@ -137,7 +148,7 @@ func (entry historyEntry) message() (json.RawMessage, error) {
 		return nil, err
 	}
 	role := "user"
-	if entry.ReplyTo != nil {
+	if entry.ReplyTo != nil || entry.EventVersion != nil {
 		role = "assistant"
 	}
 	return json.Marshal(struct {
@@ -174,6 +185,44 @@ func editorSnapshotCard(card Card) (Card, error) {
 	}
 }
 
+func readTurnHistory(ctx context.Context, tx *sql.Tx, id, inputID int64, through *int64, includeCards bool) ([]json.RawMessage, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,event_version_no,state_update,CASE WHEN ? AND cards!='[]' THEN cards END,
+		CASE WHEN client_action_id IS NOT NULL AND state_update IS NULL THEN json_remove(cards->'$[0].data','$.after') END FROM conversation_messages
+		WHERE conversation_id=? AND id<>? AND (? IS NULL OR id<=?) AND (text!='' OR state_update IS NOT NULL OR client_action_id IS NOT NULL) ORDER BY id`, includeCards, id, inputID, through, through)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var history []json.RawMessage
+	for rows.Next() {
+		var entry historyEntry
+		var update, cards, action []byte
+		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &entry.EventVersion, &update, &cards, &action); err != nil {
+			return nil, err
+		}
+		entry.Cards = cards
+		entry.Action = action
+		if entry.Text != "" || len(cards) > 0 || len(action) > 0 {
+			message, err := entry.message()
+			if err != nil {
+				return nil, err
+			}
+			history = append(history, message)
+		}
+		if update != nil {
+			message, err := (historyEntry{ID: entry.ID, Update: update}).message()
+			if err != nil {
+				return nil, err
+			}
+			history = append(history, message)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return history, nil
+}
+
 func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID int64) (replyState, []json.RawMessage, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -192,38 +241,8 @@ func (s *Service) readReplyInputs(ctx context.Context, actor Actor, id, inputID 
 			return state, nil, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,text,reply_to_id,state_update,CASE WHEN ? AND cards!='[]' THEN cards END,
-		CASE WHEN client_action_id IS NOT NULL AND state_update IS NULL THEN json_remove(cards->'$[0].data','$.after') END FROM conversation_messages
-		WHERE conversation_id=? AND id<>? AND (text!='' OR state_update IS NOT NULL OR client_action_id IS NOT NULL) ORDER BY id`, state.booking != nil, id, inputID)
+	history, err := readTurnHistory(ctx, tx, id, inputID, nil, state.booking != nil)
 	if err != nil {
-		return state, nil, err
-	}
-	defer rows.Close()
-	var history []json.RawMessage
-	for rows.Next() {
-		var entry historyEntry
-		var update, cards, action []byte
-		if err := rows.Scan(&entry.ID, &entry.Text, &entry.ReplyTo, &update, &cards, &action); err != nil {
-			return state, nil, err
-		}
-		entry.Cards = cards
-		entry.Action = action
-		if entry.Text != "" || len(cards) > 0 || len(action) > 0 {
-			message, err := entry.message()
-			if err != nil {
-				return state, nil, err
-			}
-			history = append(history, message)
-		}
-		if update != nil {
-			message, err := (historyEntry{ID: entry.ID, Update: update}).message()
-			if err != nil {
-				return state, nil, err
-			}
-			history = append(history, message)
-		}
-	}
-	if err := rows.Err(); err != nil {
 		return state, nil, err
 	}
 	if state.booking != nil {

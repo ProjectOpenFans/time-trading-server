@@ -83,6 +83,7 @@ type application struct {
 	files        *files.Service
 	scoring      *discovery.Worker
 	negotiations *a2a.Worker
+	rooms        *conversation.Service
 }
 
 func newHandler(ctx context.Context, db *sql.DB, secureCookie, apiConsole bool, store *files.COS) (*application, error) {
@@ -143,7 +144,7 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 		}
 	}
 	httpapi.RegisterInspirations(router, accounts, inspiration.New(profiles, calendars, sceneClient))
-	return &application{Handler: router, files: uploads, scoring: scoring, negotiations: a2a.NewWorker(db, runtime, bookings)}, nil
+	return &application{Handler: router, files: uploads, scoring: scoring, rooms: conversations, negotiations: a2a.NewWorker(db, runtime, bookings)}, nil
 }
 
 func configuredCOS() (*files.COS, error) {
@@ -189,6 +190,9 @@ func serve(ctx context.Context, addr string, db *sql.DB, secureCookie, apiConsol
 	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { handler.negotiations.Run(cleanupCtx) })
+	if strings.TrimSpace(os.Getenv("LLM_API_KEY")) != "" {
+		workers.Go(func() { handler.rooms.RunRoomReports(cleanupCtx) })
+	}
 	if handler.scoring != nil {
 		workers.Go(func() { handler.scoring.Run(cleanupCtx) })
 	}

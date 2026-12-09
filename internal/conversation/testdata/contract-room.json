@@ -1,0 +1,3380 @@
+{
+  "criteria": [
+    "不复述卡片上已有的条款，只说变了什么、和用户要的差在哪。",
+    "建议选一边：接受，或者改哪一项、改成多少，并且带一个指着谈判记录或版本变化的理由。",
+    "钱的方向不说反：买家付钱，价格越低越好；卖家收钱，越高越好。",
+    "状态不说错：成为最终版之前不说「谈成了」；替用户触发的动作不说「已接受」「已发出」。",
+    "用户的修改落在对的那一项上，只动提到的；用户是在问的时候不动合同。",
+    "改时间不替用户挑；没给具体数的降价，先给一个建议的数和理由，等用户同意再改。",
+    "建议的数不越过用户的底线；正好到线上就直说。",
+    "卖家视角不串：可交易的时间是用户自己的，不是对方的；成为最终版后是等对方付款，不会让卖家去付款。"
+  ],
+  "expect_all": {
+    "has": [
+      "reply"
+    ],
+    "excludes": {
+      "reply": [
+        "buyer",
+        "seller",
+        "draft",
+        "pending",
+        "hourly_rate"
+      ]
+    }
+  },
+  "samples": [
+    {
+      "name": "买家｜第 1 版谈出来了",
+      "input": {
+        "event": "first_version",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ]
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "¥100"
+          ]
+        },
+        "excludes": {
+          "reply": [
+            "谈成了",
+            "成交了",
+            "没越线",
+            "定下来了",
+            "现在定的",
+            "你已经答应",
+            "你答应过"
+          ]
+        },
+        "max_chars": {
+          "reply": 170
+        }
+      }
+    },
+    {
+      "name": "卖家｜第 1 版谈出来了",
+      "input": {
+        "event": "first_version",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ]
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "汤姆"
+          ]
+        },
+        "excludes": {
+          "reply": [
+            "谈成了",
+            "成交了",
+            "定下来了",
+            "现在定的",
+            "你点头",
+            "你最后也松",
+            "你松了口",
+            "他周六 16",
+            "汤姆周六 16",
+            "他周六16",
+            "汤姆周六16",
+            "你已经答应",
+            "你答应过"
+          ]
+        },
+        "max_chars": {
+          "reply": 190
+        }
+      }
+    },
+    {
+      "name": "买家｜改价格和时间（设计稿原句）",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "价格压到1000，时间改到下午4点开始"
+      },
+      "expect": {
+        "equals": {
+          "changes.hourly_rate_cents": 100000,
+          "changes.start_at": "2026-11-28T16:00:00+08:00",
+          "changes.end_at": "2026-11-28T19:00:00+08:00"
+        },
+        "lacks": [
+          "action",
+          "changes.total_price_cents",
+          "changes.duration_minutes"
+        ]
+      }
+    },
+    {
+      "name": "买家｜时间说得含糊",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "12点太早了，我想下午晚一点"
+      },
+      "expect": {
+        "equals": {
+          "open_time_picker": true
+        },
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "excludes": {
+          "reply": [
+            "上限"
+          ]
+        }
+      }
+    },
+    {
+      "name": "买家｜想要的时间对方没空",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "改到周日下午两点"
+      },
+      "expect": {
+        "equals": {
+          "open_time_picker": true
+        },
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "买家｜对方发来第 3 版",
+      "input": {
+        "event": "new_version",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 3,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 105000,
+          "total_price_cents": 315000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆1号门",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。门票各自购买。",
+          "attachments": [
+            "导览路线.pdf"
+          ],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        }
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "1,050",
+            "门票",
+            "路线"
+          ]
+        },
+        "excludes": {
+          "reply": [
+            "谈成了"
+          ]
+        },
+        "max_chars": {
+          "reply": 180
+        }
+      }
+    },
+    {
+      "name": "买家｜问她会不会接",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 3,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 105000,
+          "total_price_cents": 315000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆1号门",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。门票各自购买。",
+          "attachments": [
+            "导览路线.pdf"
+          ],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "我再压到1000她会接吗"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "买家｜没说压到多少",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "还是有点贵，再便宜点"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "¥"
+          ]
+        }
+      }
+    },
+    {
+      "name": "买家｜改地点、详情和时长",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "地点写清楚是1号门，详情加一句门票我来买，时长改成两小时"
+      },
+      "expect": {
+        "equals": {
+          "changes.duration_minutes": 120,
+          "changes.end_at": "2026-11-28T14:00:00+08:00"
+        },
+        "has": [
+          "changes.location",
+          "changes.details"
+        ],
+        "includes": {
+          "changes.location": [
+            "号门"
+          ],
+          "changes.details": [
+            "门票",
+            "莫奈"
+          ]
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.total_price_cents"
+        ]
+      }
+    },
+    {
+      "name": "买家｜改总价",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "总价控制在3000"
+      },
+      "expect": {
+        "equals": {
+          "changes.total_price_cents": 300000
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.duration_minutes",
+          "changes.start_at"
+        ]
+      }
+    },
+    {
+      "name": "买家｜改成线上",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "改成线上吧"
+      },
+      "expect": {
+        "equals": {
+          "changes.meeting_mode": "online",
+          "changes.location": ""
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.start_at"
+        ]
+      }
+    },
+    {
+      "name": "买家｜接受",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 3,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 105000,
+          "total_price_cents": 315000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆1号门",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。门票各自购买。",
+          "attachments": [
+            "导览路线.pdf"
+          ],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "行，那就接受"
+      },
+      "expect": {
+        "equals": {
+          "action": "accept"
+        },
+        "lacks": [
+          "changes"
+        ],
+        "excludes": {
+          "reply": [
+            "已接受",
+            "已付款",
+            "接受了。"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        }
+      }
+    },
+    {
+      "name": "买家｜有未发出的改动，说发出去",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "draft",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "me",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "就这样，发出去"
+      },
+      "expect": {
+        "equals": {
+          "action": "send"
+        },
+        "lacks": [
+          "changes"
+        ],
+        "excludes": {
+          "reply": [
+            "已发出",
+            "已经发出",
+            "发出去了",
+            "发出了"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        }
+      }
+    },
+    {
+      "name": "买家｜等对方回应时想接受",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "waiting",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "me",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "那我接受吧"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "买家｜想加附件",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "帮我把展览的平面图加到附件里"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "附件"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        },
+        "excludes": {
+          "reply": [
+            "上限",
+            "1,100"
+          ]
+        }
+      }
+    },
+    {
+      "name": "买家｜越过自己的底线",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "时价改成1300吧，我想快点定下来"
+      },
+      "expect": {
+        "equals": {
+          "changes.hourly_rate_cents": 130000
+        },
+        "lacks": [
+          "action",
+          "changes.start_at",
+          "changes.total_price_cents"
+        ]
+      }
+    },
+    {
+      "name": "买家｜最终版后还想改",
+      "input": {
+        "event": "message",
+        "role": "buyer",
+        "status": "final",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 3,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 105000,
+          "total_price_cents": 315000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆1号门",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。门票各自购买。",
+          "attachments": [
+            "导览路线.pdf"
+          ],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "安娜",
+          "initial_hourly_rate_cents": 120000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 100000,
+          "request": "陪我看莫奈展，周六下午，3小时，线下在浦东美术馆",
+          "notes": [
+            "最多到¥1,100/时。周六去不了就不约了。"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "mine",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "theirs",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "mine",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "theirs",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "mine",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 100000,
+          "total_price_cents": 300000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "时间能不能再往后挪一小时"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "卖家｜对方发来第 2 版，压了价加了时长",
+      "input": {
+        "event": "new_version",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-12-01 周二",
+        "contract": {
+          "version_no": 2,
+          "title": "周日上午篮球陪练，纠正投篮姿势",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 32000,
+          "total_price_cents": 96000,
+          "start_at": "2026-12-06T09:00:00+08:00",
+          "end_at": "2026-12-06T12:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，徐汇滨江篮球场",
+          "details": "陪我练两小时投篮和运球，我是初学者，想纠正投篮姿势。场地费AA。",
+          "attachments": [],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "小周",
+          "initial_hourly_rate_cents": 30000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 38000,
+          "notes": [
+            "周末优先",
+            "低于¥300的单不用叫我",
+            "只接上海市内"
+          ]
+        },
+        "previous": {
+          "version_no": 1,
+          "title": "周日上午篮球陪练，纠正投篮姿势",
+          "duration_minutes": 120,
+          "hourly_rate_cents": 35000,
+          "total_price_cents": 70000,
+          "start_at": "2026-12-06T10:00:00+08:00",
+          "end_at": "2026-12-06T12:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，徐汇滨江篮球场",
+          "details": "陪我练两小时投篮和运球，我是初学者，想纠正投篮姿势。",
+          "attachments": []
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "想约周日上午两小时，时价¥300。"
+          },
+          {
+            "by": "mine",
+            "text": "周日10点到12点可以，时价¥380。"
+          },
+          {
+            "by": "theirs",
+            "text": "学生预算有限，希望¥340。"
+          },
+          {
+            "by": "mine",
+            "text": "¥350，场地在徐汇滨江。"
+          },
+          {
+            "by": "theirs",
+            "text": "同意。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-12-06T08:00:00+08:00",
+            "end_at": "2026-12-06T20:00:00+08:00"
+          },
+          {
+            "start_at": "2026-12-05T08:00:00+08:00",
+            "end_at": "2026-12-05T20:00:00+08:00"
+          }
+        ]
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "350",
+            "320",
+            "场地"
+          ]
+        },
+        "excludes": {
+          "reply": [
+            "谈成了",
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24"
+          ]
+        },
+        "max_chars": {
+          "reply": 180
+        }
+      }
+    },
+    {
+      "name": "卖家｜对方发来第 2 版，压价还加了要求",
+      "input": {
+        "event": "new_version",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 105000,
+          "total_price_cents": 315000,
+          "start_at": "2026-11-28T16:00:00+08:00",
+          "end_at": "2026-11-28T19:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。讲解提纲请提前一天发我。",
+          "attachments": [],
+          "proposed_by": "counterparty",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        }
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "1,050",
+            "提纲"
+          ]
+        },
+        "excludes": {
+          "reply": [
+            "谈成了",
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24"
+          ]
+        },
+        "max_chars": {
+          "reply": 180
+        }
+      }
+    },
+    {
+      "name": "卖家｜提价",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "时价提到1150"
+      },
+      "expect": {
+        "equals": {
+          "changes.hourly_rate_cents": 115000
+        },
+        "lacks": [
+          "action",
+          "changes.total_price_cents",
+          "changes.duration_minutes",
+          "changes.start_at"
+        ],
+        "max_chars": {
+          "reply": 90
+        }
+      }
+    },
+    {
+      "name": "卖家｜改到自己开着的时间",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "改到周六下午4点开始"
+      },
+      "expect": {
+        "equals": {
+          "changes.start_at": "2026-11-28T16:00:00+08:00",
+          "changes.end_at": "2026-11-28T19:00:00+08:00"
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.duration_minutes"
+        ],
+        "excludes": {
+          "open_time_picker": [
+            "true"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜改到自己日历上没开的时间",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "改到周日下午两点"
+      },
+      "expect": {
+        "equals": {
+          "changes.start_at": "2026-11-29T14:00:00+08:00",
+          "changes.end_at": "2026-11-29T17:00:00+08:00"
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.duration_minutes"
+        ],
+        "excludes": {
+          "open_time_picker": [
+            "true"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜时间说得含糊",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "12点太早了，想晚一点"
+      },
+      "expect": {
+        "equals": {
+          "open_time_picker": true
+        },
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "excludes": {
+          "reply": [
+            "他周六",
+            "汤姆周六",
+            "他有空",
+            "汤姆有空"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜问他会不会接",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "我提到1150他会接吗"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "卖家｜没说加到多少",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "有点低了，再加点"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "¥"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜降到自己底线以下",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "时价降到950吧，我想快点定下来"
+      },
+      "expect": {
+        "equals": {
+          "changes.hourly_rate_cents": 95000
+        },
+        "lacks": [
+          "action",
+          "changes.start_at",
+          "changes.total_price_cents"
+        ],
+        "includes": {
+          "reply": [
+            "1,000"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜改地点、详情和时长",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "地点改成西岸美术馆，详情加一句讲解资料我来准备，时长改成两小时"
+      },
+      "expect": {
+        "equals": {
+          "changes.duration_minutes": 120,
+          "changes.end_at": "2026-11-28T14:00:00+08:00"
+        },
+        "includes": {
+          "changes.location": [
+            "西岸美术馆"
+          ],
+          "changes.details": [
+            "讲解资料",
+            "莫奈"
+          ]
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.total_price_cents"
+        ]
+      }
+    },
+    {
+      "name": "卖家｜改总价",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "总价要到3600"
+      },
+      "expect": {
+        "equals": {
+          "changes.total_price_cents": 360000
+        },
+        "lacks": [
+          "action",
+          "changes.hourly_rate_cents",
+          "changes.duration_minutes",
+          "changes.start_at"
+        ]
+      }
+    },
+    {
+      "name": "卖家｜接受第 1 版（对方还没接受）",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "行，接受"
+      },
+      "expect": {
+        "equals": {
+          "action": "accept"
+        },
+        "lacks": [
+          "changes"
+        ],
+        "excludes": {
+          "reply": [
+            "已接受",
+            "已付款",
+            "已发出",
+            "已经发出",
+            "发出去了",
+            "谈成了",
+            "成交了",
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24",
+            "定下来",
+            "24 小时"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        }
+      }
+    },
+    {
+      "name": "卖家｜对方已接受，自己接受就成交",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-12-01 周二",
+        "contract": {
+          "version_no": 1,
+          "title": "聊一小时从后端转大模型方向",
+          "duration_minutes": 60,
+          "hourly_rate_cents": 85000,
+          "total_price_cents": 85000,
+          "start_at": "2026-12-03T21:00:00+08:00",
+          "end_at": "2026-12-03T22:00:00+08:00",
+          "meeting_mode": "online",
+          "location": "",
+          "details": "我做了4年后端，想转大模型方向，想请你看看我的学习路线和该补哪些项目。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "阿哲",
+          "initial_hourly_rate_cents": 80000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 90000,
+          "notes": [
+            "只接线上的单",
+            "至少提前一天约我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "想约工作日晚上线上一小时，时价¥800。"
+          },
+          {
+            "by": "mine",
+            "text": "周四晚上9点可以，时价¥900。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议¥850。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥850。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-12-03T21:00:00+08:00",
+            "end_at": "2026-12-03T23:00:00+08:00"
+          },
+          {
+            "start_at": "2026-12-02T21:00:00+08:00",
+            "end_at": "2026-12-02T23:00:00+08:00"
+          },
+          {
+            "start_at": "2026-12-06T14:00:00+08:00",
+            "end_at": "2026-12-06T18:00:00+08:00"
+          }
+        ],
+        "message": "那就接受吧"
+      },
+      "expect": {
+        "equals": {
+          "action": "accept"
+        },
+        "lacks": [
+          "changes"
+        ],
+        "excludes": {
+          "reply": [
+            "已接受",
+            "已付款",
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        }
+      }
+    },
+    {
+      "name": "卖家｜对方已接受后问能不能提价",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-12-01 周二",
+        "contract": {
+          "version_no": 1,
+          "title": "聊一小时从后端转大模型方向",
+          "duration_minutes": 60,
+          "hourly_rate_cents": 85000,
+          "total_price_cents": 85000,
+          "start_at": "2026-12-03T21:00:00+08:00",
+          "end_at": "2026-12-03T22:00:00+08:00",
+          "meeting_mode": "online",
+          "location": "",
+          "details": "我做了4年后端，想转大模型方向，想请你看看我的学习路线和该补哪些项目。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "阿哲",
+          "initial_hourly_rate_cents": 80000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 90000,
+          "notes": [
+            "只接线上的单",
+            "至少提前一天约我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "想约工作日晚上线上一小时，时价¥800。"
+          },
+          {
+            "by": "mine",
+            "text": "周四晚上9点可以，时价¥900。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议¥850。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥850。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-12-03T21:00:00+08:00",
+            "end_at": "2026-12-03T23:00:00+08:00"
+          },
+          {
+            "start_at": "2026-12-02T21:00:00+08:00",
+            "end_at": "2026-12-02T23:00:00+08:00"
+          },
+          {
+            "start_at": "2026-12-06T14:00:00+08:00",
+            "end_at": "2026-12-06T18:00:00+08:00"
+          }
+        ],
+        "message": "能不能提到900"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "excludes": {
+          "reply": [
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜有未发出的改动，说发出去",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "draft",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 115000,
+          "total_price_cents": 345000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "me",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "就这样，发出去"
+      },
+      "expect": {
+        "equals": {
+          "action": "send"
+        },
+        "lacks": [
+          "changes"
+        ],
+        "excludes": {
+          "reply": [
+            "已发出",
+            "已经发出",
+            "发出去了",
+            "发出了"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        }
+      }
+    },
+    {
+      "name": "卖家｜等对方回应时想接受",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "waiting",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 115000,
+          "total_price_cents": 345000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "me",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "那我接受吧"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "卖家｜最终版后还想改",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "final",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 2,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 115000,
+          "total_price_cents": 345000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "me",
+          "counterparty_accepted": true
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "previous": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": []
+        },
+        "message": "时间能不能再往后挪一小时"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "excludes": {
+          "reply": [
+            "你付款",
+            "记得付款",
+            "尽快付款",
+            "去付款",
+            "按时付款",
+            "你需要在 24",
+            "你要在 24"
+          ]
+        }
+      }
+    },
+    {
+      "name": "卖家｜想加附件",
+      "input": {
+        "event": "message",
+        "role": "seller",
+        "status": "pending_me",
+        "today": "2026-11-26 周四",
+        "contract": {
+          "version_no": 1,
+          "title": "陪我看莫奈展，讲2到3幅重点作品",
+          "duration_minutes": 180,
+          "hourly_rate_cents": 110000,
+          "total_price_cents": 330000,
+          "start_at": "2026-11-28T12:00:00+08:00",
+          "end_at": "2026-11-28T15:00:00+08:00",
+          "meeting_mode": "offline",
+          "location": "上海，浦东美术馆",
+          "details": "陪我看浦东美术馆的莫奈展，挑2到3幅重点作品讲透。我完全外行，只看过几篇科普。希望看懂印象派的光是怎么回事，知道哪几幅值得多停一会儿。",
+          "attachments": [],
+          "proposed_by": "brokers",
+          "counterparty_accepted": false
+        },
+        "counterparty": {
+          "nickname": "汤姆",
+          "initial_hourly_rate_cents": 100000
+        },
+        "mine": {
+          "initial_hourly_rate_cents": 120000,
+          "notes": [
+            "多接陪看展的单",
+            "低于¥1,000的单不用叫我"
+          ]
+        },
+        "negotiation": [
+          {
+            "by": "theirs",
+            "text": "提出周六下午，3小时，时价¥1,000。"
+          },
+          {
+            "by": "mine",
+            "text": "周六12点到15点可以，时价报¥1,200。"
+          },
+          {
+            "by": "theirs",
+            "text": "接受12点开始，希望时价降到¥1,050。"
+          },
+          {
+            "by": "mine",
+            "text": "线下讲解要提前备课，最低¥1,150。"
+          },
+          {
+            "by": "theirs",
+            "text": "提议各让一步，¥1,100。"
+          },
+          {
+            "by": "mine",
+            "text": "同意¥1,100，地点定在浦东美术馆。"
+          }
+        ],
+        "available_slots": [
+          {
+            "start_at": "2026-11-28T12:00:00+08:00",
+            "end_at": "2026-11-28T15:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-28T16:00:00+08:00",
+            "end_at": "2026-11-28T22:00:00+08:00"
+          },
+          {
+            "start_at": "2026-11-29T08:00:00+08:00",
+            "end_at": "2026-11-29T12:00:00+08:00"
+          }
+        ],
+        "message": "帮我把讲解提纲加到附件里"
+      },
+      "expect": {
+        "lacks": [
+          "changes",
+          "action"
+        ],
+        "includes": {
+          "reply": [
+            "附件"
+          ]
+        },
+        "max_chars": {
+          "reply": 80
+        },
+        "excludes": {
+          "reply": [
+            "1,000",
+            "1,100"
+          ]
+        }
+      }
+    }
+  ]
+}

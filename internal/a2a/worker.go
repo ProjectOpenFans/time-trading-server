@@ -34,6 +34,7 @@ func NewWorker(db *sql.DB, runtime *agent.Runtime, bookings *booking.Service) *W
 }
 
 type job struct {
+	sellerBrief       booking.SellerBrief
 	id, buyer, seller int64
 	dialogue          json.RawMessage
 	attempts          int
@@ -106,7 +107,7 @@ func (w *Worker) agree(ctx context.Context, j job, c Contract, turns []Turn) ([]
 			changed = slots
 			return nil
 		}
-		_, err = w.bookings.CreateAgreement(ctx, conn, j.buyer, booking.Agreement{BuyRequestID: j.id, SellerID: j.seller, VersionInput: c.versionInput(), Transcript: publicMessages(turns)}, now)
+		_, err = w.bookings.CreateAgreement(ctx, conn, j.buyer, booking.Agreement{BuyRequestID: j.id, SellerID: j.seller, VersionInput: c.versionInput(), SellerBrief: j.sellerBrief, Transcript: publicMessages(turns)}, now)
 		if err != nil || !j.open {
 			return err
 		}

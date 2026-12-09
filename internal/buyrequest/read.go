@@ -206,3 +206,25 @@ func (s *Service) List(ctx context.Context, owner Owner, filter ListFilter) (Lis
 func PublishedInTx(ctx context.Context, tx *sql.Tx, buyer, id int64) (BuyRequest, error) {
 	return readRequest(ctx, tx, tx.QueryRowContext(ctx, "SELECT "+columns+requestFrom+"id=? AND buyer_id=? AND published_at IS NOT NULL", id, buyer))
 }
+
+func PublishedPrice(ctx context.Context, tx *sql.Tx, id int64) (Pricing, error) {
+	var price Pricing
+	err := tx.QueryRowContext(ctx, "SELECT r.hourly_rate_cents,r.duration_minutes,r.expected_total_price_cents FROM buy_requests r JOIN buy_request_publications p ON p.buy_request_id=r.id WHERE r.id=?", id).Scan(&price.HourlyRateCents, &price.DurationMinutes, &price.ExpectedTotalPriceCents)
+	return price, err
+}
+
+type OrderMessage struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+}
+
+func PublishedDialogue(ctx context.Context, tx *sql.Tx, buyer, id int64) ([]OrderMessage, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, "SELECT p.order_dialogue FROM buy_request_publications p JOIN buy_requests r ON p.buy_request_id=r.id WHERE r.id=? AND r.buyer_id=?", id, buyer).Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	var messages []OrderMessage
+	err = json.Unmarshal(raw, &messages)
+	return messages, err
+}

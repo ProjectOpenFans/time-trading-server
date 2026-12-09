@@ -1,3 +1,4 @@
+import {roomDraftPanel} from "./room-draft.js";
 import {bookingStages} from "./booking.js";
 import {parseLLMJSON} from "./llm.js";
 
@@ -10,22 +11,24 @@ function element(tag, text) {
   return node;
 }
 
-async function request(path, signal, body) {
+async function request(path, signal, body, method = "PUT") {
   const options = {signal, credentials: "same-origin"};
-  if (body) Object.assign(options, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (body) Object.assign(options, {method, headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const response = await fetch(path, options);
   const data = parseLLMJSON(await response.text());
   if (!response.ok) throw Object.assign(new Error(data.message), {status: response.status});
   return data;
 }
 
-export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion) {
+export function openTradeRoom(root, detail, navigate, onBooking) {
   const conversation = detail.conversation;
   const discussion = conversation.scene === "discussion";
   const id = numberText(conversation.id);
   const path = "/api/conversations/" + id;
   const abort = new AbortController();
-  const inputs = new Map();
+  const bookingPath="/api/bookings/"+numberText(conversation.booking_id);
+  const draftRoot=element("section");
+  const panel=discussion ? null : roomDraftPanel(draftRoot,bookingPath,(p,b,m)=>request(p,abort.signal,b,m),refreshBooking,id=>navigate("open",id));
   let cursor = "0";
   let oldest;
   let acknowledged = BigInt(numberText(detail.self_last_read_message_id ?? 0));
@@ -34,6 +37,9 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
   let polling = false;
   let timer;
   let lastBooking = "";
+  let bookingDetail;
+  let draftKey = "";
+  const presented = new Set();
   let last;
   let state = conversation;
   const status = element("p");
@@ -51,13 +57,21 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
   send.onclick = () => navigate("send", id);
   retry.onclick = () => navigate("retry", id, numberText(last.id));
   openBooking.onclick = () => navigate("booking", numberText(conversation.booking_id));
-  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, transcript, older, history, error);
+  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, transcript, draftRoot, older, history, error);
 
   function controls() {
     send.hidden = state.read_only;
     retry.hidden = discussion || state.read_only || !last?.client_message_id || numberText(last.sender_participant_id) !== numberText(detail.self_participant_id);
-    for (const button of history.querySelectorAll("[data-draft-suggestion]")) {
-      button.hidden = state.read_only || state.booking_status !== "negotiating";
+    for (const button of history.querySelectorAll("[data-room-action]")) {
+      button.disabled = state.read_only || !bookingDetail || bookingDetail.status !== "negotiating" ||
+        button.dataset.version !== String(bookingDetail.contract.current_version_no) ||
+        Boolean(button.dataset.revision && button.dataset.revision !== numberText(bookingDetail.revision));
+    }
+    for (const title of history.querySelectorAll("[data-report-version]")) {
+      const version = title.dataset.reportVersion;
+      const historical = bookingDetail && version !== String(bookingDetail.contract.current_version_no);
+      const closed = bookingDetail && bookingDetail.status !== "negotiating";
+      title.textContent = "第 " + version + " 版" + (historical ? "（历史版本）" : closed ? "（签署前的记录）" : "") + " · ";
     }
     status.textContent = "交易 #" + numberText(state.booking_id) + " · " + (bookingStages[state.booking_status] ?? state.booking_status) + (state.read_only ? " · 已归档" : "")
       + (state.chat_closes_at ? " · 聊天截止 " + new Date(state.chat_closes_at).toLocaleString("zh-CN") : "");
@@ -93,10 +107,31 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
     const article = element("article");
     const own = numberText(m.sender_participant_id) === numberText(detail.self_participant_id);
     article.append(element("strong", own ? "我" : discussion ? "对方" : "经纪人"), element("p", m.text));
-    if (m.client_message_id) inputs.set(numberText(m.id), m.client_message_id);
     for (const card of m.cards) {
-      if (!discussion && card.type === "contract_draft_patch") {
-        showSuggestion(article, id, () => inputs.get(numberText(m.reply_to_id)), card.data, refreshBooking);
+      if (!panel) continue;
+      if (card.type === "contract_draft_patch") {
+        article.append(element("small","已保存的私有改动 · 基于第 "+card.data.base_version_no+" 版"),element("pre",JSON.stringify(card.data.changes,null,2)));
+      } else if (card.type === "contract_version") {
+        const title = element("strong");
+        title.dataset.reportVersion = String(card.data.version_no);
+        article.prepend(title);
+        const terms = card.data.terms;
+        if (terms) {
+          const at = date => new Date(date).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai", hour12:false});
+          const price = cents => (cents / 100).toLocaleString("zh-CN", {maximumFractionDigits:2});
+          article.append(element("b", terms.title), element("p", at(terms.start_at) + " 至 " + at(terms.end_at)),
+            element("p", (terms.meeting_mode === "online" ? "线上" : terms.location) + " · " + terms.duration_minutes + " 分钟 · ¥" +
+              price(terms.hourly_rate_cents) + "/时 · 合计 ¥" + price(terms.total_price_cents)));
+        }
+      } else if (card.type === "contract_time_picker" || card.type === "contract_payment_confirmation") {
+        const payment = card.type === "contract_payment_confirmation";
+        const btn=element("button",payment ? "接受并付款" : "打开时间轴");
+        btn.type="button";
+        btn.dataset.roomAction = payment ? "payment" : "time";
+        btn.dataset.version = String(card.data.version_no ?? card.data.base_version_no);
+        if (payment) btn.dataset.revision=numberText(card.data.expected_revision);
+        btn.onclick=async()=>{ try { await (payment ? panel.pay(card.data) : panel.chooseTime(card.data.date)); } catch(e) {error.textContent=e.message;} };
+        article.append(btn);
       }
     }
     article.dataset.message = numberText(m.id);
@@ -110,7 +145,7 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
       history.append(renderMessage(m));
       cursor = numberText(m.id);
       oldest ??= cursor;
-      last = m;
+      if (discussion || m.client_message_id || m.reply_to_id || m.client_action_id) last = m;
     }
     controls();
   }
@@ -132,11 +167,42 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
   };
 
   async function refreshBooking() {
-    const data = await request("/api/bookings/" + numberText(state.booking_id), abort.signal);
+    const data = await request(bookingPath, abort.signal);
     if (abort.signal.aborted || document.hidden) return;
+    if (bookingDetail && idValue(data.booking.revision) < idValue(bookingDetail.revision)) return bookingDetail;
+    bookingDetail = data.booking;
     onBooking(data.booking);
     lastBooking = numberText(data.booking.revision) + "/" + data.booking.status;
+    await refreshDraft();
+    controls();
     return data.booking;
+  }
+
+  async function refreshDraft() {
+    if (!panel || !bookingDetail) return;
+    const b = bookingDetail;
+    const {draft} = await request(bookingPath + "/negotiation-draft", abort.signal);
+    if (abort.signal.aborted || b !== bookingDetail) return;
+    const key = [numberText(b.revision), numberText(draft.revision), draft.base_version_no, draft.stale].join("/");
+    if (key === draftKey) return;
+    draftKey = key;
+    panel.display(b, draft);
+  }
+
+  async function presentReply(message) {
+    const key = numberText(message.id);
+    if (!panel || presented.has(key)) return;
+    const card = message.cards.find(c => ["contract_time_picker", "contract_payment_confirmation"].includes(c.type));
+    if (!card) return;
+    presented.add(key);
+    try {
+      const b = await refreshBooking();
+      if (!b || abort.signal.aborted || b.status !== "negotiating" || b.contract.current_version_no !== (card.data.version_no ?? card.data.base_version_no)) return;
+      if (card.type === "contract_time_picker") await panel.chooseTime(card.data.date);
+      else panel.pay(card.data);
+    } catch (e) {
+      if (!abort.signal.aborted) error.textContent = e.message;
+    }
   }
 
   async function poll() {
@@ -153,6 +219,8 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
         const version = numberText(state.booking_revision) + "/" + state.booking_status;
         if (lastBooking !== version) {
           await refreshBooking();
+        } else if (panel && state.booking_status === "negotiating") {
+          await refreshDraft();
         }
         more = page.has_more;
       } while (more && !document.hidden);
@@ -196,5 +264,5 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("focus", poll);
   void poll();
-  return {id, poll, close};
+  return {id, poll, presentReply, editDraft:()=>panel?.focus(), close};
 }

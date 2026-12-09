@@ -68,21 +68,26 @@ func (c *Client) A2aNegotiation(ctx context.Context, input A2aNegotiationInput) 
 type BookingNegotiationInput = string
 
 type BookingNegotiationOutput struct {
+	Action  *string `json:"action,omitempty"`
 	Changes *struct {
-		AttachmentFileIds *[]string `json:"attachment_file_ids,omitempty"`
-		Details           *string   `json:"details,omitempty"`
-		EndAt             *string   `json:"end_at,omitempty"`
-		HourlyRateCents   *int64    `json:"hourly_rate_cents,omitempty"`
-		Location          *string   `json:"location,omitempty"`
-		MeetingMode       *string   `json:"meeting_mode,omitempty"`
-		StartAt           *string   `json:"start_at,omitempty"`
-		Title             *string   `json:"title,omitempty"`
+		Details         *string `json:"details,omitempty"`
+		DurationMinutes *int64  `json:"duration_minutes,omitempty"`
+		EndAt           *string `json:"end_at,omitempty"`
+		HourlyRateCents *int64  `json:"hourly_rate_cents,omitempty"`
+		Location        *string `json:"location,omitempty"`
+		MeetingMode     *string `json:"meeting_mode,omitempty"`
+		StartAt         *string `json:"start_at,omitempty"`
+		Title           *string `json:"title,omitempty"`
+		TotalPriceCents *int64  `json:"total_price_cents,omitempty"`
 	} `json:"changes,omitempty"`
-	Reply string `json:"reply"`
+	OpenTimePicker *bool   `json:"open_time_picker,omitempty"`
+	Reply          string  `json:"reply"`
+	RequestedDate  *string `json:"requested_date,omitempty"`
+	TotalPriceRule *string `json:"total_price_rule,omitempty"`
 }
 
 func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiationInput) (BookingNegotiationOutput, error) {
-	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "a7a7287be3548b69e7644f4d6262473708925974329ecdf2ba6abd9f089354ff", input)
+	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "c27f958465dd4dcb1c1c4478d25580b0047d37605561c7ea6a4504a3afac5ecd", input)
 }
 
 type BuyInspirationInput struct {

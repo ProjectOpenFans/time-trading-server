@@ -39,6 +39,7 @@ func (w *Worker) negotiate(ctx context.Context, j job) error {
 	if w.runtime == nil {
 		return llm.ErrNotConfigured
 	}
+	j.sellerBrief = booking.SellerBrief{Rate: c.Seller.Rate, Preferences: c.SellerPrivate.Preferences}
 	s := session{worker: w, job: j, subject: c, slots: c.Slots, histories: map[Side][]json.RawMessage{}, used: map[Side]int{}, said: map[Side]string{}}
 	side := Buyer
 	for range 2 * DefaultTurnsPerSide {

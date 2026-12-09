@@ -314,6 +314,8 @@ func writeConversationError(c *gin.Context, err error) {
 		writeBuyRequestError(c, err)
 	case errors.Is(err, conversation.ErrActionConflict):
 		writeError(c, http.StatusConflict, "action_id_conflict", "该操作 ID 已用于其他操作")
+	case errors.Is(err, booking.ErrDraftConflict), errors.Is(err, booking.ErrSlotUnavailable), errors.Is(err, booking.ErrBuyerCalendarConflict), errors.Is(err, booking.ErrSellerCalendarConflict):
+		writeBookingError(c, err)
 	case errors.Is(err, conversation.ErrReadOnly):
 		writeError(c, http.StatusConflict, "conversation_read_only", "这段会话已转为只读")
 	case errors.Is(err, conversation.ErrEditorVersion):

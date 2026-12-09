@@ -132,6 +132,8 @@ func writeBookingError(c *gin.Context, err error) {
 		writeError(c, http.StatusConflict, "buy_request_booking_limit", "委托的交易名额已满")
 	case errors.Is(err, booking.ErrOfferUnchanged):
 		writeError(c, http.StatusConflict, "offer_unchanged", "报价与当前条款相同")
+	case errors.Is(err, booking.ErrDraftConflict):
+		writeError(c, http.StatusConflict, "booking_draft_conflict", "私有草稿已更新，请核对最新草稿")
 	case errors.Is(err, booking.ErrSlotUnavailable):
 		writeError(c, http.StatusConflict, "slot_unavailable", "该时段不可预约")
 	case errors.Is(err, booking.ErrSellerCalendarConflict):
@@ -225,4 +227,53 @@ func (h bookingHandlers) sign(c *gin.Context) {
 	bookingDecision(func(ctx context.Context, actor, id, revision int64) (booking.Booking, error) {
 		return h.service.Sign(ctx, actor, id, revision, int(version))
 	})(c)
+}
+
+func (h bookingHandlers) roomDraft(c *gin.Context) {
+	id, ok := bookingID(c)
+	if !ok {
+		return
+	}
+	draft, err := h.service.RoomDraft(c.Request.Context(), c.MustGet(authenticatedUser).(auth.User).ID, id)
+	if err != nil {
+		writeBookingError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"draft": draft})
+}
+
+func (h bookingHandlers) editRoomDraft(c *gin.Context) {
+	id, ok := bookingID(c)
+	if !ok {
+		return
+	}
+	var edit booking.DraftEdit
+	if !decodeJSONBody(c.Request.Body, &edit) {
+		writeBookingError(c, booking.ErrInvalidRequest)
+		return
+	}
+	draft, err := h.service.EditRoomDraft(c.Request.Context(), c.MustGet(authenticatedUser).(auth.User).ID, id, edit)
+	if err != nil {
+		writeBookingError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"draft": draft})
+}
+
+func (h bookingHandlers) publishRoomDraft(c *gin.Context) {
+	id, ok := bookingID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		revisionField
+		DraftRevision *int64 `json:"expected_draft_revision"`
+	}
+	if !decodeJSONBody(c.Request.Body, &req) || req.DraftRevision == nil || *req.DraftRevision < 0 || req.Revision < 1 {
+		writeBookingError(c, booking.ErrInvalidRequest)
+		return
+	}
+	actor := c.MustGet(authenticatedUser).(auth.User).ID
+	b, err := h.service.PublishRoomDraft(c.Request.Context(), actor, id, req.Revision, *req.DraftRevision)
+	bookingResult(c, b, actor, http.StatusCreated, err)
 }
