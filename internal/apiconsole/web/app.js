@@ -4,7 +4,7 @@ import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
 import {clientID, sellerSaved, showConversation} from "./conversation.js";
 
-import {canApplySuggestion, draftContext, rebaseTerms, showBooking} from "./booking.js";
+import {canApplySuggestion, draftContext, rebaseTerms, showBooking, showTranscript} from "./booking.js";
 
 const form = document.getElementById("request-form");
 const controls = document.getElementById("controls");
@@ -39,6 +39,7 @@ const llmPath = "/api-console/llm/complete";
 const llmForm = location.protocol === "file:" ? null : createLLMForm();
 
 function resetPreview(requestLabel, status, keepPanel) {
+  stopMatchingWatch();
   document.getElementById("business-files").replaceChildren();
   lastRequest.textContent = requestLabel;
   statusOutput.textContent = status;
@@ -59,6 +60,73 @@ function resetPreview(requestLabel, status, keepPanel) {
 
 function field(name) {
   return form.elements.namedItem(name);
+}
+
+const negotiationStatus = document.getElementById("a2a-status");
+let matchingWatch;
+function stopMatchingWatch() {
+  matchingWatch?.abort();
+  matchingWatch = undefined;
+  negotiationStatus.replaceChildren();
+}
+
+function followMatching(id, initial) {
+  stopMatchingWatch();
+  const watch = new AbortController();
+  matchingWatch = watch;
+  const line = document.createElement("p");
+  line.textContent = "正在读取匹配进展。";
+  negotiationStatus.append(line);
+  let timer;
+  let revision;
+  watch.signal.addEventListener("abort", () => clearTimeout(timer), {once: true});
+  async function refresh(detail) {
+    try {
+      if (!detail) {
+        const response = await fetch("/api/trade-management/buy-requests/" + id, {credentials: "same-origin", signal: watch.signal});
+        const body = parseExactJSON(await response.text());
+        if (!response.ok) throw new Error(body.message);
+        detail = body;
+      }
+      if (watch.signal.aborted) return;
+      if (detail.matching.open) timer = setTimeout(refresh, 2000);
+      const nextRevision = JSON.stringify([detail.buy_request.revision, detail.matching.slots_limit, detail.actions]);
+      if (revision === nextRevision) return;
+      revision = nextRevision;
+      negotiationStatus.replaceChildren(line);
+      if (detail.buy_request.group === "ended") {
+        const result = {cancelled: "已取消", no_deal: "未成交", booked: "已成交"}[detail.buy_request.status];
+        line.textContent = ["委托已结束（" + result + "）。", detail.outcome?.blocker, detail.outcome?.suggestion].filter(Boolean).join(" ");
+      } else if (detail.buy_request.kind === "open" && detail.matching.open) {
+        const {slots_used, slots_limit} = detail.matching;
+        line.textContent = "开放委托匹配中，已占用 " + slots_used + "/" + slots_limit + " 个合同名额。";
+      } else if (detail.buy_request.kind === "open" && detail.bookings.length) {
+        line.textContent = "匹配已结束，仍有 " + detail.matching.slots_used + " 笔有效交易。";
+      } else if (detail.bookings.length) {
+        line.textContent = "两位经纪人已谈成第 1 版合同。";
+      } else if (detail.matching.open) {
+        line.textContent = "两位经纪人正在协商。";
+      } else {
+        line.textContent = [detail.outcome?.blocker ?? "本次匹配已结束。", detail.outcome?.suggestion].filter(Boolean).join(" ");
+      }
+      for (const b of detail.bookings) actionButton(negotiationStatus, "查看合同 · " + b.title, () => roomNavigate("booking", JSON.stringify(b.id)));
+      if (detail.actions.can_stop_matching) actionButton(negotiationStatus, "只停止匹配", () => prepareMatching(detail, "stop"));
+      if (detail.actions.primary) actionButton(negotiationStatus, "取消委托和选中的交易", () => prepareMatching(detail, "cancel"));
+      if (detail.actions.primary === "end_request") actionButton(negotiationStatus, "付款后调整匹配与其他谈判", () => prepareMatching(detail, "adjust"));
+      if (detail.actions.can_reissue) actionButton(negotiationStatus, "改条件再发一份", () => {
+        chooseRoute("POST /api/buy-requests/:id/reissue");
+        field("id").value = id;
+        field("client_request_id").value = clientID();
+        form.requestSubmit();
+      });
+    } catch (error) {
+      if (!watch.signal.aborted) {
+        line.textContent = "读取协商进展失败。" + error.message;
+        actionButton(negotiationStatus, "重新读取", () => followMatching(id));
+      }
+    }
+  }
+  void refresh(initial);
 }
 
 let latestContract = null;
@@ -121,9 +189,9 @@ function closeTradeRoom() {
 }
 
 function roomNavigate(action, id, message) {
-  if (action === "booking") {
+  if (action === "booking" || action === "transcript") {
     field("bookingId").value = id;
-    chooseRoute("GET /api/bookings/:bookingId");
+    chooseRoute(action === "transcript" ? "GET /api/bookings/:bookingId/a2a-transcript" : "GET /api/bookings/:bookingId");
     form.requestSubmit();
     return;
   }
@@ -268,6 +336,9 @@ function resetRegistration(step) {
 }
 
 function selectOperation() {
+  stopMatchingWatch();
+  document.getElementById("request-cancellations").hidden = true;
+  field("cancel_booking_ids").readOnly = false;
   const { method, path, names } = selectedRequest();
   const editingRoomBooking = path === "/api/bookings/:bookingId/contract-versions" && latestContract?.room === tradeRoom?.id && latestContract?.id === field("bookingId").value;
   if (tradeRoom && !editingRoomBooking && (!path.startsWith("/api/conversations/:conversationId") || tradeRoom.id !== field("conversationId").value)) closeTradeRoom();
@@ -314,6 +385,38 @@ function actionButton(container, text, click) {
   button.onclick = click;
   container.append(button);
   return button;
+}
+
+function prepareMatching(detail, action) {
+  const cancel = action === "cancel";
+  chooseRoute(cancel ? "POST /api/buy-requests/:id/cancel" : "PATCH /api/buy-requests/:id/matching");
+  field("id").value = JSON.stringify(detail.buy_request.id);
+  field("matching_revision").value = JSON.stringify(detail.buy_request.revision);
+  field("stop_matching").value = String(action === "stop");
+  const ids = field("cancel_booking_ids");
+  ids.value = "[]";
+  if (action === "stop") return;
+  const choices = document.getElementById("request-cancellations");
+  const legend = document.createElement("legend");
+  legend.textContent = cancel ? "随委托一起取消的交易" : "选择要取消的其他谈判";
+  choices.replaceChildren(legend);
+  const eligible = new Set(detail.actions.cancelable_booking_ids.map(id => JSON.stringify(id)));
+  for (const b of detail.bookings) {
+    if (b.status === "cancelled" || (!cancel && b.group !== "negotiating")) continue;
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = JSON.stringify(b.id);
+    box.checked = cancel && eligible.has(box.value);
+    box.disabled = !eligible.has(box.value) || detail.buy_request.kind === "directed";
+    label.append(box, " " + b.title + (eligible.has(box.value) ? "" : "（当前不可取消）"));
+    choices.append(label);
+  }
+  const sync = () => { ids.value = "[" + Array.from(choices.querySelectorAll(":checked"), box => box.value).join(",") + "]"; };
+  choices.onchange = sync;
+  sync();
+  choices.hidden = choices.childElementCount === 1;
+  ids.readOnly = !choices.hidden;
 }
 
 registrationBack.addEventListener("click", () => {
@@ -388,6 +491,9 @@ examples.addEventListener("click", event => {
   } else if (button.hasAttribute("data-new-seller")) {
     route = "POST /api/conversations";
     field("scene").value = "time_listing";
+  } else if (button.dataset.exampleRequest) {
+    route = "GET /api/trade-management/buy-requests/:id";
+    field("id").value = button.dataset.exampleRequest;
   } else if (button.dataset.exampleConversation) {
     route = "GET /api/conversations/:conversationId";
     field("conversationId").value = button.dataset.exampleConversation;
@@ -408,7 +514,7 @@ function readValue(name) {
   if (["terms", "allocation", "cancel_booking_ids"].includes(name)) return parseExactJSON(field(name).value);
   const input = field(name);
   if (name === "repeat" && input.value === "") return undefined;
-  if (["buy_request_id", "seller_id", "expected_revision", "matching_revision", "last_read_message_id"].includes(name) && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
+  if (["expected_revision", "matching_revision", "last_read_message_id"].includes(name) && /^\d+$/.test(input.value)) return parseExactJSON(input.value.replace(/^0+(?=\d)/, ""));
   if (input.type === "number") return input.value === "" ? undefined : input.valueAsNumber;
   if (input.type === "datetime-local" && input.value) return new Date(input.value + "+08:00").toISOString();
   return input.value;
@@ -500,6 +606,10 @@ function bookingLink(card) {
 }
 
 function applyResponse(method, pattern, data) {
+  if (pattern.endsWith("/a2a-transcript")) showTranscript(negotiationStatus, data.messages);
+  const published = data?.pinned_cards?.find(card => card.type === "buy_request")?.data ?? data?.buy_request;
+  if (published?.status === "published") followMatching(JSON.stringify(published.id));
+  if (data?.buy_request && data.matching) followMatching(JSON.stringify(data.buy_request.id), data);
   if (pattern === "/api/trade-management/summary") {
     const counts = data.bookings.counts;
     tradeSummary.textContent = "需关注 " + data.attention_count + " 笔，谈判中 " + counts.negotiating + " 笔，已成交 " + counts.booked + " 笔，已结束 " + counts.ended + " 笔";
@@ -508,18 +618,17 @@ function applyResponse(method, pattern, data) {
   if (pattern === "/api/trade-management/bookings") data.items.forEach(bookingLink);
   if (data?.buy_request?.revision && data.matching) {
     data.bookings.forEach(bookingLink);
+    document.getElementById("request-cancellations").hidden = true;
+    field("cancel_booking_ids").readOnly = false;
     field("id").value = JSON.stringify(data.buy_request.id);
     field("matching_revision").value = JSON.stringify(data.buy_request.revision);
     field("stop_matching").value = "false";
     field("cancel_booking_ids").value = "[]";
-    if (data.actions.can_stop_matching || data.actions.cancelable_booking_ids.length) {
-      actionButton(buyRequestLinks, "调整匹配与其他谈判", () => chooseRoute("PATCH /api/buy-requests/:id/matching"));
-    }
   }
-  if (pattern.endsWith("/rebook")) {
+  if (pattern.endsWith("/rebook") || pattern.endsWith("/reissue")) {
     const id = JSON.stringify(data.buy_request_id);
     field("id").value = id;
-    actionButton(buyRequestLinks, "查看定向委托草稿 #" + id, () => {
+    actionButton(buyRequestLinks, "查看委托草稿 #" + id, () => {
       chooseRoute("GET /api/buy-requests/:id");
       field("id").value = id;
       form.requestSubmit();
@@ -564,7 +673,6 @@ function applyResponse(method, pattern, data) {
   }
   if (data?.buy_request) {
     field("id").value = JSON.stringify(data.buy_request.id);
-    field("buy_request_id").value = field("id").value;
   }
   if (["/api/buy-requests", "/api/trade-management/buy-requests"].includes(pattern) && data?.items) {
     for (const request of data.items) {
@@ -611,7 +719,6 @@ function applyResponse(method, pattern, data) {
       field(name).value = profile[name] ?? "";
     }
   }
-  if (pattern.startsWith("/api/users/:userId/")) field("seller_id").value = field("userId").value;
   if (data?.booking) {
     const b = data.booking;
     const version = b.contract.versions.at(-1);
@@ -636,17 +743,15 @@ function applyResponse(method, pattern, data) {
     field("bookingId").value = id;
     field("expected_revision").value = JSON.stringify(b.revision);
     field("versionNo").value = version.version_no;
-    field("seller_id").value = JSON.stringify(b.seller.user_id);
     field("start_at").value = beijingDateTime(new Date(terms.start_at));
     field("end_at").value = beijingDateTime(new Date(terms.end_at));
-    field("price_cents").value = total_price_cents;
-    field("title").value = terms.title;
     refreshDraftReview();
     showBooking(document.getElementById("booking-detail"), b, route => {
       chooseRoute(route);
       sendRequest.focus();
     });
     const links = document.getElementById("booking-detail");
+    actionButton(links, "经纪人公开谈判记录", () => roomNavigate("transcript", id));
     actionButton(links, "我的谈判室", () => roomNavigate("open", JSON.stringify(b.negotiation_conversation_id)));
     if (b.chat_conversation_id) actionButton(links, "双方聊天室", () => roomNavigate("open", JSON.stringify(b.chat_conversation_id)));
     if (b.role === "buyer") actionButton(buyRequestLinks, "查看关联委托", () => {
@@ -684,10 +789,14 @@ form.addEventListener("submit", async event => {
   event.preventDefault();
   if (controls.disabled) return;
   if (event.submitter === next) field("cursor").value = next.value;
-  const confirmations = {"/dispute/settle-equally": "按五五分立即结算？", "/complete": "确认完成并将全额放给卖家？", "/cancel": "确定取消这笔交易？"};
-  const confirmation = Object.entries(confirmations).find(([suffix]) => selectedRequest().path.endsWith(suffix));
-  if (confirmation && !window.confirm(confirmation[1])) return;
   const { method, path: pattern, names } = selectedRequest();
+  const confirmations = {
+    "/api/bookings/:bookingId/dispute/settle-equally": "按五五分立即结算？",
+    "/api/bookings/:bookingId/complete": "确认完成并将全额放给卖家？",
+    "/api/bookings/:bookingId/cancel": "确定取消这笔交易？",
+    "/api/buy-requests/:id/cancel": "确认结束委托匹配并取消勾选的交易？其余交易会保留。"
+  };
+  if (confirmations[pattern] && !window.confirm(confirmations[pattern])) return;
   if (pattern === registrationPath && registrationStep === "account") {
     registrationStep = "profile";
     selectOperation();

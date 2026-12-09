@@ -31,6 +31,10 @@
               {{range .Accounts}}<button type="button" data-example-email="{{.Email}}">{{.Email}}</button>{{end}}
             </div>
             <p class="hint">共用测试密码 <code id="example-password">{{.Password}}</code></p>
+            <h3>以买家身份查看委托匹配</h3>
+            <div class="example-buttons" aria-label="委托匹配样例">
+              {{range .MatchingExamples}}<button type="button" data-example-request="{{.ID}}">{{.Kind}} · {{.Title}}（{{.Email}}）</button>{{end}}
+            </div>
             <h3>以参与者身份查看预约</h3>
             <div class="example-buttons" role="group" aria-label="示例预约">
               {{range .Bookings}}<button type="button" data-example-booking="{{.ID}}">{{.LatestOffer.Title}}（初始{{if eq .Status "awaiting_payment"}}等付款{{else if eq .Status "paid"}}已成交{{else if eq .Status "cancelled"}}已取消{{else}}待回应{{end}}）</button>{{end}}
@@ -121,9 +125,9 @@
               <option data-route="GET /api/trade-management/buy-requests/:id">委托详情</option>
             </optgroup>
             <optgroup label="交易详情与合同">
-              <option data-route="POST /api/bookings" data-fields="buy_request_id seller_id start_at end_at price_cents title">创建预约</option>
               <option data-route="GET /api/bookings" data-fields="role status limit cursor">预约列表</option>
               <option data-route="GET /api/bookings/:bookingId">交易详情、合同版本与操作</option>
+              <option data-route="GET /api/bookings/:bookingId/a2a-transcript">查看两位经纪人的公开谈判记录</option>
               <option data-route="POST /api/bookings/:bookingId/contract-versions" data-fields="expected_revision base_version_no terms trade_files">发出合同新版</option>
               <option data-route="POST /api/bookings/:bookingId/contract-versions/:versionNo/accept" data-fields="expected_revision">接受当前版本（双方同意后锁定时段）</option>
               <option data-route="POST /api-console/bookings/:bookingId/simulate-payment" data-fields="expected_revision">买家模拟付款成功</option>
@@ -134,7 +138,9 @@
               <option data-route="POST /api/bookings/:bookingId/dispute/proposals/:roundNo/accept" data-fields="expected_revision">接受指定轮次的分法</option>
               <option data-route="POST /api/bookings/:bookingId/dispute/settle-equally" data-fields="expected_revision">买家选择五五分</option>
               <option data-route="POST /api/bookings/:bookingId/rebook" data-fields="client_request_id">再约一次，创建定向委托草稿</option>
+              <option data-route="POST /api/buy-requests/:id/reissue" data-fields="client_request_id">按原委托另发一份草稿</option>
               <option data-route="PATCH /api/buy-requests/:id/matching" data-fields="matching_revision stop_matching cancel_booking_ids">调整委托匹配与其他谈判</option>
+              <option data-route="POST /api/buy-requests/:id/cancel" data-fields="matching_revision cancel_booking_ids">取消委托并选择要取消的交易</option>
             </optgroup>
             <optgroup label="对话管理">
               <option data-route="POST /api/conversations" data-fields="scene">创建经纪人会话</option>
@@ -165,7 +171,6 @@
           <label>城市<select name="register_city" autocomplete="off" required><option value="">请选择</option>{{range .Cities}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
           <label>目标用户 ID<input name="userId" type="number" step="any" required></label>
           <label>公开 ID 前缀或昵称片段<input name="query" value="小" placeholder="例如 @zho 或 小" required></label>
-          <label>卖方 ID<input name="seller_id" type="number" step="any"></label>
           <label>开放时段 ID<input name="availabilityId" type="number" step="any" required></label>
           <label>预约 ID<input name="bookingId" type="number" step="any" required></label>
           <label>委托 ID<input name="id" type="number" min="1" step="1" required></label>
@@ -185,7 +190,6 @@
           <label class="wide">消息正文<textarea name="text" rows="2" required></textarea></label>
           <label class="wide">本轮已选文件 ID（每行一个）<textarea name="file_ids" rows="2"></textarea></label>
           <label class="wide">客户端消息 ID<input name="client_message_id" placeholder="留空自动生成，重试沿用同一 ID"></label>
-          <label>来源委托 ID<input name="buy_request_id" type="number" min="1"></label>
           <label>交易分组<select name="booking_group"><option value="">全部</option><option value="negotiating">谈判中</option><option value="booked">已成交</option><option value="ended">已结束</option></select></label>
           <label>委托分组<select name="request_group"><option value="">全部</option><option value="matching">匹配中</option><option value="in_progress">进展中</option><option value="ended">已结束</option></select></label>
           <label>交易排序<select name="booking_sort"><option value="priority">待处理优先</option><option value="scheduled">约定时间</option><option value="updated">最近更新</option></select></label>
@@ -239,8 +243,6 @@
           <label>时段结束（北京时间）<input name="end_at" type="datetime-local" step="60" required></label>
           <label>重复方式<select name="repeat"><option value="">单次</option><option value="weekly">每周重复</option></select></label>
           <label>指定区间<select name="state"><option value="unavailable">关闭</option><option value="available">开放</option><option value="inherit">恢复原排班</option></select></label>
-          <label>报价（分）<input name="price_cents" type="number" step="any" value="20000"></label>
-          <label>预约标题<input name="title" value="时间咨询"></label>
         </div>
         <fieldset id="llm-fields" hidden disabled>
           <label>载入样例<select id="llm-example">
@@ -280,6 +282,7 @@
           </div>
         </fieldset>
         <div class="actions">
+          <fieldset id="request-cancellations" hidden><legend>随委托一起取消的交易</legend></fieldset>
           <button id="send-request" type="submit" class="primary">发送请求</button>
           <button id="registration-back" type="button" hidden>上一步</button>
           <button id="registration-cancel" type="button" hidden>取消注册</button>
@@ -302,6 +305,7 @@
       <div id="conversation-result" aria-live="polite"></div>
       <p id="discovery-summary" hidden></p>
       <p id="listing-valuation" hidden></p>
+      <section id="a2a-status" aria-live="polite"></section>
       <section id="booking-detail" aria-label="交易详情"></section>
       <p id="trade-summary" hidden></p>
       <pre id="response-body" aria-label="响应正文" tabindex="0" hidden></pre>

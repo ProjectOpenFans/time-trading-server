@@ -42,13 +42,16 @@ export function openTradeRoom(root, detail, navigate, onBooking, showSuggestion)
   const send = element("button", discussion ? "发送聊天消息" : "询问经纪人");
   const retry = element("button", "重试这条消息的回复");
   const openBooking = element("button", "查看交易详情");
+  const transcript = element("button", "经纪人公开谈判记录");
+  transcript.type = "button";
+  transcript.onclick = () => navigate("transcript", numberText(conversation.booking_id));
   const older = element("button", "加载更早消息");
   older.hidden = !detail.messages.has_more;
   for (const button of [send, retry, openBooking, older]) button.type = "button";
   send.onclick = () => navigate("send", id);
   retry.onclick = () => navigate("retry", id, numberText(last.id));
   openBooking.onclick = () => navigate("booking", numberText(conversation.booking_id));
-  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, older, history, error);
+  root.replaceChildren(element("h3", discussion ? "双方聊天室" : "我的私有谈判室"), status, send, retry, openBooking, transcript, older, history, error);
 
   function controls() {
     send.hidden = state.read_only;

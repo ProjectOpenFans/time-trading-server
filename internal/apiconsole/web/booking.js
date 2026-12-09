@@ -123,3 +123,15 @@ export function showBooking(root, booking, select) {
     button.onclick = () => select(route);
   }
 }
+
+export function showTranscript(root, messages) {
+  root.replaceChildren();
+  append(root, "h3", "经纪人公开谈判记录");
+  if (!messages.length) append(root, "p", "这笔交易没有公开谈判记录。");
+  for (const item of messages) {
+    const row = append(root, "details", "");
+    append(row, "summary", "第 " + item.round_no + " 轮 · " + roles[item.side] + "经纪人 · " + item.summary);
+    append(row, "p", time(item.at));
+    append(row, "p", item.message);
+  }
+}
