@@ -1,3 +1,4 @@
+import {setupHomePanel} from "./home.js";
 import {displayFile, fileRequest, setupFilePanel, uploadFile} from "./files.js";
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
 import {openTradeRoom} from "./trade-room.js";
@@ -27,7 +28,7 @@ const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
 const registrationPath = "/api/auth/register";
 const listingPath = "/api/listing";
-const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch"]);
+const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch", "home_generate", "home_intake", "home_value"]);
 const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
 let registrationStep = "";
 setupFilePanel();
@@ -235,6 +236,8 @@ field("draft_create").value = JSON.stringify({
 }, null, 2);
 
 function resetListingForms() {
+  document.getElementById("listing-source").textContent = "";
+  document.getElementById("listing-source").hidden = true;
   field("listing_create").value = JSON.stringify({
     tags: ["摄影"],
     expected_hourly_rate_cents: 20000,
@@ -282,6 +285,8 @@ function selectOperation() {
   const visible = new Set(activeFields);
   for (const match of path.matchAll(/:(\w+)/g)) visible.add(match[1]);
   fields.hidden = visible.size === 0;
+  const source = document.getElementById("listing-source");
+  source.hidden = !visible.has("listing_create") || !source.textContent;
   for (const input of fields.querySelectorAll("input, select, textarea")) {
     input.disabled = !visible.has(input.name);
     input.closest("label").hidden = input.disabled;
@@ -370,6 +375,11 @@ examples.hidden = location.protocol === "file:" || !examples.querySelector("[dat
 examples.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.dataset.homePath) {
+    chooseRoute("POST " + button.dataset.homePath);
+    field(selectedRequest().names[0]).value = JSON.stringify(parseExactJSON(button.dataset.homeBody), null, 2);
+    return;
+  }
   let route;
   if (button.dataset.exampleEmail) {
     route = "POST /api/auth/login";
@@ -588,8 +598,10 @@ function applyResponse(method, pattern, data) {
     sentDrafts.clear();
     clearRoomInput();
     resetListingForms();
+    home.reset(pattern !== "/api/auth/logout");
     clearBookingEditor();
   }
+  if ((method !== "GET" && (pattern === listingPath || pattern.startsWith("/api/calendar/"))) || sellerSaved(data)) home.reset();
   if (data?.availability) fillAvailability(data.availability);
   if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar);
   if (pattern === "/api/profile" && data?.profile) {
@@ -834,5 +846,40 @@ form.addEventListener("submit", async event => {
     savingSeller = false;
     panel.inert = false;
     controls.disabled = false;
+  }
+});
+
+const home = setupHomePanel({
+  showProfile(id) {
+    chooseRoute("GET /api/users/:userId/profile");
+    field("userId").value = JSON.stringify(id);
+    form.requestSubmit();
+  },
+  showConversation(id, result) {
+    chooseRoute("GET /api/conversations/:conversationId");
+    field("conversationId").value = id;
+    if (sellerSaved(result)) sellerSessionID = id;
+    applyResponse(result.conversation ? "GET" : "POST", "/api/conversations/:conversationId", result);
+  },
+  register() {
+    chooseRoute("POST " + registrationPath);
+    field("register_email").focus();
+  },
+  startListing(draft) {
+    document.getElementById("listing-source").textContent = "上架原话　" + draft.text;
+    chooseRoute("POST " + listingPath);
+    const input = parseExactJSON(field("listing_create").value);
+    input.tags = draft.tags;
+    input.expected_hourly_rate_cents = draft.rate;
+    field("listing_create").value = JSON.stringify(input, null, 2);
+    field("listing_create").focus();
+  },
+  showExchange(method, path, body, status, result) {
+    resetPreview(method + " " + path, "HTTP " + status, false);
+    statusOutput.dataset.state = status < 400 ? "success" : "error";
+    requestDetail.hidden = !body;
+    requestBody.textContent = body ? JSON.stringify(body, null, 2) : "";
+    responseBody.textContent = JSON.stringify(result, null, 2);
+    responseBody.hidden = false;
   }
 });

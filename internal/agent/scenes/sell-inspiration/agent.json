@@ -1,0 +1,161 @@
+{
+  "id": "sell-inspiration",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "has_listed": {
+        "type": "boolean",
+        "title": "已完成首次上架"
+      },
+      "city": {
+        "type": "string",
+        "title": "本人城市"
+      },
+      "now": {
+        "type": "string",
+        "title": "北京时间"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "本人公开标签"
+      },
+      "hourly_rate_cents": {
+        "type": "integer",
+        "minimum": 0,
+        "title": "本人时价（分/小时）"
+      },
+      "preferences": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "本人私密接单偏好"
+      },
+      "time_suggestions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 5,
+        "title": "已核对的日历建议"
+      },
+      "recent": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "近期已看或发过的内容"
+      },
+      "counts": {
+        "type": "object",
+        "title": "需要模型写的各类句数",
+        "properties": {
+          "skills": {
+            "type": "integer",
+            "title": "特长经历",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "times": {
+            "type": "integer",
+            "title": "空闲时间",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "preferences": {
+            "type": "integer",
+            "title": "交易倾向",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "valuation_or_tags": {
+            "type": "integer",
+            "title": "问身价或补充标签",
+            "minimum": 0,
+            "maximum": 8
+          }
+        },
+        "required": [
+          "skills",
+          "times",
+          "preferences",
+          "valuation_or_tags"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "has_listed",
+      "city",
+      "now",
+      "tags",
+      "preferences",
+      "time_suggestions",
+      "recent",
+      "counts"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "skills": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "maxItems": 8,
+        "title": "特长经历"
+      },
+      "times": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "maxItems": 8,
+        "title": "空闲时间"
+      },
+      "preferences": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "maxItems": 8,
+        "title": "交易倾向"
+      },
+      "valuation_or_tags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "maxItems": 8,
+        "title": "问身价或补充标签"
+      }
+    },
+    "required": [
+      "skills",
+      "times",
+      "preferences",
+      "valuation_or_tags"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

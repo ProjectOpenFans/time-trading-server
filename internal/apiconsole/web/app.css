@@ -72,3 +72,13 @@ label { display: grid; min-width: 0; gap: .35rem; font-size: .88rem; font-weight
 #conversation-result label { margin-block: .55rem; }
 #conversation-result button, #trade-room button { margin: .25rem .35rem .25rem 0; }
 #conversation-result [role=alert], #conversation-result [aria-invalid=true] { color: var(--danger); border-color: var(--danger); }
+
+#home-panel [aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+#home-panel h3 { margin: 0; }
+#home-target { justify-self: start; }
+#home-rows, #home-intake { display: grid; gap: .5rem; }
+#home-rows:empty, #home-intake:empty, #home-status:empty { display: none; }
+.home-row { display: flex; align-items: stretch; gap: .4rem; }
+.home-row button { text-align: left; }
+.home-row button:last-child { flex: 1; }
+.home-row img { width: 1.5rem; height: 1.5rem; border-radius: 50%; vertical-align: middle; object-fit: cover; margin-right: .3rem; }

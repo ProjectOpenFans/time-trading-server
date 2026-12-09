@@ -27,6 +27,7 @@ import (
 var webFiles embed.FS
 
 type pageData struct {
+	HomeExamples  []homeExample
 	Password      string
 	Accounts      []auth.User
 	Cities        []string
@@ -81,7 +82,7 @@ func registerPage(router *gin.Engine, examples pageData, chats *conversation.Ser
 		c.Header("Cache-Control", "no-store")
 		http.ServeContent(c.Writer, c.Request, "index.html", time.Time{}, bytes.NewReader(rendered.Bytes()))
 	})
-	for _, name := range []string{"app.css", "app.js", "files.js", "llm.js", "conversation.js", "trade-room.js", "booking.js"} {
+	for _, name := range []string{"app.css", "app.js", "files.js", "llm.js", "conversation.js", "trade-room.js", "booking.js", "home.js"} {
 		router.StaticFileFS("/api-console/"+name, "web/"+name, http.FS(webFiles))
 	}
 	router.StaticFileFS("/api-console/theme.css", "theme.css", http.FS(uitheme.Files))

@@ -27,6 +27,7 @@ import (
 	"time-trading-server/internal/discovery"
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/httpapi"
+	"time-trading-server/internal/inspiration"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sqlite"
@@ -127,15 +128,18 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 		}
 	}
 	var scoring *discovery.Worker
+	var sceneClient *agent.Client
 	if err != nil {
 		log.Printf("conversation agent unavailable: %v", err)
 	} else {
 		runtime := agent.NewRuntime(catalog, client)
 		conversations.UseAgents(runtime)
+		sceneClient = runtime.ForActor(agent.Actor{})
 		if strings.TrimSpace(os.Getenv("LLM_API_KEY")) != "" {
-			scoring = discovery.NewWorker(db, runtime.ForActor(agent.Actor{}))
+			scoring = discovery.NewWorker(db, sceneClient)
 		}
 	}
+	httpapi.RegisterInspirations(router, accounts, inspiration.New(profiles, calendars, sceneClient))
 	return &application{Handler: router, files: uploads, scoring: scoring}, nil
 }
 

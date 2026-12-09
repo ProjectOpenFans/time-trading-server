@@ -159,9 +159,9 @@ export function numberInputConstraints(schema) {
   return {min, max, step: integer ? 1 : "any"};
 }
 
-export function inputForm(schema) {
+export function inputForm(schema, examples = []) {
   if (schema.type === "string" && !schema.enum) return null;
-  function build(s, label) {
+  function build(s, label, initial) {
     const controls = stack();
     let read;
     if (s.description) controls.append(el("p", {class:"hint"}, s.description));
@@ -169,18 +169,19 @@ export function inputForm(schema) {
       const members = [];
       for (const [key, child] of Object.entries(s.properties || {})) {
         const required = (s.required || []).includes(key);
-        const item = build(child, key);
-        let included = required;
+        const item = build(child, key, initial?.[key]);
+        let included = required || Object.hasOwn(initial ?? {}, key);
         if (!required) {
-          item.element.disabled = true;
-          controls.append(checkbox("填写 " + key, false, value => {
+          item.element.disabled = !included;
+          controls.append(checkbox("填写 " + key, included, value => {
             included = value; item.element.disabled = !value;
           }));
         }
         members.push({key, item, included: () => included});
         controls.append(item.element);
       }
-      const extra = area("{}", () => {}, {rows:2, spellcheck:"false"});
+      const extras = Object.fromEntries(Object.entries(initial ?? {}).filter(([key]) => !Object.hasOwn(s.properties ?? {}, key)));
+      const extra = area(JSON.stringify(extras), () => {}, {rows:2, spellcheck:"false"});
       if (s.additionalProperties !== false) controls.append(field("额外字段（JSON 对象）", extra));
       read = () => {
         const value = s.additionalProperties !== false ? parseJSON(extra.value, "额外字段", true) : Object.create(null);
@@ -193,31 +194,34 @@ export function inputForm(schema) {
     } else if (s.type === "array") {
       const entries = [];
       const list = stack();
-      const add = button("添加一项", () => {
-        const item = build(s.items, "列表项");
+      function addItem(value) {
+        const item = build(s.items, "列表项", value);
         const row = el("div", {class:"contract-list-row"}, item.element, button("移除", () => {
           entries.splice(entries.indexOf(item), 1); row.remove();
         }, "small quiet"));
         entries.push(item); list.append(row);
-        item.element.querySelector("input,select,textarea,button")?.focus();
-      }, "small");
+        return item.element;
+      }
+      if (Array.isArray(initial)) initial.forEach(addItem);
+      const add = button("添加一项", () => addItem().querySelector("input,select,textarea,button")?.focus(), "small");
       controls.append(list, add);
       read = () => entries.map(item => item.read());
     } else {
       let control;
       if (s.type === "boolean") {
-        control = select([["","请选择"],["true","是"],["false","否"]], "", () => {});
+        control = select([["","请选择"],["true","是"],["false","否"]], initial === undefined ? "" : String(initial), () => {});
         control.required = true;
         read = () => control.value === "true";
       } else if (s.type === "number" || s.type === "integer") {
-        control = input("", () => {}, {type:"number", required:true, ...numberInputConstraints(s)});
+        control = input(initial === undefined ? "" : JSON.stringify(initial), () => {}, {type:"number", required:true, ...numberInputConstraints(s)});
         read = () => parseJSON(control.value, label);
       } else if (Array.isArray(s.enum) && s.enum.length > 0) {
         control = select([["","请选择"], ...s.enum.map((value, i) => [String(i), value === "" ? "（空字符串）" : value])], "", () => {});
+        if (s.enum.includes(initial)) control.selectedIndex = s.enum.indexOf(initial) + 1;
         control.required = true;
         read = () => s.enum[control.selectedIndex - 1];
       } else {
-        control = input("", () => {});
+        control = input(initial ?? "", () => {});
         read = () => control.value;
       }
       control.setAttribute("aria-label", label);
@@ -227,5 +231,13 @@ export function inputForm(schema) {
     const element = el("fieldset", {class:"contract-field"}, el("legend", {}, heading), controls);
     return {element, read};
   }
-  return build(schema, "本轮输入");
+  let form = build(schema, "本轮输入");
+  if (!examples.length) return form;
+  const chooser = select([["", "自行填写"], ...examples.map((e, i) => [String(i), e.title])], "", index => {
+    const next = build(schema, "本轮输入", examples[index]?.input);
+    form.element.replaceWith(next.element);
+    form = next;
+  });
+  const element = el("fieldset", {class:"contract-field"}, field("填入样例", chooser), form.element);
+  return {element, read: () => form.read()};
 }

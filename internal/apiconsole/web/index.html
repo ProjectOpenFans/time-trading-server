@@ -24,6 +24,8 @@
         <details id="examples" class="surface-details" hidden>
           <summary>示例账号、预约与会话</summary>
           <div class="details-body">
+            <h3>首页灵感请求样例</h3>
+            <div class="example-buttons" id="home-examples">{{range .HomeExamples}}<button type="button" data-home-path="{{.Path}}" data-home-body="{{printf "%s" .Body}}">{{.Label}}</button>{{end}}</div>
             <h3>登录账号</h3>
             <div class="example-buttons" role="group" aria-label="示例账号">
               {{range .Accounts}}<button type="button" data-example-email="{{.Email}}">{{.Email}}</button>{{end}}
@@ -50,6 +52,25 @@
             <div id="file-result" aria-live="polite"></div>
           </div>
         </details>
+        <details id="home-panel" class="surface-details">
+          <summary>首页买卖灵感</summary>
+          <div class="details-body">
+            <h3 id="home-title">买入任何人的一分钟</h3>
+            <div class="example-buttons" role="group" aria-label="买卖方向">
+              <button type="button" data-home-side="buy" aria-pressed="true">买入</button>
+              <button type="button" data-home-side="sell" aria-pressed="false">卖出</button>
+            </div>
+            <button type="button" id="home-target" title="移除指定人" hidden></button>
+            <label>想对经纪人说什么<textarea id="home-input" rows="2" maxlength="2000" placeholder="买谁的时间，做什么？"></textarea></label>
+            <div class="example-buttons">
+              <button type="button" id="home-send">发送</button>
+              <button type="button" id="home-next">换一批</button>
+            </div>
+            <div id="home-rows" aria-label="本批灵感"></div>
+            <div id="home-intake"></div>
+            <p id="home-status" role="status"></p>
+          </div>
+        </details>
         <label>选择接口
           <select id="operation">
             <optgroup label="服务与账号">
@@ -66,6 +87,11 @@
               <option data-route="GET /api/users" data-fields="sort min_hourly_rate_cents max_hourly_rate_cents filter_city filter_gender limit cursor">发现页人卡与全站七天统计</option>
               <option data-route="GET /api/users/search" data-fields="query">搜索已上架用户</option>
               <option data-route="GET /api/users/:userId/profile">查看公开资料</option>
+            </optgroup>
+            <optgroup label="首页灵感与首次上架">
+              <option data-route="POST /api/home/inspirations" data-fields="home_generate">生成首页灵感</option>
+              <option data-route="POST /api/listing/intake" data-fields="home_intake">从原话提取待确认标签</option>
+              <option data-route="POST /api/listing/valuation" data-fields="home_value">确认标签后估价</option>
             </optgroup>
             <optgroup label="我的上架">
               <option data-route="POST /api/listing" data-fields="listing_create portfolio_files">首次上架</option>
@@ -167,6 +193,10 @@
           <label>委托状态<select name="request_status"><option value="">全部</option><option value="draft">草稿</option><option value="published">已发布</option></select></label>
           <label class="wide">草稿字段（JSON，可留空。发布须有标题、详情、价格、候选时段和会面方式，线下须填写地点）<textarea name="draft_create" rows="10" spellcheck="false"></textarea></label>
           <label class="wide">要修改的字段（JSON，预期总价单位为分。用 null 清除字段，用数组替换候选时段）<textarea name="draft_patch" rows="7" spellcheck="false" placeholder='{"expected_total_price_cents":49999,"duration_minutes":null}'></textarea></label>
+          <label class="wide">生成条件（JSON）<textarea name="home_generate" rows="5" required>{"side":"buy"}</textarea></label>
+          <label class="wide">首页原话与追问补充（JSON）<textarea name="home_intake" rows="4" required>{"text":"这周末很空，想赚点外快"}</textarea></label>
+          <label class="wide">已确认标签（JSON）<textarea name="home_value" rows="3" required>{"tags":["五年产品经理"]}</textarea></label>
+          <p class="wide" id="listing-source" hidden></p>
           <label class="wide">首次上架（JSON，标签、公开时价和未来可交易时段必填。时价单位为分）<textarea name="listing_create" rows="12" spellcheck="false" required></textarea></label>
           <label class="wide">要更新的上架字段（JSON，时价单位为分。用 null 清除简介、附件或交易倾向，省略字段会保留原值）<textarea name="listing_patch" rows="6" spellcheck="false" placeholder='{"bio":"陪你练习摄影","trading_preferences":null}'></textarea></label>
           <label>提案轮次<input name="roundNo" type="number" min="1" max="2" required></label>

@@ -55,15 +55,21 @@ type termGroup struct {
 	} `json:"terms"`
 }
 
+type inputExample struct {
+	Title string          `json:"title"`
+	Input json.RawMessage `json:"input"`
+}
+
 type inventory struct {
-	Scenes    []sceneDoc   `json:"scenes"`
-	Skills    []skillDoc   `json:"skills"`
-	Tools     []toolDoc    `json:"tools"`
-	Cases     []*sceneCase `json:"cases"`
-	Terms     []termGroup  `json:"terms"`
-	SkillTool llm.Function `json:"skill_tool"`
-	files     fstest.MapFS
-	runtime   struct {
+	InputExamples map[string][]inputExample `json:"input_examples,omitempty"`
+	Scenes        []sceneDoc                `json:"scenes"`
+	Skills        []skillDoc                `json:"skills"`
+	Tools         []toolDoc                 `json:"tools"`
+	Cases         []*sceneCase              `json:"cases"`
+	Terms         []termGroup               `json:"terms"`
+	SkillTool     llm.Function              `json:"skill_tool"`
+	files         fstest.MapFS
+	runtime       struct {
 		InfraPrompt string                     `json:"infra_prompt"`
 		Tools       map[string]toolDescription `json:"tools"`
 		SkillTool   struct {
@@ -215,6 +221,14 @@ func (w *workspace) snapshot() (*inventory, error) {
 	if err == nil {
 		if err := json.Unmarshal(terms, &s.Terms); err != nil {
 			return nil, invalid("portal/terms.json · " + err.Error())
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	examples, err := w.readFile("portal/input-examples.json")
+	if err == nil {
+		if err := json.Unmarshal(examples, &s.InputExamples); err != nil {
+			return nil, invalid("portal/input-examples.json · " + err.Error())
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err

@@ -1,0 +1,46 @@
+{
+  "id": "listing-intake",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "用户从首页发送的原话。",
+        "minLength": 1
+      },
+      "supplement": {
+        "type": "string",
+        "description": "用户对追问的补充。"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "maxItems": 20
+      }
+    },
+    "required": [
+      "tags"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

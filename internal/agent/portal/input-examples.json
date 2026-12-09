@@ -1,0 +1,15 @@
+{
+  "buy-inspiration": [
+    {"title": "首次访问 · 开放灵感", "input": {"city": "上海", "tags": [], "people": [], "recent": []}},
+    {"title": "有标签、真人候选和已看内容", "input": {"city": "杭州", "tags": ["产品经理", "网球"], "people": [{"user_id": 21, "city": "上海", "bio": "策展人，陪你看懂一场展", "tags": ["美术馆策展", "艺术史"]}, {"user_id": 22, "city": "杭州", "bio": "周末可以一起打球", "tags": ["篮球后卫", "运球陪练"]}], "recent": ["线上约一小时，请面试官陪我练一轮面试"]}}
+  ],
+  "sell-inspiration": [
+    {"title": "新卖家 · 四种上架动机", "input": {"has_listed": false, "city": "", "now": "2026-12-10T10:30:00+08:00", "tags": [], "preferences": [], "time_suggestions": [], "recent": [], "counts": {"skills": 6, "times": 5, "preferences": 5, "valuation_or_tags": 4}}},
+    {"title": "已上架 · 摄影师的接单偏好与排班", "input": {"has_listed": true, "city": "杭州", "now": "2026-12-10T10:30:00+08:00", "tags": ["街头摄影", "选片"], "hourly_rate_cents": 20000, "preferences": ["优先接街头摄影练习"], "time_suggestions": ["12月11日14点到15点我可以接单", "12月12日10点到11点我可以接单", "12月13日15点到16点我可以接单", "12月14日19点到20点我可以接单", "12月15日12点到13点先不接单了"], "recent": [], "counts": {"skills": 5, "times": 0, "preferences": 5, "valuation_or_tags": 5}}}
+  ],
+  "listing-intake": [
+    {"title": "有明确职业", "input": {"text": "做了五年产品经理，一小时能卖多少钱"}},
+    {"title": "仅有动机", "input": {"text": "这周末很空，想赚点外快"}},
+    {"title": "追问后补充特长", "input": {"text": "这周末很空，想赚点外快", "supplement": "我会修老相机"}}
+  ]
+}

@@ -24,6 +24,31 @@ func (c *Client) BookingNegotiation(ctx context.Context, input BookingNegotiatio
 	return callAgent[BookingNegotiationOutput](ctx, c, "booking-negotiation", "a7a7287be3548b69e7644f4d6262473708925974329ecdf2ba6abd9f089354ff", input)
 }
 
+type BuyInspirationInput struct {
+	City   string `json:"city"`
+	People []struct {
+		Bio    string   `json:"bio"`
+		City   string   `json:"city"`
+		Tags   []string `json:"tags"`
+		UserID int64    `json:"user_id"`
+	} `json:"people"`
+	Recent []string `json:"recent"`
+	Tags   []string `json:"tags"`
+}
+
+type BuyInspirationOutput struct {
+	Directed []struct {
+		Text   string `json:"text"`
+		UserID int64  `json:"user_id"`
+	} `json:"directed"`
+	Offline string `json:"offline"`
+	Online  string `json:"online"`
+}
+
+func (c *Client) BuyInspiration(ctx context.Context, input BuyInspirationInput) (BuyInspirationOutput, error) {
+	return callAgent[BuyInspirationOutput](ctx, c, "buy-inspiration", "4f891799ff364c86a6c4545bc591a84668dad48914d5454d45d8f3daa255a9dd", input)
+}
+
 type BuyRequestEditorInput = string
 
 type BuyRequestEditorOutput struct {
@@ -153,12 +178,53 @@ func (c *Client) HourlyValuation(ctx context.Context, input HourlyValuationInput
 	return callAgent[HourlyValuationOutput](ctx, c, "hourly-valuation", "f7c56de9ba5841f3f394be4feca0c4e0a339496953d8a66922f5161b227d6044", input)
 }
 
+type ListingIntakeInput struct {
+	Supplement *string `json:"supplement,omitempty"`
+	Text       string  `json:"text"`
+}
+
+type ListingIntakeOutput struct {
+	Tags []string `json:"tags"`
+}
+
+func (c *Client) ListingIntake(ctx context.Context, input ListingIntakeInput) (ListingIntakeOutput, error) {
+	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "bf54bdee231e13a2ddebe9c72ff61f33924fcc6992106e67fa4c3bde9999178c", input)
+}
+
 type PlatformSupportInput = string
 
 type PlatformSupportOutput = string
 
 func (c *Client) PlatformSupport(ctx context.Context, input PlatformSupportInput) (PlatformSupportOutput, error) {
 	return callAgent[PlatformSupportOutput](ctx, c, "platform-support", "f67f97336be3bde1a52388900644fce3afabd96648f0031fb778b1efff7bff28", input)
+}
+
+type SellInspirationInput struct {
+	City   string `json:"city"`
+	Counts struct {
+		Preferences     int64 `json:"preferences"`
+		Skills          int64 `json:"skills"`
+		Times           int64 `json:"times"`
+		ValuationOrTags int64 `json:"valuation_or_tags"`
+	} `json:"counts"`
+	HasListed       bool     `json:"has_listed"`
+	HourlyRateCents *int64   `json:"hourly_rate_cents,omitempty"`
+	Now             string   `json:"now"`
+	Preferences     []string `json:"preferences"`
+	Recent          []string `json:"recent"`
+	Tags            []string `json:"tags"`
+	TimeSuggestions []string `json:"time_suggestions"`
+}
+
+type SellInspirationOutput struct {
+	Preferences     []string `json:"preferences"`
+	Skills          []string `json:"skills"`
+	Times           []string `json:"times"`
+	ValuationOrTags []string `json:"valuation_or_tags"`
+}
+
+func (c *Client) SellInspiration(ctx context.Context, input SellInspirationInput) (SellInspirationOutput, error) {
+	return callAgent[SellInspirationOutput](ctx, c, "sell-inspiration", "6b7b69cab1c57d3b60d89e69b17977cfa344a9649470fc37f137fafb7f8b4e26", input)
 }
 
 type SellerProfileEditorInput = string

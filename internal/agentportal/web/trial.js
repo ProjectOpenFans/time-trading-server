@@ -296,7 +296,7 @@ export function createTrial(source) {
       if (active) active.question = question.value;
       active = {id: result.id, system: result.system, singleTurn: result.single_turn, scene: body.scene_id,
         fixed:result.case, question: result.case?.question || "", turns: [],
-        form: inputForm(result.input)};
+        form: inputForm(result.input, source.inputExamples(body.scene_id))};
       sessions.push(active);
       question.value = active.question;
       byID("trial-setup").open = false;

@@ -1,0 +1,120 @@
+{
+  "id": "buy-inspiration",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "input": {
+    "type": "object",
+    "properties": {
+      "city": {
+        "type": "string",
+        "title": "买家所在城市"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "买家公开标签"
+      },
+      "people": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "city": {
+              "type": "string"
+            },
+            "bio": {
+              "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "user_id",
+            "city",
+            "bio",
+            "tags"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 2,
+        "title": "发现页本批候选人"
+      },
+      "recent": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "title": "近期已看或发过的内容"
+      }
+    },
+    "required": [
+      "city",
+      "tags",
+      "people",
+      "recent"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "online": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "title": "线上开放邀约"
+      },
+      "offline": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "title": "线下开放邀约"
+      },
+      "directed": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "user_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            }
+          },
+          "required": [
+            "user_id",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 2,
+        "title": "定向邀约"
+      }
+    },
+    "required": [
+      "online",
+      "offline",
+      "directed"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}
