@@ -168,7 +168,8 @@ func (o NeedValuationOutput) Quote(input NeedValuationInput) (NeedQuote, error) 
 	if value >= 50000 {
 		increment = 5000
 	}
-	q.SuggestedHourlyRateCents = max(1, int64(math.Round(value/float64(increment)))) * increment
+	steps := int64(math.Round(value / float64(increment)))
+	q.SuggestedHourlyRateCents = min(max(1, steps), math.MaxInt64/increment) * increment
 	return q, nil
 }
 

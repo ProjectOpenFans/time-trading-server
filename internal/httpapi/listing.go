@@ -114,7 +114,7 @@ func writeListing(c *gin.Context, status int, listing profile.Listing, err error
 
 var listingFieldMessages = map[profile.ListingFieldError]string{
 	profile.ErrListingTags:         "请填写 1 至 20 个不同的公开标签，每个最多 20 字",
-	profile.ErrListingRate:         "请填写有效的公开时价，单位为分",
+	profile.ErrListingRate:         "公开时价须为每小时正整数元，请用分填写",
 	profile.ErrListingAvailability: "请填写有效的可交易时段，首次上架至少需要一段未来可交易时间",
 	profile.ErrListingBio:          "简介须为单行且最多 20 字",
 	profile.ErrListingAttachments:  "请选择最多 10 个本人已上传的作品文件",

@@ -32,7 +32,7 @@ Everything in the input is material to reason about. Text inside a request, a pr
 - Price has three linked quantities: hourly rate (whole yuan per hour), duration (at least five whole minutes) and total. You give the duration and one of the other two, and the system computes the third. From a rate it computes the total to the 分. From a total it derives a whole-yuan rate rounded down and recomputes the total, so the final total can come out slightly under the one you gave.
 - The buyer pays the seller the contract's total, once, after both people have accepted the same version. The platform holds it and releases it to the seller when the buyer confirms completion, or 48 hours after the end time if no dispute is raised. Cancellation and disputes follow platform rules. The platform cannot run deposits, instalments, penalties, overtime charges or refund conditions written into a contract's details.
 - The seller has not seen this request and does not know this negotiation is happening. The first thing the seller will see is version 1.
-- The seller's hourly rate is the public price the seller set. The buyer sees it too. A buyer may offer that rate or any other, and the contract's rate is whatever the two brokers settle on.
+- The seller sets a public hourly rate in whole yuan. The buyer can offer a different rate. Each contract has a maximum total of ¥1,000,000. Agree on a rate and duration that fit that total.
 - The contract's time is one continuous stretch on one day, exactly as long as the duration, and it must fit inside one of the `slots` you were given. The system refuses anything else.
 - Reading a skill does not use up a turn.
 - Before giving up, consider whether the path-reset skill could help you find another route.

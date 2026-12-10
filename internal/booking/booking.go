@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/tradeprice"
 )
 
 var (
@@ -112,7 +113,7 @@ func (terms Terms) normalize() (Terms, error) {
 	if !terms.Slot.Valid(24 * time.Hour) {
 		return Terms{}, ErrInvalidRequest
 	}
-	if terms.PriceCents < 1 || terms.PriceCents > 100_000_000 {
+	if terms.PriceCents < 1 || terms.PriceCents > tradeprice.MaxContractTotalCents {
 		return Terms{}, ErrInvalidRequest
 	}
 	if !utf8.ValidString(terms.Title) || strings.IndexFunc(terms.Title, func(r rune) bool {

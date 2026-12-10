@@ -8,6 +8,7 @@ import (
 
 	"time-trading-server/internal/agent"
 	"time-trading-server/internal/calendar"
+	"time-trading-server/internal/tradeprice"
 )
 
 type ListingPrefill struct {
@@ -19,7 +20,7 @@ type ListingPrefill struct {
 
 func listingPrefill(out agent.ListingIntakeOutput, now time.Time) (*ListingPrefill, error) {
 	p := ListingPrefill{ExpectedHourlyRateCents: out.ExpectedHourlyRateCents}
-	if rate := p.ExpectedHourlyRateCents; rate != nil && (*rate <= 0 || *rate%100 != 0 || *rate > 100000000) {
+	if rate := p.ExpectedHourlyRateCents; rate != nil && !tradeprice.ValidRate(*rate) {
 		return nil, fmt.Errorf("%w: invalid listing rate", agent.ErrInvalidOutput)
 	}
 	if out.TradingPreferences != nil {

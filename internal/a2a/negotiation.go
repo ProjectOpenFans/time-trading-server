@@ -41,7 +41,6 @@ const (
 const (
 	DefaultTurnsPerSide = 8
 	maxReruns           = 2
-	maxCents            = 100_000_000
 )
 
 var ErrRejected = errors.New("negotiation turn rejected after reruns")

@@ -194,12 +194,13 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
     let tags;
     const pending = result.prefill || {};
     const rate = document.createElement("input");
-    rate.type = "number";
-    rate.min = "1";
-    rate.step = "1";
+    rate.type = "text";
+    rate.inputMode = "numeric";
+    rate.pattern = "[1-9][0-9]*";
     rate.required = true;
     let ownRate = pending.expected_hourly_rate_cents != null;
-    if (ownRate) rate.value = String(pending.expected_hourly_rate_cents / 100);
+    const wholeYuan = cents => (BigInt(JSON.stringify(cents)) / 100n).toString();
+    if (ownRate) rate.value = wholeYuan(pending.expected_hourly_rate_cents);
     rate.addEventListener("input", () => { ownRate = true; });
     const prefs = document.createElement("textarea");
     prefs.value = (pending.trading_preferences || []).join("\n");
@@ -238,13 +239,13 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
           availabilities.push(slot);
         }
         if (!availabilities.length) { status.textContent = "请添加至少一段可交易时间。"; return; }
-        const draft = {text: result.text, tags, rate: Number(rate.value) * 100,
+        const draft = {text: result.text, tags, rate: parseLLMJSON(rate.value + "00"),
           preferences: prefs.value.split("\n").map(value => value.trim()).filter(Boolean), availabilities};
         if (viewer.id === "guest") { guestListing = draft; register(); } else { startListing(draft); }
       }));
     return (confirmed, quote) => {
       tags = confirmed;
-      summary.textContent = "本人指导时价 ¥" + Number(quote.suggested_hourly_rate_cents) / 100 + "/时 · " + quote.explanation;
+      summary.textContent = "本人指导时价 ¥" + wholeYuan(quote.suggested_hourly_rate_cents) + "/时 · " + quote.explanation;
       const items = (quote.tag_suggestions || []).map(text => {
         const item = document.createElement("li");
         item.textContent = text;
@@ -252,7 +253,7 @@ export function setupHomePanel({showProfile, showConversation, startListing, reg
       });
       suggestions.replaceChildren(...items);
       suggestions.hidden = !items.length;
-      if (!ownRate) rate.value = quote.suggested_hourly_rate_cents > 0 ? String(quote.suggested_hourly_rate_cents / 100) : "";
+      if (!ownRate) rate.value = quote.suggested_hourly_rate_cents ? wholeYuan(quote.suggested_hourly_rate_cents) : "";
     };
   }
 

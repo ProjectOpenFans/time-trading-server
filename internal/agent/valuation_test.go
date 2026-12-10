@@ -55,6 +55,7 @@ func TestNeedCandidatePricing(t *testing.T) {
 		{"out of town, missing price and invented id", neutral, []int64{0, 90000}, `[{"user_id":1,"fit":"full","basis":"identity"},{"user_id":2,"fit":"full","basis":"identity"},{"user_id":99,"fit":"full","basis":"identity"}]`, "上海市", 40000, "independent"},
 		{"below five hundred rounds to tens", neutral, []int64{43500}, `[{"user_id":1,"fit":"full","basis":"identity"}]`, "", 44000, "full"},
 		{"over five hundred rounds to fifties", neutral, []int64{52500}, `[{"user_id":1,"fit":"full","basis":"identity"}]`, "", 55000, "full"},
+		{"highest representable rounded quote", neutral, []int64{9_223_372_036_854_775_800}, `[{"user_id":1,"fit":"full","basis":"identity"}]`, "", 9_223_372_036_854_775_000, "full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var candidates []discovery.ValuationCandidate

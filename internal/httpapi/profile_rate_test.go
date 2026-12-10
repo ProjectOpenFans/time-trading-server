@@ -62,12 +62,13 @@ func TestExpectedHourlyRate(t *testing.T) {
 	checkReads("25000")
 }
 
-func TestExpectedHourlyRateUpperBound(t *testing.T) {
+func TestListingRateAcceptsWholeYuanAboveOneMillion(t *testing.T) {
 	router, _ := authRouter(t, false)
 	cookie, id := profileAccountWithHandle(t, router, "limit@example.com", "MING")
 	input := sampleListingRequest()
-	input.ExpectedHourlyRateCents = new(int64(100_000_000))
+	input.ExpectedHourlyRateCents = new(int64(100_000_100))
 	createTestListing(t, router, cookie, input)
+	expectListing(t, profileRequest(router, "PATCH", listingPath, `{"expected_hourly_rate_cents":9223372036854775800}`, cookie, ""), 200)
 	for _, rate := range []string{"100000001", "9223372036854775807"} {
 		expectAuthError(t, profileRequest(router, "PATCH", listingPath, `{"expected_hourly_rate_cents":`+rate+"}", cookie, ""),
 			400, "invalid_listing_expected_hourly_rate_cents")
@@ -81,7 +82,7 @@ func TestExpectedHourlyRateUpperBound(t *testing.T) {
 	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if resp.Code != 200 || body.Profile.Rate != 100_000_000 {
+	if resp.Code != 200 || body.Profile.Rate != 9_223_372_036_854_775_800 {
 		t.Fatalf("after rejected updates: %d %s", resp.Code, resp.Body.String())
 	}
 }

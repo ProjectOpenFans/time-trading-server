@@ -161,7 +161,7 @@
           "hourly_rate_cents": {
             "type": "integer",
             "minimum": 100,
-            "description": "时价 in 分 per hour, a whole number of yuan (¥800 per hour is 80000). Give either this or total_price_cents. The system computes the other."
+            "description": "时价 in 分 per hour, a whole number of yuan (¥800 per hour is 80000). Give either this or total_price_cents. The computed contract total must fit within 100000000 分."
           },
           "location_address": {
             "type": "string",
@@ -183,6 +183,7 @@
           "total_price_cents": {
             "type": "integer",
             "minimum": 1,
+            "maximum": 100000000,
             "description": "总价 in 分 (¥500 is 50000). Give either this or hourly_rate_cents. When you give the total, the system derives a whole-yuan hourly rate rounded down and recomputes the total, so the final total never exceeds the one you gave."
           }
         },

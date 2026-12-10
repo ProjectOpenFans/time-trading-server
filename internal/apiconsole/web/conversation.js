@@ -358,8 +358,13 @@ function sellerPanel(data, form, submit) {
   const values = data.preview;
   for (const [key, label] of Object.entries({nickname:"昵称", city:"城市", gender:"性别（male / female）", avatar_file_id:"头像文件 ID", bio:"简介", expected_hourly_rate_cents:"期望时价（分/小时）", attachment_file_ids:"作品文件 ID（每行一个）", trading_preferences:"私密接单偏好（每行一条）"})) {
     const list = ["attachment_file_ids", "trading_preferences"].includes(key);
-    const initial = list ? (values[key] ?? []).join("\n") : String(values[key] ?? "");
-    const control = input(fields, label, initial, key, list ? "textarea" : key === "expected_hourly_rate_cents" ? "number" : "text");
+    const initial = list ? (values[key] ?? []).join("\n") : key === "expected_hourly_rate_cents" ? numberText(values[key]) : String(values[key] ?? "");
+    const control = input(fields, label, initial, key, list ? "textarea" : "text");
+    if (key === "expected_hourly_rate_cents") {
+      control.inputMode = "numeric";
+      control.pattern = "[1-9][0-9]*00";
+      control.required = true;
+    }
     inputs.set(key, {control, initial, list});
   }
   form.track("profile", fields);
@@ -372,7 +377,13 @@ function sellerPanel(data, form, submit) {
   details.append(button("暂存资料修改", () => {
     const changes = {};
     for (const [key, {control, initial, list}] of inputs) {
-      if (control.value !== initial) changes[key] = list ? lines(control.value) : key === "expected_hourly_rate_cents" ? control.valueAsNumber : control.value;
+      if (control.value === initial) continue;
+      if (key === "expected_hourly_rate_cents") {
+        if (!control.reportValidity()) return;
+        changes[key] = parseLLMJSON(control.value);
+      } else {
+        changes[key] = list ? lines(control.value) : control.value;
+      }
     }
     form.stage("profile", "edit_seller_preview", {profile_changes: changes});
   }));

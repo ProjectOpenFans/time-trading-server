@@ -62,7 +62,7 @@ type A2aNegotiationOutput struct {
 }
 
 func (c *Client) A2aNegotiation(ctx context.Context, input A2aNegotiationInput) (A2aNegotiationOutput, error) {
-	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "d2a1e99821ab42b4f5fda1a06fa2a3a48ca79277d8b7bcc6b94c49f0841d3c0d", input)
+	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "43bc08483fe7216bd43dee3ce28527f8521978263caef86df9123a38fe83dd00", input)
 }
 
 type BookingNegotiationInput = string
@@ -308,7 +308,7 @@ type ListingIntakeOutput struct {
 }
 
 func (c *Client) ListingIntake(ctx context.Context, input ListingIntakeInput) (ListingIntakeOutput, error) {
-	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "d99948a6c1eb15f8d96c742442b941ce449f3054a92f1f963f4d3da101b3eb9e", input)
+	return callAgent[ListingIntakeOutput](ctx, c, "listing-intake", "52cf27f47ad10cb661a0cb7e9ab66ae62f9c03e886feb8a3be7a2ec93be49da9", input)
 }
 
 type MatchingAngleInput struct {
@@ -422,7 +422,7 @@ type NeedValuationOutput struct {
 }
 
 func (c *Client) NeedValuation(ctx context.Context, input NeedValuationInput) (NeedValuationOutput, error) {
-	return callAgent[NeedValuationOutput](ctx, c, "need-valuation", "03b605052d58a4eaffa8fbd35c49ad2c3d21533ee627af1ef43bfcd11c470540", input)
+	return callAgent[NeedValuationOutput](ctx, c, "need-valuation", "11818318775d0d591b456745a53e41320181dd6528b0c0f508091e3e936133cf", input)
 }
 
 type PlatformSupportInput = string
@@ -500,5 +500,5 @@ type SellerProfileEditorOutput struct {
 }
 
 func (c *Client) SellerProfileEditor(ctx context.Context, input SellerProfileEditorInput) (SellerProfileEditorOutput, error) {
-	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "ad691445cf905a1528501023fee048e3ee37a9b6d0a54b91ff84f9a51544bbcc", input)
+	return callAgent[SellerProfileEditorOutput](ctx, c, "seller-profile-editor", "60c7632ef6a4042abdd7beda3619e6851c07acc33142240e13d0b567da2b9af8", input)
 }

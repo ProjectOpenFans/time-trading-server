@@ -187,9 +187,8 @@
           "expected_hourly_rate_cents": {
             "type": "integer",
             "title": "期望时价",
-            "description": "人民币分/小时。",
-            "minimum": 1,
-            "maximum": 100000000
+            "description": "公开挂牌时价，单位为分。每小时按正整数元挂牌。",
+            "minimum": 100
           },
           "attachment_file_ids": {
             "type": "array",
@@ -227,13 +226,10 @@
         "properties": {
           "percent": {
             "type": "integer",
-            "minimum": -100,
-            "maximum": 10000
+            "minimum": -100
           },
           "delta_cents": {
-            "type": "integer",
-            "minimum": -100000000,
-            "maximum": 100000000
+            "type": "integer"
           }
         },
         "required": [],

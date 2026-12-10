@@ -205,6 +205,9 @@ func TestMatchingTiesAndPriceNotes(t *testing.T) {
 		{full, 9000, "不高于"}, {full, 12000, "比买家的¥41.67多¥8.33"},
 		{publicRequest{Total: new(int64(60000))}, 80000, "可买45分钟"}, {publicRequest{Total: new(int64(60100))}, 80000, "可买45分钟"},
 		{publicRequest{Total: new(int64(9))}, 100, "可买5分钟"}, {publicRequest{Total: new(int64(8))}, 100, "不足5分钟"}, {publicRequest{Total: new(int64(7))}, 100, "不足5分钟"},
+		{publicRequest{Total: new(int64(200_000_000))}, 100_000_000, "可买60分钟"},
+		{publicRequest{Total: new(int64(200_000_000))}, 1_200_000_100, "需要协商时价"},
+		{publicRequest{Duration: new(int64(120)), Rate: new(int64(100)), Total: new(int64(200))}, 9_223_372_036_854_775_800, "超过单份合同100万元"},
 	} {
 		if got := priceNote(tc.request, tc.rate); !strings.Contains(got, tc.want) {
 			t.Errorf("unexpected price note %q", got)

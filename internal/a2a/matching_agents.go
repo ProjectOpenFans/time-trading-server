@@ -158,16 +158,27 @@ func yuan(cents int64) string {
 
 func priceNote(request publicRequest, rate int64) string {
 	if request.Duration == nil {
+		minimumTotal := tradeprice.Total(tradeprice.MinMinutes, rate)
+		if minimumTotal > tradeprice.MaxContractTotalCents {
+			return fmt.Sprintf("买家预算¥%s。按标价¥%s/时，最短%d分钟共¥%s，已超过单份合同100万元的总价上限。需要协商时价。", yuan(*request.Total), yuan(rate), tradeprice.MinMinutes, yuan(minimumTotal))
+		}
+		if *request.Total > tradeprice.MaxContractTotalCents {
+			minutes := tradeprice.Minutes(rate, tradeprice.MaxContractTotalCents)
+			return fmt.Sprintf("买家预算¥%s，单份合同总价最多100万元。按标价¥%s/时，以单份合同上限可买%d分钟。", yuan(*request.Total), yuan(rate), minutes)
+		}
 		minutes := tradeprice.Minutes(rate, *request.Total)
 		if minutes == 0 {
-			return fmt.Sprintf("买家只给了预算¥%s，没有定时长。按标价¥%s/时，预算向下折算不足%d分钟（%d分钟约¥%s）。", yuan(*request.Total), yuan(rate), tradeprice.MinMinutes, tradeprice.MinMinutes, yuan(tradeprice.Total(tradeprice.MinMinutes, rate)))
+			return fmt.Sprintf("买家只给了预算¥%s，没有定时长。按标价¥%s/时，预算向下折算不足%d分钟（%d分钟约¥%s）。", yuan(*request.Total), yuan(rate), tradeprice.MinMinutes, tradeprice.MinMinutes, yuan(minimumTotal))
 		}
 		return fmt.Sprintf("买家只给了预算¥%s，没有定时长。按标价¥%s/时，这笔预算可买%d分钟。", yuan(*request.Total), yuan(rate), minutes)
+	}
+	total := tradeprice.Total(*request.Duration, rate)
+	if total == 0 || total > tradeprice.MaxContractTotalCents {
+		return fmt.Sprintf("标价¥%s/时。按标价约%d分钟会超过单份合同100万元的总价上限，可协商时长或时价。", yuan(rate), *request.Duration)
 	}
 	if rate <= *request.Rate {
 		return fmt.Sprintf("标价¥%s/时，不高于买家出价的¥%s/时。", yuan(rate), yuan(*request.Rate))
 	}
-	total := tradeprice.Total(*request.Duration, rate)
 	return fmt.Sprintf("标价¥%s/时，买家出价¥%s/时。按标价，%d分钟共¥%s，比买家的¥%s多¥%s。", yuan(rate), yuan(*request.Rate), *request.Duration, yuan(total), yuan(*request.Total), yuan(total-*request.Total))
 }
 

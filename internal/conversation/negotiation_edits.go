@@ -19,7 +19,7 @@ import (
 func roomAmount(cents int64) string { return fmt.Sprintf("¥%d.%02d", cents/100, cents%100) }
 
 func rateForTotal(minutes, total int64, rule string) (int64, string, error) {
-	if minutes < tradeprice.MinMinutes || minutes > 1440 || total < 1 || total > 100000000 {
+	if minutes < tradeprice.MinMinutes || minutes > 1440 || total < 1 || total > tradeprice.MaxContractTotalCents {
 		return 0, "", agent.ErrInvalidOutput
 	}
 	lower := tradeprice.Rate(minutes, total)
@@ -37,7 +37,7 @@ func rateForTotal(minutes, total int64, rule string) (int64, string, error) {
 		}
 		return 0, "这个时长按最低整元时价也会超过预算，可以缩短时长。", nil
 	case "at_least":
-		if tradeprice.Total(minutes, upper) > 100_000_000 {
+		if tradeprice.Total(minutes, upper) > tradeprice.MaxContractTotalCents {
 			return 0, "按这个时长和整元时价会超过平台总价上限，请调整时长或最低总价。", nil
 		}
 		return upper, "", nil
@@ -45,7 +45,7 @@ func rateForTotal(minutes, total int64, rule string) (int64, string, error) {
 		if lower == 0 {
 			return 0, "最低可约总价是" + roomAmount(tradeprice.Total(minutes, upper)) + "，要按这个金额改吗？", nil
 		}
-		if tradeprice.Total(minutes, upper) > 100_000_000 {
+		if tradeprice.Total(minutes, upper) > tradeprice.MaxContractTotalCents {
 			return 0, "这个时长在平台范围内最接近的总价是" + roomAmount(tradeprice.Total(minutes, lower)) + "，要按这个金额改吗？", nil
 		}
 		return 0, fmt.Sprintf("这个时长按整元时价，可选总价 %s 或 %s。你要哪一个？", roomAmount(tradeprice.Total(minutes, lower)), roomAmount(tradeprice.Total(minutes, upper))), nil

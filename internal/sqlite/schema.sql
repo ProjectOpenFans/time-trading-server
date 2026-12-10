@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     bio TEXT NOT NULL DEFAULT '' CHECK (length(bio) <= 20),
     attachments TEXT NOT NULL DEFAULT '[]' CHECK (json_type(attachments) = 'array' AND json_array_length(attachments) <= 10),
     trading_preferences TEXT NOT NULL DEFAULT '[]' CHECK (json_type(trading_preferences) = 'array'),
-    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents BETWEEN 100 AND 100000000 AND expected_hourly_rate_cents % 100 = 0),
+    expected_hourly_rate_cents INTEGER NOT NULL CHECK (expected_hourly_rate_cents >= 100 AND expected_hourly_rate_cents % 100 = 0),
     card_revision INTEGER NOT NULL DEFAULT 1,
     valuation_revision INTEGER NOT NULL DEFAULT 0,
     look_score INTEGER NOT NULL DEFAULT 0 CHECK (look_score BETWEEN 0 AND 30),

@@ -2,7 +2,10 @@ package tradeprice
 
 import "math/big"
 
-const MinMinutes int64 = 5
+const (
+	MinMinutes            int64 = 5
+	MaxContractTotalCents int64 = 100_000_000
+)
 
 func ValidRate(rate int64) bool { return rate >= 100 && rate%100 == 0 }
 

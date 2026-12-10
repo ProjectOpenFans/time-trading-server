@@ -42,8 +42,7 @@
       "expected_hourly_rate_cents": {
         "type": "integer",
         "minimum": 100,
-        "maximum": 100000000,
-        "description": "卖家明确设定的公开挂牌时价（分），与估价、最低接单门槛分开。"
+        "description": "卖家明确设定的公开挂牌时价，按正整数元/小时报价，以分传入。挂牌不限额。估价单独计算，私密最低接单门槛写入 trading_preferences。"
       },
       "trading_preferences": {
         "type": "array",

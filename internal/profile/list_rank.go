@@ -43,10 +43,11 @@ func (s listedSeller) points(now time.Time, viewerID int64, viewerCity string, r
 		total += 5
 	}
 	if s.GuideCents > 0 && s.GuideCents < s.HourlyRateCents {
+		premium := s.HourlyRateCents - s.GuideCents
 		switch {
-		case 2*s.HourlyRateCents > 5*s.GuideCents:
+		case premium-s.GuideCents > s.GuideCents/2:
 			total -= 10
-		case 2*s.HourlyRateCents > 3*s.GuideCents:
+		case premium > s.GuideCents/2:
 			total -= 5
 		}
 	}

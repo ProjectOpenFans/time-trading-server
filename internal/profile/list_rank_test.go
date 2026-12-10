@@ -43,7 +43,7 @@ func TestDiscoverySystemScores(t *testing.T) {
 			t.Fatalf("outside 48h = %d", got)
 		}
 	}
-	for _, tc := range []struct{ price, guide, want int64 }{{150, 100, 20}, {151, 100, 15}, {250, 100, 15}, {251, 100, 10}, {500, 0, 20}} {
+	for _, tc := range []struct{ price, guide, want int64 }{{150, 100, 20}, {151, 100, 15}, {250, 100, 15}, {251, 100, 10}, {500, 0, 20}, {9_223_372_036_854_775_800, 10_000, 10}} {
 		s := base
 		s.HourlyRateCents, s.GuideCents = tc.price, tc.guide
 		if got := s.points(now, 0, "", 0); got != tc.want {

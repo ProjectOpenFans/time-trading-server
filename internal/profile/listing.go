@@ -143,7 +143,7 @@ func (p ListingPatch) normalize(ctx context.Context, tx *sql.Tx, userID int64) (
 			return c, err
 		}
 	}
-	if rate := p.ExpectedHourlyRateCents; rate != nil && (!tradeprice.ValidRate(*rate) || *rate > 100_000_000) {
+	if rate := p.ExpectedHourlyRateCents; rate != nil && !tradeprice.ValidRate(*rate) {
 		return c, ErrListingRate
 	}
 	c.rate = p.ExpectedHourlyRateCents

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestListingHourlyRateDatabaseLimit(t *testing.T) {
+func TestListingHourlyRateStoresPositiveWholeYuan(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "rates.db")
 	db, err := Open(ctx, path)
@@ -43,13 +43,12 @@ func TestListingHourlyRateDatabaseLimit(t *testing.T) {
 		t.Fatalf("stored tag = %q, want 音乐", tag)
 	}
 	const update = "UPDATE seller_listings SET expected_hourly_rate_cents = ? WHERE user_id = 1"
-	if _, err := reopened.ExecContext(ctx, update, 100_000_000); err != nil {
+	if _, err := reopened.ExecContext(ctx, update, int64(9_223_372_036_854_775_800)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reopened.ExecContext(ctx, update, 100_000_001); err == nil {
-		t.Fatal("database accepted a rate above the maximum")
-	}
-	if _, err := reopened.ExecContext(ctx, update, nil); err == nil {
-		t.Fatal("database accepted a missing rate")
+	for _, invalid := range []any{100_000_001, 0, -100, nil} {
+		if _, err := reopened.ExecContext(ctx, update, invalid); err == nil {
+			t.Fatal("database accepted invalid listing rate", invalid)
+		}
 	}
 }

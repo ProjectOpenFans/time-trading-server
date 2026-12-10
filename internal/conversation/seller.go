@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
 
@@ -91,15 +92,8 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 		if (adj.Percent == nil) == (adj.DeltaCents == nil) || (changes.ProfileChanges != nil && changes.ProfileChanges.ExpectedHourlyRateCents != nil) {
 			return nil, agent.ErrInvalidOutput
 		}
-		base := editor.Preview.ExpectedHourlyRateCents
-		value := base
-		if adj.Percent != nil {
-			value = (base*(100+*adj.Percent) + 50) / 100
-		} else {
-			value += *adj.DeltaCents
-		}
-		value = (value + 500) / 1000 * 1000
-		if value <= 0 || value > 100000000 {
+		value, ok := adjustedListingRate(editor.Preview.ExpectedHourlyRateCents, adj.Percent, adj.DeltaCents)
+		if !ok {
 			return nil, agent.ErrInvalidOutput
 		}
 		if changes.ProfileChanges == nil {
@@ -194,6 +188,24 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 		}
 		return content, nil
 	}, nil
+}
+
+func adjustedListingRate(base int64, percent, delta *int64) (int64, bool) {
+	var change big.Int
+	if percent != nil {
+		change.Mul(big.NewInt(base/100), big.NewInt(*percent))
+	} else {
+		change.SetInt64(*delta)
+	}
+	change.Add(&change, big.NewInt(base))
+	change.Add(&change, big.NewInt(500))
+	step := big.NewInt(1000)
+	change.Quo(&change, step)
+	change.Mul(&change, step)
+	if change.Sign() <= 0 || !change.IsInt64() {
+		return 0, false
+	}
+	return change.Int64(), true
 }
 
 func sellerFeedback(err error) string {

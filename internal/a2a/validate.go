@@ -167,13 +167,13 @@ func price(duration int64, rate, total *int64) (int64, int64, string) {
 	if rate != nil {
 		hourly = *rate
 	} else {
-		if *total < 1 || *total > maxCents {
+		if *total < 1 || *total > tradeprice.MaxContractTotalCents {
 			return 0, 0, "总价超出范围。"
 		}
 		hourly = tradeprice.Rate(duration, *total)
 	}
 	amount := tradeprice.Total(duration, hourly)
-	if amount < 1 || amount > maxCents {
+	if amount < 1 || amount > tradeprice.MaxContractTotalCents {
 		return 0, 0, "时价必须为正整数元，合同总价须在1到100000000分之间。"
 	}
 	return hourly, amount, ""

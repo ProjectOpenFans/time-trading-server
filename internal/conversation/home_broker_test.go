@@ -114,6 +114,35 @@ func TestHomeSellerStagesRelativePriceAndPrivateThreshold(t *testing.T) {
 	if err != nil || r.Reply == nil || !strings.Contains(r.Reply.Text, "460") || e.Preview.ExpectedHourlyRateCents != 46000 || e.Current.ExpectedHourlyRateCents == 46000 || len(e.Preview.TradingPreferences) != 1 || strings.Contains(strings.Join(e.Preview.Tags, ""), "500") {
 		t.Fatal(e, err, r.Reply)
 	}
+	connectModel(t, s, func(context.Context, llm.Request) (llm.Result, error) {
+		return modelAnswer(`{"reply":"已更新预览。","rate_adjustment":{"delta_cents":120000000}}`), nil
+	})
+	if _, err = s.Send(t.Context(), owner, id, SendInput{ClientMessageID: "raise", Text: "在预览的挂牌时价上再加120万元。"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sellerPanel(t, s, owner, id).Preview.ExpectedHourlyRateCents; got != 120_046_000 {
+		t.Fatal("listing adjustment above one million yuan", got)
+	}
+}
+
+func TestSellerAdjustsLargeListingRates(t *testing.T) {
+	const base int64 = 9_223_372_036_854_775_000
+	for _, tc := range []struct {
+		base, want     int64
+		percent, delta *int64
+	}{
+		{100_000_000, 120_000_000, new(int64(20)), nil},
+		{base, base, new(int64(0)), nil},
+		{base, base - 1000, nil, new(int64(-1000))},
+		{base, 0, nil, new(int64(1000))},
+		{base, 0, new(int64(200)), nil},
+		{100, 0, new(int64(-100)), nil},
+	} {
+		got, ok := adjustedListingRate(tc.base, tc.percent, tc.delta)
+		if got != tc.want || ok != (tc.want > 0) {
+			t.Fatal(tc, got, ok)
+		}
+	}
 }
 
 func TestHomePrivateCeilingPanelEdits(t *testing.T) {

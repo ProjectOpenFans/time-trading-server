@@ -21,7 +21,8 @@ func TestBookingInputBounds(t *testing.T) {
 		{"no seller", func(in *Agreement) { in.SellerID = 0 }},
 		{"zero price", func(in *Agreement) { in.HourlyRateCents = 0 }},
 		{"negative price", func(in *Agreement) { in.HourlyRateCents = -1 }},
-		{"over price", func(in *Agreement) { in.HourlyRateCents = 100_000_001 }},
+		{"fractional yuan hourly rate", func(in *Agreement) { in.HourlyRateCents = 100_000_001 }},
+		{"over total at five minutes", func(in *Agreement) { in.HourlyRateCents = 1_200_000_100 }},
 		{"zero length", func(in *Agreement) { in.EndAt = start }},
 		{"reversed", func(in *Agreement) { in.EndAt = start.Add(-time.Hour) }},
 		{"over one day", func(in *Agreement) { in.EndAt = start.Add(24*time.Hour + 15*time.Minute) }},
@@ -46,6 +47,10 @@ func TestBookingInputBounds(t *testing.T) {
 	}
 	if in, err := valid.terms(1); err != nil || in.Title != "咨询" {
 		t.Fatalf("minimum: %+v, %v", in, err)
+	}
+	valid.HourlyRateCents = 1_200_000_000
+	if in, err := valid.terms(1); err != nil || in.TotalPriceCents != 100_000_000 {
+		t.Fatal("five minutes at the contract total limit", in, err)
 	}
 	valid.HourlyRateCents = 100_000_000
 	valid.EndAt = start.Add(time.Hour)

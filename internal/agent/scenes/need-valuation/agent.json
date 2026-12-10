@@ -49,7 +49,6 @@
             "hourly_rate_cents": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 100000000,
               "description": "卖家的公开挂牌价，缺少报价的样本不计价。"
             }
           },

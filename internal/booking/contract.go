@@ -45,7 +45,7 @@ type ContractVersion struct {
 }
 
 func (in VersionInput) ContractTerms() (ContractTerms, error) {
-	if !in.Slot.Valid(24*time.Hour) || in.HourlyRateCents <= 0 || in.HourlyRateCents > 100_000_000*12 {
+	if !in.Slot.Valid(24 * time.Hour) {
 		return ContractTerms{}, ErrInvalidRequest
 	}
 	minutes := int64(in.EndAt.Sub(in.StartAt) / time.Minute)
