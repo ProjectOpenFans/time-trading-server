@@ -47,7 +47,7 @@ type Editor struct {
 
 func targetProfile(ctx context.Context, tx *sql.Tx, id int64) (profile.Profile, error) {
 	p, err := profile.GetInTx(ctx, tx, id)
-	if errors.Is(err, profile.ErrNotFound) {
+	if errors.Is(err, profile.ErrNotFound) || (err == nil && !p.HasListed) {
 		return profile.Profile{}, ErrTarget
 	}
 	return p, err

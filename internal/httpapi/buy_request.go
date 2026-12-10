@@ -264,7 +264,7 @@ var buyRequestFieldMessages = map[buyrequest.FieldError]string{
 	buyrequest.ErrAttachments:        "请选择最多 9 个可用于当前委托的交易附件",
 	buyrequest.ErrPricing:            "请核对用于计算的两项价格，金额须精确到分、时长须精确到整分钟；开放单也可仅确认总预算",
 	buyrequest.ErrHourlyRate:         "时价须为正整数，单位为分/小时",
-	buyrequest.ErrTarget:             "请选择有公开资料的目标用户，发布时须选择其他用户",
+	buyrequest.ErrTarget:             "请选择一位已上架的其他卖家",
 	buyrequest.ErrTitle:              "请填写有效的委托标题",
 	buyrequest.ErrDuration:           "购买时长须为正整数，单位为分钟",
 	buyrequest.ErrExpectedTotalPrice: "预期总价须为正整数，单位为人民币分",

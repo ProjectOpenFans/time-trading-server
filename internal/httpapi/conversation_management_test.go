@@ -200,7 +200,7 @@ func TestDeleteDraftViaBuyRequestRemovesConversationAtomically(t *testing.T) {
 	}
 }
 
-func TestDirectedBuyRequestCanTargetUnlistedUser(t *testing.T) {
+func TestDirectedBuyRequestRequiresListedSeller(t *testing.T) {
 	h, _, _ := conversationRouter(t)
 	owner, _ := profileAccount(t, h, "directed-buyer@example.test")
 	target, seller := profileAccount(t, h, "unlisted-target@example.test")
@@ -208,13 +208,18 @@ func TestDirectedBuyRequestCanTargetUnlistedUser(t *testing.T) {
 	order := fmt.Sprintf("/%d", conversationDraft(t, d).ID)
 	listing := sampleListingRequest()
 	slot := listing.Availabilities[0].Slot
-	draft := readBuyRequest(t, callBuyRequest(h, "PATCH", order, contractBody("摄影交流", slot), owner), 200)
-	draft = readBuyRequest(t, callBuyRequest(h, "PATCH", order, fmt.Sprintf(`{"target_user_id":%d,"duration_minutes":5}`, seller), owner), 200)
+	readBuyRequest(t, callBuyRequest(h, "PATCH", order, contractBody("摄影交流", slot), owner), 200)
+	selection := fmt.Sprintf(`{"target_user_id":%d,"duration_minutes":5}`, seller)
+	expectAuthError(t, callBuyRequest(h, "POST", "", selection, owner), 400, "buy_request_invalid_target_user_id")
+	expectAuthError(t, callBuyRequest(h, "PATCH", order, selection, owner), 400, "buy_request_invalid_target_user_id")
+	if draft := readBuyRequest(t, callBuyRequest(h, "GET", order, "", owner), 200); draft.TargetUserID != nil {
+		t.Fatal(draft)
+	}
+	createTestListing(t, h, target, listing)
+	draft := readBuyRequest(t, callBuyRequest(h, "PATCH", order, selection, owner), 200)
 	if draft.TargetUserID == nil || *draft.TargetUserID != seller {
 		t.Fatal(draft)
 	}
-	expectAuthError(t, callBuyRequest(h, "POST", order+"/publish", "", owner), 400, "buy_request_invalid_time_windows")
-	createTestListing(t, h, target, listing)
 	published := readBuyRequest(t, callBuyRequest(h, "POST", order+"/publish", "", owner), 200)
 	reopened := chatJSON[conversation.Detail](t, chatRequest(h, "GET", path, "", owner), 200)
 	if got := conversationDraft(t, reopened); !reflect.DeepEqual(got, published) {

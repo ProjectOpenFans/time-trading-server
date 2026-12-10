@@ -12,6 +12,8 @@ func TestBuyConversationTargetAvatar(t *testing.T) {
 	h, _, db := conversationRouter(t)
 	owner, _ := profileAccount(t, h, "avatar-buyer@example.test")
 	target, targetID := profileAccountWithHandle(t, h, "avatar-target@example.test", "MING")
+	listing := sampleListingRequest()
+	createTestListing(t, h, target, listing)
 	detail, path := createOwnedConversation(t, h, conversation.BuyRequest, owner)
 	order := fmt.Sprintf("/%d", conversationDraft(t, detail).ID)
 	directed := fmt.Sprintf(`{"target_user_id":%d,"title":"聊聊摄影"}`, targetID)
@@ -42,8 +44,6 @@ func TestBuyConversationTargetAvatar(t *testing.T) {
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, `{"target_user_id":null}`, owner), 200)
 	checkAvatar("")
 
-	listing := sampleListingRequest()
-	createTestListing(t, h, target, listing)
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, contractBody("聊聊摄影", listing.Availabilities[0].Slot), owner), 200)
 	readBuyRequest(t, callBuyRequest(h, "PATCH", order, fmt.Sprintf(`{"target_user_id":%d,"duration_minutes":60}`, targetID), owner), 200)
 	readBuyRequest(t, callBuyRequest(h, "POST", order+"/publish", "", owner), 200)

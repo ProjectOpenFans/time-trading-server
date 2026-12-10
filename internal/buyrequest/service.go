@@ -12,7 +12,6 @@ import (
 	"time-trading-server/internal/auth"
 	"time-trading-server/internal/calendar"
 	"time-trading-server/internal/files"
-	"time-trading-server/internal/profile"
 	"time-trading-server/internal/tradeprice"
 )
 
@@ -79,12 +78,11 @@ func saveDraft(ctx context.Context, tx *sql.Tx, r *BuyRequest, patch Patch) erro
 		return err
 	}
 	if patch.TargetUserID.Set && r.TargetUserID != nil {
-		exists, err := profile.Exists(ctx, tx, *r.TargetUserID)
-		if err != nil {
-			return err
-		}
-		if !exists {
+		if sameNumber(r.BuyerID, r.TargetUserID) {
 			return ErrTarget
+		}
+		if _, err := targetProfile(ctx, tx, *r.TargetUserID); err != nil {
+			return err
 		}
 	}
 	targetChanged := !sameNumber(previousTarget, r.TargetUserID)

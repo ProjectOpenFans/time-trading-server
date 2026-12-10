@@ -150,15 +150,27 @@ func TestOpenRequestRequiresDurationInEveryFutureWindow(t *testing.T) {
 func TestTargetChangesKeepBuyerPrice(t *testing.T) {
 	s, _ := newRequestService(t)
 	ctx := t.Context()
-	owner := Owner{UserID: 2}
+	owner := Owner{UserID: 1}
+	if _, _, err := s.Create(ctx, Owner{UserID: 2}, Patch{TargetUserID: number(2)}); !errors.Is(err, ErrTarget) {
+		t.Fatal("selected own listing", err)
+	}
 	r, _, err := s.Create(ctx, owner, Patch{Title: Set("点评摄影作品"), TargetUserID: number(2), DurationMinutes: number(120)})
 	if err != nil || r.ExpectedTotalPriceCents != nil {
 		t.Fatal(r, err)
 	}
-	if _, err := s.Publish(ctx, owner, r.ID); !errors.Is(err, ErrTarget) {
+	guestDraft, token, err := s.Create(ctx, Owner{}, Patch{TargetUserID: number(2)})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Update(ctx, owner, r.ID, Patch{TargetUserID: number(1)}); !errors.Is(err, ErrTarget) {
+	if _, err := s.Publish(ctx, Owner{UserID: 2, GuestTokens: []string{token}}, guestDraft.ID); !errors.Is(err, ErrTarget) {
+		t.Fatal("self-target after guest signs in", err)
+	}
+	for _, target := range []int64{3, 99} {
+		if _, err := s.Update(ctx, owner, r.ID, Patch{TargetUserID: number(target)}); !errors.Is(err, ErrTarget) {
+			t.Fatal(target, err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO seller_listings(user_id,first_listed_at,updated_at,expected_hourly_rate_cents) VALUES(3,0,0,20000)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Update(ctx, owner, r.ID, Patch{ExpectedTotalPriceCents: number(49999)}); err != nil {

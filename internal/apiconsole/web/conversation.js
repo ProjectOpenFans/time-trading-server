@@ -250,7 +250,7 @@ function buyerPanel(draft, form) {
   panel.append(attachments);
   const seller = draft.time_selection.target_seller;
   const target = section(seller ? "定向卖家 · " + seller.nickname : "开放求购 · 选择定向卖家");
-  const search = input(target, "@ 公开 ID 或昵称");
+  const search = input(target, "@ 已上架卖家的 ID 或昵称");
   const results = element("div");
   target.append(button("搜索卖家", async () => {
     results.replaceChildren();
@@ -259,7 +259,11 @@ function buyerPanel(draft, form) {
       const data = parseLLMJSON(await response.text());
       if (!response.ok) throw new Error(data.message);
       if (!data.items.length) results.append(element("p", "没有匹配的卖家"));
-      for (const user of data.items) results.append(button("选择 " + user.nickname + " @" + user.handle, () => form.stage("target", "edit_draft", {target_user_id: user.user_id})));
+      for (const user of data.items) {
+        const select = button("选择 " + user.nickname + " @" + user.handle, () => form.stage("target", "edit_draft", {target_user_id: user.user_id}));
+        select.disabled = user.user_id === draft.buyer_id;
+        results.append(select);
+      }
     } catch (error) {
       results.append(element("p", error.message));
     }

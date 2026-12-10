@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS buy_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     buyer_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     guest_hash TEXT,
-    target_user_id INTEGER REFERENCES profiles(user_id),
+    target_user_id INTEGER REFERENCES seller_listings(user_id),
     title TEXT NOT NULL DEFAULT '',
     details TEXT NOT NULL DEFAULT '',
     counterparty_requirements TEXT NOT NULL DEFAULT '',

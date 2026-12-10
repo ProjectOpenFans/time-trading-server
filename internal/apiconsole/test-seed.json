@@ -11,7 +11,7 @@
       "actions": [{"client_action_id": "confirm-budget", "action": "confirm_pricing", "data": {}}]
     },
     {
-      "label": "摄影师的定向求购 · 早间空档",
+      "label": "摄影师向已上架跑者定向求购 · 早间空档",
       "scene": "buy_request", "owner": "photographer", "target": "runner",
       "messages": [
         {"client_message_id": "directed-time", "text": "想和你晨跑一小时，早上有哪些空档？", "reply": {"editor": {"reply": "已按公开时价试算 60 分钟，日期卡里可以选早间空档。", "draft_changes": {"title": "清晨跑步"}, "pricing": {"duration_minutes": 60}, "time_selection": {}}}},

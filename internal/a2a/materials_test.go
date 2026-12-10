@@ -53,10 +53,12 @@ func TestPrivateHistoryWeeklyMinutesAndMissingProfiles(t *testing.T) {
 	if json.Unmarshal(mustJSON(t, c.SellerPrivate), &seller) != nil || seller.Sold != 35 || len(seller.History) != 5 || len(seller.History[0]) != 4 || strings.Contains(string(mustJSON(t, c.SellerPrivate)), "其他客户") || strings.Contains(string(mustJSON(t, c.BuyerPrivate)), "seller") {
 		t.Fatal("incorrect week or private history", seller)
 	}
-	f.exec("DELETE FROM seller_listings WHERE user_id=2")
+	if _, err := f.db.ExecContext(t.Context(), "DELETE FROM seller_listings WHERE user_id=2"); err == nil {
+		t.Fatal("removed the listing used by a directed request")
+	}
 	f.exec("DELETE FROM profiles WHERE user_id=1")
 	c, err = f.loadCase(t.Context(), j)
-	if err != nil || c.Buyer.Name != "委托人" || strings.Contains(string(mustJSON(t, c.SellerPrivate)), "卖家倾向") || c.Seller.Rate != nil {
+	if err != nil || c.Buyer.Name != "委托人" || !strings.Contains(string(mustJSON(t, c.SellerPrivate)), "卖家倾向") || c.Seller.Rate == nil {
 		t.Fatal(err, c.Buyer, c.Seller)
 	}
 }

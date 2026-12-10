@@ -33,7 +33,8 @@ func newTrades(t *testing.T) *trades {
 	}
 	t.Cleanup(func() { db.Close() })
 	_, err = db.ExecContext(t.Context(), `INSERT INTO users(id,email,password_hash,created_at,updated_at) VALUES(1,'a','h',0,0),(2,'b','h',0,0),(3,'c','h',0,0),(4,'d','h',0,0);
- INSERT INTO profiles(user_id,handle,nickname,gender,city,created_at,updated_at) SELECT id,'USER'||id,email,'female','上海',0,0 FROM users`)
+ INSERT INTO profiles(user_id,handle,nickname,gender,city,created_at,updated_at) SELECT id,'USER'||id,email,'female','上海',0,0 FROM users;
+ INSERT INTO seller_listings(user_id,first_listed_at,updated_at,expected_hourly_rate_cents) SELECT id,0,0,5000 FROM users WHERE id IN (2,3,4)`)
 	if err != nil {
 		t.Fatal(err)
 	}
