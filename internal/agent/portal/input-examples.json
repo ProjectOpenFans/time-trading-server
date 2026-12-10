@@ -39,6 +39,13 @@
     {"title": "接着聊｜说时间", "input": "周末都行"},
     {"title": "接着聊｜只说给经纪人的话", "input": "最多加到1000一小时，对方最好自己融过资"}
   ],
+  "profile-fix": [
+    {"title":"一句改三处","input":{"text":"加个标签：带过10人的产品团队。价格调到1200，低于800的单不用叫我","beijing_dates":"今天 2026-12-01 周二。明天 2026-12-02。","profile":{"nickname":"汤姆","city":"上海","gender":"male","avatar_file_id":"","bio":"做了5年产品经理","photos":[{"id":"pic-1","name":"咖啡店.png","purpose":"portfolio"},{"id":"pic-2","name":"团队照.png","purpose":"portfolio"}],"tags":["产品经理5年"],"preferences":["低于500别叫我"],"hourly_rate_cents":100000,"schedule":[]}}},
+    {"title":"资料和照片排序","input":{"text":"昵称改成小汤，城市改为北京，把第二张照片放到第一张。","beijing_dates":"今天 2026-12-01 周二。明天 2026-12-02。","profile":{"nickname":"汤姆","city":"上海","gender":"male","avatar_file_id":"","bio":"做了5年产品经理","photos":[{"id":"pic-1","name":"咖啡店.png","purpose":"portfolio"},{"id":"pic-2","name":"团队照.png","purpose":"portfolio"}],"tags":["产品经理5年"],"preferences":["低于500别叫我"],"hourly_rate_cents":100000,"schedule":[]}}},
+    {"title":"单次排班","input":{"text":"周四下午也有空","beijing_dates":"今天 2026-12-01 周二。明天 2026-12-02。","profile":{"nickname":"汤姆","city":"上海","gender":"male","avatar_file_id":"","bio":"做了5年产品经理","photos":[{"id":"pic-1","name":"咖啡店.png","purpose":"portfolio"},{"id":"pic-2","name":"团队照.png","purpose":"portfolio"}],"tags":["产品经理5年"],"preferences":["低于500别叫我"],"hourly_rate_cents":100000,"schedule":[]}}},
+    {"title":"只询价","input":{"text":"我的时间定多少钱合适","beijing_dates":"今天 2026-12-01 周二。明天 2026-12-02。","profile":{"nickname":"汤姆","city":"上海","gender":"male","avatar_file_id":"","bio":"做了5年产品经理","photos":[{"id":"pic-1","name":"咖啡店.png","purpose":"portfolio"},{"id":"pic-2","name":"团队照.png","purpose":"portfolio"}],"tags":["产品经理5年"],"preferences":["低于500别叫我"],"hourly_rate_cents":100000,"schedule":[]}}},
+    {"title":"选中的头像","input":{"text":"把选中的图片换成头像","beijing_dates":"今天 2026-12-01 周二。明天 2026-12-02。","profile":{"nickname":"汤姆","city":"上海","gender":"male","avatar_file_id":"","bio":"做了5年产品经理","photos":[{"id":"pic-1","name":"咖啡店.png","purpose":"portfolio"},{"id":"pic-2","name":"团队照.png","purpose":"portfolio"}],"tags":["产品经理5年"],"preferences":["低于500别叫我"],"hourly_rate_cents":100000,"schedule":[]},"selected_files":[{"id":"my-face","name":"新头像.png","purpose":"avatar"}]}}
+  ],
   "seller-profile-editor": [
     {"title": "已有资料｜加标签", "input": "我还带过实习生，可以聊怎么带新人"},
     {"title": "已有资料｜交易倾向", "input": "低于1000块的单别喊我了，多接陪看展的单"},

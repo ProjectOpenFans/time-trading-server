@@ -65,7 +65,7 @@ func (s seedSlot) relativeTo(now time.Time) calendar.Slot {
 	}
 }
 
-type homeExample struct {
+type requestExample struct {
 	Label string          `json:"label"`
 	Path  string          `json:"path"`
 	Body  json.RawMessage `json:"body"`
@@ -84,8 +84,9 @@ type llmExample struct {
 }
 
 type testSeed struct {
-	HomeExamples []homeExample `json:"home_examples"`
-	Files        []struct {
+	HomeExamples    []requestExample `json:"home_examples"`
+	ProfileExamples []requestExample `json:"profile_examples"`
+	Files           []struct {
 		ID      string `json:"id"`
 		Owner   string `json:"owner"`
 		Purpose string `json:"purpose"`
@@ -147,7 +148,7 @@ func seedTestData(ctx context.Context, db *sql.DB, accounts *auth.Service, profi
 		return pageData{}, fmt.Errorf("read test-seed.json: unexpected trailing data")
 	}
 	now := time.Now().In(time.FixedZone("北京时间", 8*60*60))
-	examples := pageData{Password: seed.Password, LLMExamples: seed.LLMExamples, HomeExamples: seed.HomeExamples}
+	examples := pageData{Password: seed.Password, LLMExamples: seed.LLMExamples, HomeExamples: seed.HomeExamples, ProfileExamples: seed.ProfileExamples}
 	userIDs := make(map[string]int64)
 	emails := make(map[string]string)
 	for _, account := range seed.Accounts {

@@ -49,3 +49,24 @@ func Minutes(rate, budget int64) int64 {
 	}
 	return minutes
 }
+
+func AdjustHourlyRate(base int64, percent, delta *int64) (int64, bool) {
+	if (percent == nil) == (delta == nil) || !ValidRate(base) {
+		return 0, false
+	}
+	var change big.Int
+	if percent != nil {
+		change.Mul(big.NewInt(base/100), big.NewInt(*percent))
+	} else {
+		change.SetInt64(*delta)
+	}
+	change.Add(&change, big.NewInt(base))
+	change.Add(&change, big.NewInt(500))
+	step := big.NewInt(1000)
+	change.Quo(&change, step)
+	change.Mul(&change, step)
+	if change.Sign() <= 0 || !change.IsInt64() {
+		return 0, false
+	}
+	return change.Int64(), true
+}

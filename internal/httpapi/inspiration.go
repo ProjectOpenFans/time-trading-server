@@ -53,6 +53,13 @@ func writeInspirationError(c *gin.Context, err error) {
 		writeError(c, http.StatusBadRequest, "invalid_request", "请检查灵感或上架请求的字段")
 	case errors.Is(err, profile.ErrAlreadyListed), errors.Is(err, profile.ErrListingTags):
 		writeListingError(c, err)
+	default:
+		writeModelRequestError(c, err)
+	}
+}
+
+func writeModelRequestError(c *gin.Context, err error) {
+	switch {
 	case errors.Is(err, llm.ErrNotConfigured):
 		writeError(c, http.StatusServiceUnavailable, "llm_not_configured", "尚未配置模型服务")
 	case errors.Is(err, context.DeadlineExceeded):
@@ -60,13 +67,13 @@ func writeInspirationError(c *gin.Context, err error) {
 	case errors.Is(err, context.Canceled):
 		writeError(c, http.StatusRequestTimeout, "llm_request_canceled", "请求已取消")
 	case errors.Is(err, agent.ErrInvalidOutput), errors.Is(err, agent.ErrOutputTruncated), errors.Is(err, llm.ErrInvalidResponse):
-		log.Printf("invalid inspiration output: %v", err)
+		log.Printf("invalid agent output: %v", err)
 		writeError(c, http.StatusBadGateway, "llm_invalid_response", "生成内容不完整，请重试")
 	case errors.Is(err, llm.ErrUpstream):
-		log.Printf("inspiration model failed: %v", err)
+		log.Printf("agent model failed: %v", err)
 		writeError(c, http.StatusBadGateway, "llm_upstream_error", "模型服务请求失败，请重试")
 	default:
-		log.Printf("inspiration request failed: %v", err)
+		log.Printf("agent request failed: %v", err)
 		writeError(c, http.StatusInternalServerError, "internal_error", "服务器内部错误")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"reflect"
+	"time"
 
 	"time-trading-server/internal/profile"
 )
@@ -58,6 +59,14 @@ func (p ProfileChanges) identityChanged() bool {
 	return p.Nickname != nil || p.City != nil || p.Gender != nil || p.AvatarFileID != nil
 }
 
+func (p ProfileChanges) saveFields(ctx context.Context, tx *sql.Tx, userID int64, current ProfileFields, tags *[]string, now time.Time) error {
+	var identity *profile.Identity
+	if p.identityChanged() {
+		identity = new(p.apply(current).Identity)
+	}
+	return profile.UpdateSellerInTx(ctx, tx, userID, identity, p.listing(tags), now)
+}
+
 func difference[T any](before, after T) *T {
 	if reflect.DeepEqual(before, after) {
 		return nil
@@ -87,16 +96,19 @@ func (e *Editor) stageProfile(ctx context.Context, tx *sql.Tx, userID int64, pat
 	}
 	assign(&v.Bio, listing.Bio)
 	assign(&v.TradingPreferences, listing.TradingPreferences)
-	c := e.Current.ProfileFields
-	p := ProfileChanges{
-		Nickname: difference(c.Nickname, v.Nickname), City: difference(c.City, v.City), Gender: difference(c.Gender, v.Gender),
-		AvatarFileID: difference(avatarID(c), avatarID(v)), Bio: difference(c.Bio, v.Bio),
-		ExpectedHourlyRateCents: difference(c.ExpectedHourlyRateCents, v.ExpectedHourlyRateCents),
-		TradingPreferences:      difference(c.TradingPreferences, v.TradingPreferences), AttachmentFileIDs: difference(c.AttachmentFileIDs, v.AttachmentFileIDs),
-	}
+	p := profileDifference(e.Current.ProfileFields, v)
 	e.Pending.ProfileChanges = nil
 	if p != (ProfileChanges{}) {
 		e.Pending.ProfileChanges = &p
 	}
 	return nil
+}
+
+func profileDifference(c, v ProfileFields) ProfileChanges {
+	return ProfileChanges{
+		Nickname: difference(c.Nickname, v.Nickname), City: difference(c.City, v.City), Gender: difference(c.Gender, v.Gender),
+		AvatarFileID: difference(avatarID(c), avatarID(v)), Bio: difference(c.Bio, v.Bio),
+		ExpectedHourlyRateCents: difference(c.ExpectedHourlyRateCents, v.ExpectedHourlyRateCents),
+		TradingPreferences:      difference(c.TradingPreferences, v.TradingPreferences), AttachmentFileIDs: difference(c.AttachmentFileIDs, v.AttachmentFileIDs),
+	}
 }

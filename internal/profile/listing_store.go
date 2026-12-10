@@ -29,9 +29,12 @@ func ReadListingInTx(ctx context.Context, tx *sql.Tx, userID int64) (Listing, er
 	var guide *int64
 	var explanation *string
 	err := tx.QueryRowContext(ctx, `
-		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at, suggested_hourly_rate_cents, valuation_explanation, valuation_tag_suggestions
-		FROM seller_listings WHERE user_id=?
-	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated, &guide, &explanation, &suggestions)
+		SELECT bio, attachments, trading_preferences, expected_hourly_rate_cents, first_listed_at, updated_at, suggested_hourly_rate_cents, valuation_explanation, valuation_tag_suggestions,
+            coalesce((SELECT CASE failed WHEN 0 THEN 'pending' ELSE 'failed' END FROM discovery_jobs
+                WHERE kind='valuation' AND seller_id=l.user_id AND seller_revision=l.valuation_revision),
+                CASE WHEN suggested_hourly_rate_cents IS NULL THEN 'unavailable' ELSE 'ready' END)
+		FROM seller_listings l WHERE user_id=?
+	`, userID).Scan(&l.Bio, &attachments, &preferences, &l.ExpectedHourlyRateCents, &firstListed, &updated, &guide, &explanation, &suggestions, &l.ValuationStatus)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Listing{}, ErrListingRequired
 	}

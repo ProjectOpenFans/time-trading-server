@@ -79,6 +79,17 @@ CREATE TABLE IF NOT EXISTS seller_listings (
     CHECK ((suggested_hourly_rate_cents IS NULL) = (valuation_explanation IS NULL))
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS profile_commands (
+    user_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
+    client_command_id TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    receipt TEXT NOT NULL DEFAULT '{}',
+    undo_data TEXT,
+    undone INTEGER NOT NULL DEFAULT 0 CHECK (undone IN (0,1)),
+    PRIMARY KEY(user_id, client_command_id)
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profile_command_undo ON profile_commands(user_id) WHERE undo_data IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS listing_tags (
     user_id INTEGER NOT NULL REFERENCES seller_listings(user_id) ON DELETE CASCADE,
     position INTEGER NOT NULL CHECK (position BETWEEN 0 AND 19),

@@ -48,6 +48,7 @@ type ListingInput struct {
 
 type Listing struct {
 	ListingFields
+	ValuationStatus    string               `json:"valuation_status"`
 	HourlyValuation    *discovery.Valuation `json:"hourly_valuation,omitempty"`
 	Attachments        []files.File         `json:"attachments"`
 	TradingPreferences []string             `json:"trading_preferences"`
@@ -236,6 +237,21 @@ func (s *Service) UpdateListing(ctx context.Context, userID int64, patch Listing
 		return Listing{}, err
 	}
 	return commitListing(ctx, tx, userID)
+}
+
+func UpdateSellerInTx(ctx context.Context, tx *sql.Tx, userID int64, identity *Identity, listing ListingPatch, now time.Time) error {
+	if identity != nil {
+		if err := writeIdentity(ctx, tx, userID, *identity, now); err != nil {
+			return err
+		}
+	}
+	if listing != (ListingPatch{}) {
+		return UpdateListingInTx(ctx, tx, userID, listing, now)
+	}
+	if identity != nil {
+		return discovery.QueueValuation(ctx, tx, userID)
+	}
+	return nil
 }
 
 func UpdateListingInTx(ctx context.Context, tx *sql.Tx, userID int64, patch ListingPatch, now time.Time) error {

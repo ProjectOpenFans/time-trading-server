@@ -98,31 +98,38 @@ func ValidateIdentity(ctx context.Context, tx *sql.Tx, userID int64, input Ident
 	return input, nil
 }
 
-func UpdateIdentityInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, now time.Time) (Profile, error) {
+func writeIdentity(ctx context.Context, tx *sql.Tx, userID int64, input Identity, now time.Time) error {
 	input, err := ValidateIdentity(ctx, tx, userID, input)
 	if err != nil {
-		return Profile{}, err
+		return err
 	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE profiles SET nickname = ?, city = ?, gender = ?, avatar_file_id = ?, updated_at = max(updated_at, ?)
 		WHERE user_id = ? AND handle = ?
 	`, input.Nickname, input.City, input.Gender, input.AvatarFileID, now.UnixMicro(), userID, input.Handle)
 	if err != nil {
-		return Profile{}, err
+		return err
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return Profile{}, err
+		return err
 	}
 	if count == 0 {
 		hasProfile, err := Exists(ctx, tx, userID)
 		if err != nil {
-			return Profile{}, err
+			return err
 		}
 		if hasProfile {
-			return Profile{}, ErrHandleImmutable
+			return ErrHandleImmutable
 		}
-		return Profile{}, ErrNotFound
+		return ErrNotFound
+	}
+	return nil
+}
+
+func UpdateIdentityInTx(ctx context.Context, tx *sql.Tx, userID int64, input Identity, now time.Time) (Profile, error) {
+	if err := writeIdentity(ctx, tx, userID, input, now); err != nil {
+		return Profile{}, err
 	}
 	p, err := GetInTx(ctx, tx, userID)
 	if err != nil {

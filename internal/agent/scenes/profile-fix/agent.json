@@ -1,0 +1,273 @@
+{
+  "id": "profile-fix",
+  "system_prompt": "system.txt",
+  "single_turn": true,
+  "skills": [],
+  "tools": [],
+  "model_params": {
+    "temperature": 0
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "beijing_dates": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "object",
+        "properties": {
+          "nickname": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "gender": {
+            "type": "string"
+          },
+          "avatar_file_id": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "purpose"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hourly_rate_cents": {
+            "type": "integer"
+          },
+          "schedule": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start_at": {
+                  "type": "string"
+                },
+                "end_at": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "weekly、once、available 或 unavailable。"
+                }
+              },
+              "required": [
+                "start_at",
+                "end_at",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "nickname",
+          "city",
+          "gender",
+          "avatar_file_id",
+          "bio",
+          "photos",
+          "tags",
+          "preferences",
+          "hourly_rate_cents",
+          "schedule"
+        ],
+        "additionalProperties": false
+      },
+      "selected_files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "purpose": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "purpose"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "text",
+      "beijing_dates",
+      "profile"
+    ],
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "blocked": {
+        "type": "string",
+        "description": "有一项要求的修改无法执行时，用一句中文写出具体原因，整句都不执行。",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "handoff": {
+        "type": "boolean"
+      },
+      "nickname": {
+        "type": "string"
+      },
+      "city": {
+        "type": "string"
+      },
+      "gender": {
+        "type": "string",
+        "enum": [
+          "male",
+          "female"
+        ]
+      },
+      "bio": {
+        "type": "string"
+      },
+      "avatar_file_id": {
+        "type": "string",
+        "description": "已选头像文件 ID，空串清除。"
+      },
+      "photo_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "修改后保留的完整照片 ID 列表，按展示顺序。"
+      },
+      "add_tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "remove_tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "add_preferences": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "remove_preferences": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "hourly_rate_cents": {
+        "type": "integer"
+      },
+      "rate_percent": {
+        "type": "integer"
+      },
+      "rate_delta_cents": {
+        "type": "integer"
+      },
+      "times": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "description": "逐字摘录本次原话中说明这段时间及频率的片段。",
+              "minLength": 1
+            },
+            "open": {
+              "type": "boolean"
+            },
+            "weekly": {
+              "type": "boolean"
+            },
+            "weekday": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "date": {
+              "type": "string",
+              "description": "YYYY-MM-DD"
+            },
+            "start_minute": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1439
+            },
+            "end_minute": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            }
+          },
+          "required": [
+            "source",
+            "open",
+            "weekly",
+            "start_minute",
+            "end_minute"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 64
+      }
+    },
+    "required": [
+      "handoff"
+    ],
+    "additionalProperties": false
+  },
+  "limits": {
+    "max_llm_calls": 1
+  }
+}

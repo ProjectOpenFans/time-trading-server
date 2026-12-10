@@ -31,6 +31,7 @@ import (
 	"time-trading-server/internal/inspiration"
 	"time-trading-server/internal/llm"
 	"time-trading-server/internal/profile"
+	"time-trading-server/internal/sellerprofile"
 	"time-trading-server/internal/sqlite"
 )
 
@@ -143,6 +144,7 @@ func newHandlerWithCatalog(ctx context.Context, db *sql.DB, secureCookie, apiCon
 			scoring = discovery.NewWorker(db, sceneClient)
 		}
 	}
+	httpapi.RegisterProfileCommands(router, accounts, sellerprofile.NewCommands(db, runtime))
 	httpapi.RegisterInspirations(router, accounts, inspiration.New(profiles, calendars, sceneClient))
 	return &application{Handler: router, files: uploads, scoring: scoring, rooms: conversations, negotiations: a2a.NewWorker(db, runtime, bookings)}, nil
 }

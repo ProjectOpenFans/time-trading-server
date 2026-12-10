@@ -363,20 +363,12 @@ func Save(ctx context.Context, tx *sql.Tx, id, userID int64) (Values, error) {
 	if p.ProfileChanges != nil {
 		changes = *p.ProfileChanges
 	}
-	if changes.identityChanged() {
-		if _, err := profile.UpdateIdentityInTx(ctx, tx, userID, e.Preview.Identity, now); err != nil {
-			return Values{}, err
-		}
-	}
 	var tags *[]string
 	if p.Tags != nil {
 		tags = &p.Tags
 	}
-	listing := changes.listing(tags)
-	if listing != (profile.ListingPatch{}) {
-		if err := profile.UpdateListingInTx(ctx, tx, userID, listing, now); err != nil {
-			return Values{}, err
-		}
+	if err := changes.saveFields(ctx, tx, userID, e.Current.ProfileFields, tags, now); err != nil {
+		return Values{}, err
 	}
 	if err := calendar.ApplyEdits(ctx, tx, userID, p.Availabilities, p.DateOverrides, now); err != nil {
 		return Values{}, err

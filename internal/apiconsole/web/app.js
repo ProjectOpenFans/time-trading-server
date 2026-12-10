@@ -1,3 +1,4 @@
+import {setupProfileCommands} from "./profile-command.js";
 import {setupHomePanel} from "./home.js";
 import {displayFile, fileRequest, setupFilePanel, uploadFile} from "./files.js";
 import {createLLMForm, parseLLMJSON as parseExactJSON} from "./llm.js";
@@ -29,7 +30,7 @@ const buyRequestLinks = document.getElementById("buy-request-links");
 const statusOutput = document.getElementById("status");
 const registrationPath = "/api/auth/register";
 const listingPath = "/api/listing";
-const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch", "home_generate", "home_intake", "home_value"]);
+const jsonRequestFields = new Set(["draft_create", "draft_patch", "listing_create", "listing_patch", "home_generate", "home_intake", "home_value", "profile_command", "profile_undo"]);
 const registrationAccountFields = new Set(["register_email", "register_handle", "register_password"]);
 let registrationStep = "";
 setupFilePanel();
@@ -592,7 +593,9 @@ function applyResponse(method, pattern, data) {
   if (pattern === listingPath && data.listing) {
     const quote = data.listing.hourly_valuation;
     listingValuation.textContent = quote ? "本人指导时价 " + (quote.suggested_hourly_rate_cents / 100).toFixed(2) + " 元/小时 · " + quote.explanation : "本人指导时价尚未生成";
-    if (quote?.tag_suggestions?.length) listingValuation.textContent += "　可补充：" + quote.tag_suggestions.join(" ");
+    if (data.listing.valuation_status === "pending") listingValuation.textContent = quote ? "指导价更新中，上次的" + listingValuation.textContent : "指导价更新中";
+    if (data.listing.valuation_status === "failed") listingValuation.textContent = "指导价暂时无法更新";
+    if (data.listing.valuation_status !== "failed" && quote?.tag_suggestions?.length) listingValuation.textContent += "　可补充：" + quote.tag_suggestions.join(" ");
     listingValuation.hidden = false;
   }
   if (pattern.startsWith("/api/conversations")) {
@@ -655,10 +658,12 @@ function applyResponse(method, pattern, data) {
     document.getElementById("file-result").replaceChildren();
     clearRoomInput();
     resetListingForms();
+    profileCommands.reset();
     home.reset(pattern !== "/api/auth/logout");
     clearBookingEditor();
   }
   if ((method !== "GET" && (pattern === listingPath || pattern.startsWith("/api/calendar/"))) || sellerSaved(data)) home.reset();
+  if (method !== "GET" && (pattern === "/api/profile" || pattern === listingPath || pattern.startsWith("/api/profile/commands") || pattern.startsWith("/api/calendar/")) || sellerSaved(data)) profileCommands.refresh();
   if (data?.availability) fillAvailability(data.availability);
   if (pattern === "/api/calendar" && data?.calendar) showAvailabilityEdits(data.calendar);
   if (pattern === "/api/profile" && data?.profile) {
@@ -918,6 +923,16 @@ form.addEventListener("submit", async event => {
     panel.inert = false;
     controls.disabled = false;
   }
+});
+
+const profileCommands = setupProfileCommands((data, original) => {
+  const id = JSON.stringify(data.conversation.id);
+  chooseRoute("POST /api/conversations/:conversationId/messages");
+  field("conversationId").value = id;
+  applyResponse("POST", "/api/conversations", data);
+  field("text").value = original;
+  field("client_message_id").value = "";
+  field("text").focus();
 });
 
 const home = setupHomePanel({

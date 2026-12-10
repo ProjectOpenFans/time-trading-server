@@ -90,6 +90,13 @@
       "messages": [{"client_message_id": "portfolio-review", "text": "想请乔一帮我看一小时作品集。"}]
     }
   ],
+  "profile_examples": [
+    {"label":"城市、标签和隐私门槛一起改","path":"/api/profile/commands","body":{"client_command_id":"profile-demo","text":"城市改成北京，加个标签带过10人的产品团队。低于800的单不用叫我"}},
+    {"label":"已选的头像文件（摄影师账号）","path":"/api/profile/commands","body":{"client_command_id":"profile-file","text":"把选中的图片设为头像","selected_file_ids":["sample-profile-face"]}},
+    {"label":"只开最近一个周四","path":"/api/profile/commands","body":{"client_command_id":"profile-time","text":"周四下午也有空"}},
+    {"label":"询价提醒","path":"/api/profile/commands","body":{"client_command_id":"profile-advice","text":"我的时间定多少钱合适"}},
+    {"label":"撤销刚才的资料修改","path":"/api/profile/commands/undo","body":{"client_command_id":"profile-demo"}}
+  ],
   "home_examples": [
     {"label": "买入首屏", "path": "/api/home/inspirations", "body": {"side": "buy"}},
     {"label": "买入换批", "path": "/api/home/inspirations", "body": {"side": "buy", "seen_user_ids": [1, 2], "recent": ["线上约一小时，请面试官帮我练一轮产品面试", "在上海走一小时，找同样刚搬来的人逛逛街区"]}},
@@ -133,6 +140,8 @@
   ],
   "files": [
     {"id":"sample-avatar","owner":"buyer","purpose":"avatar","name":"山景头像.png"},
+    {"id":"sample-profile-photo","owner":"photographer","purpose":"portfolio","name":"新作品.png"},
+    {"id":"sample-profile-face","owner":"photographer","purpose":"avatar","name":"个人页新头像.png"},
     {"id":"sample-portfolio","owner":"photographer","purpose":"portfolio","name":"山景作品.png"},
     {"id":"sample-reference","owner":"buyer","purpose":"trade","name":"构图参考.png"}
   ],

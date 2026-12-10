@@ -433,6 +433,67 @@ func (c *Client) PlatformSupport(ctx context.Context, input PlatformSupportInput
 	return callAgent[PlatformSupportOutput](ctx, c, "platform-support", "f67f97336be3bde1a52388900644fce3afabd96648f0031fb778b1efff7bff28", input)
 }
 
+type ProfileFixInput struct {
+	BeijingDates string `json:"beijing_dates"`
+	Profile      struct {
+		AvatarFileID    string `json:"avatar_file_id"`
+		Bio             string `json:"bio"`
+		City            string `json:"city"`
+		Gender          string `json:"gender"`
+		HourlyRateCents int64  `json:"hourly_rate_cents"`
+		Nickname        string `json:"nickname"`
+		Photos          []struct {
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Purpose string `json:"purpose"`
+		} `json:"photos"`
+		Preferences []string `json:"preferences"`
+		Schedule    []struct {
+			EndAt   string `json:"end_at"`
+			Kind    string `json:"kind"`
+			StartAt string `json:"start_at"`
+		} `json:"schedule"`
+		Tags []string `json:"tags"`
+	} `json:"profile"`
+	SelectedFiles *[]struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Purpose string `json:"purpose"`
+	} `json:"selected_files,omitempty"`
+	Text string `json:"text"`
+}
+
+type ProfileFixOutput struct {
+	AddPreferences    *[]string `json:"add_preferences,omitempty"`
+	AddTags           *[]string `json:"add_tags,omitempty"`
+	AvatarFileID      *string   `json:"avatar_file_id,omitempty"`
+	Bio               *string   `json:"bio,omitempty"`
+	Blocked           *string   `json:"blocked,omitempty"`
+	City              *string   `json:"city,omitempty"`
+	Gender            *string   `json:"gender,omitempty"`
+	Handoff           bool      `json:"handoff"`
+	HourlyRateCents   *int64    `json:"hourly_rate_cents,omitempty"`
+	Nickname          *string   `json:"nickname,omitempty"`
+	PhotoIds          *[]string `json:"photo_ids,omitempty"`
+	RateDeltaCents    *int64    `json:"rate_delta_cents,omitempty"`
+	RatePercent       *int64    `json:"rate_percent,omitempty"`
+	RemovePreferences *[]string `json:"remove_preferences,omitempty"`
+	RemoveTags        *[]string `json:"remove_tags,omitempty"`
+	Times             *[]struct {
+		Date        *string `json:"date,omitempty"`
+		EndMinute   int64   `json:"end_minute"`
+		Open        bool    `json:"open"`
+		Source      string  `json:"source"`
+		StartMinute int64   `json:"start_minute"`
+		Weekday     *int64  `json:"weekday,omitempty"`
+		Weekly      bool    `json:"weekly"`
+	} `json:"times,omitempty"`
+}
+
+func (c *Client) ProfileFix(ctx context.Context, input ProfileFixInput) (ProfileFixOutput, error) {
+	return callAgent[ProfileFixOutput](ctx, c, "profile-fix", "941124932c736677c62050d13794e80fa1c6b634e27daf8b2d893d49c218d493", input)
+}
+
 type SellInspirationInput struct {
 	City   string `json:"city"`
 	Counts struct {

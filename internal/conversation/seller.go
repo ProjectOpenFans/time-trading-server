@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 	"time-trading-server/internal/files"
 	"time-trading-server/internal/profile"
 	"time-trading-server/internal/sellerprofile"
+	"time-trading-server/internal/tradeprice"
 )
 
 func (s *Service) sellerCards(ctx context.Context, tx *sql.Tx, id int64, self Participant, _ time.Time) ([]Card, error) {
@@ -191,21 +191,7 @@ func sellerReply(id, userID int64, raw json.RawMessage, state replyState, editor
 }
 
 func adjustedListingRate(base int64, percent, delta *int64) (int64, bool) {
-	var change big.Int
-	if percent != nil {
-		change.Mul(big.NewInt(base/100), big.NewInt(*percent))
-	} else {
-		change.SetInt64(*delta)
-	}
-	change.Add(&change, big.NewInt(base))
-	change.Add(&change, big.NewInt(500))
-	step := big.NewInt(1000)
-	change.Quo(&change, step)
-	change.Mul(&change, step)
-	if change.Sign() <= 0 || !change.IsInt64() {
-		return 0, false
-	}
-	return change.Int64(), true
+	return tradeprice.AdjustHourlyRate(base, percent, delta)
 }
 
 func sellerFeedback(err error) string {
