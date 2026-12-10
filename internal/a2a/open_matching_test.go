@@ -62,6 +62,8 @@ func modelInput(r llm.Request) (map[string]json.RawMessage, error) {
 }
 
 func TestOpenMatchingConcurrentAgreements(t *testing.T) {
+	const privateWhat = "安排在请假日更合适"
+	const privateWhy = "只想找熟人陪拍"
 	var ranks, gates, angles, accepts atomic.Int32
 	ready := make(chan struct{})
 	client := model(func(ctx context.Context, r llm.Request) (llm.Result, error) {
@@ -77,18 +79,18 @@ func TestOpenMatchingConcurrentAgreements(t *testing.T) {
 		switch {
 		case fields["side"] != nil:
 			in := input(t, r)
-			if has("GATE_INTERNAL") || has("RANK_INTERNAL") || (in.Side == Seller && has("BUY_PRIVATE")) || (in.Side == Buyer && has("SELL_PRIVATE")) {
+			if has("GATE_INTERNAL") || has("RANK_INTERNAL") || has(privateWhat) || has(privateWhy) || (in.Side == Seller && has("BUY_PRIVATE")) || (in.Side == Buyer && has("SELL_PRIVATE")) {
 				t.Error("private matching data reached a broker")
 			}
 			if in.Brief == nil || in.Brief.Request.Kind != "开放委托" || len(in.Brief.Request.Windows) != 2 || len(in.Brief.Slots) != 1 {
 				return llm.Result{}, fmt.Errorf("missing open request windows")
 			}
-			wantAngle := "公开资料提到街头人像。"
+			wantExcerpts := []string{"街头人像"}
 			if in.Brief.Seller.Name == "小林" {
-				wantAngle = ""
+				wantExcerpts = nil
 			}
-			if in.Brief.Angle != wantAngle {
-				t.Errorf("%s broker received angle %q, want %q", in.Side, in.Brief.Angle, wantAngle)
+			if !slices.Equal(in.Brief.PublicExcerpts, wantExcerpts) {
+				t.Errorf("%s broker received excerpts %q, want %q", in.Side, in.Brief.PublicExcerpts, wantExcerpts)
 			}
 			if in.Side == Buyer {
 				return answer(propose(in.Brief.Slots[0].StartAt))
@@ -104,7 +106,7 @@ func TestOpenMatchingConcurrentAgreements(t *testing.T) {
 			}
 		case fields["candidates"] != nil:
 			iteration := ranks.Add(1)
-			if !has("BUY_PRIVATE") || !has("SELL_PRIVATE") || has("GATE_INTERNAL") {
+			if !has("BUY_PRIVATE") || !has("SELL_PRIVATE") || !has(privateWhat) || !has(privateWhy) || has("GATE_INTERNAL") {
 				t.Error("wrong ranking materials")
 			}
 			var pool []struct{ Key, PriceNote string }
@@ -143,7 +145,7 @@ func TestOpenMatchingConcurrentAgreements(t *testing.T) {
 			if string(fields["lead"]) != `"街头人像"` {
 				t.Error("invalid lead reached angle")
 			}
-			return answer(map[string]any{"open": false, "why": "公开资料提到街头人像。", "basis": []string{"街头人像"}})
+			return answer(map[string]any{"open": true, "what": privateWhat, "why": privateWhy, "basis": []string{"街头人像", "周末拍街头人像", privateWhy}})
 		}
 	})
 	f := newFixture(t, "", "SELL_PRIVATE", client)
@@ -163,6 +165,10 @@ func TestOpenMatchingConcurrentAgreements(t *testing.T) {
 	if gates.Load() != 6 || angles.Load() != 6 || ranks.Load() != 2 || f.number("SELECT count(*) FROM a2a_jobs") != 5 || f.number("SELECT count(*) FROM matching_candidates WHERE seller_id=2 AND what='' AND why=''") != 1 {
 		t.Fatal("incorrect pipeline", gates.Load(), angles.Load(), ranks.Load())
 	}
+	if f.number(`SELECT count(*) FROM matching_candidates WHERE public_excerpts='["街头人像","周末拍街头人像"]'`) != 5 {
+		t.Fatal("matching stored unverified or incomplete excerpts")
+	}
+	f.exec("UPDATE seller_listings SET bio='工作日可约' WHERE user_id BETWEEN 4 AND 8")
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	results := make(chan error, 5)

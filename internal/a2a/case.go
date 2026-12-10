@@ -165,7 +165,7 @@ func (w *Worker) loadCase(ctx context.Context, j job) (Case, error) {
 		return Case{}, err
 	}
 	result := Case{
-		Now: now, Slots: slots, Buyer: order.buyer, Seller: seller, Request: order.request, Angle: j.angle,
+		Now: now, Slots: slots, Buyer: order.buyer, Seller: seller, Request: order.request, PublicExcerpts: seller.verifiedExcerpts(j.publicExcerpts),
 		BuyerPrivate: buyerMaterials{order.instructions, buyerHistory}, SellerPrivate: sellerMaterials{terms, sellerHistory},
 	}
 	return result, tx.Commit()

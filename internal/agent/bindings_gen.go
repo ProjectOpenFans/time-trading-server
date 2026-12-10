@@ -7,13 +7,13 @@ import "encoding/json"
 
 type A2aNegotiationInput struct {
 	Brief *struct {
-		Angle         *string                    `json:"angle,omitempty"`
-		Buyer         map[string]json.RawMessage `json:"buyer"`
-		ClientPrivate map[string]json.RawMessage `json:"client_private"`
-		Now           string                     `json:"now"`
-		Request       map[string]json.RawMessage `json:"request"`
-		Seller        map[string]json.RawMessage `json:"seller"`
-		Slots         []struct {
+		Buyer          map[string]json.RawMessage `json:"buyer"`
+		ClientPrivate  map[string]json.RawMessage `json:"client_private"`
+		Now            string                     `json:"now"`
+		PublicExcerpts *[]string                  `json:"public_excerpts,omitempty"`
+		Request        map[string]json.RawMessage `json:"request"`
+		Seller         map[string]json.RawMessage `json:"seller"`
+		Slots          []struct {
 			EndAt   string `json:"end_at"`
 			Minutes int64  `json:"minutes"`
 			StartAt string `json:"start_at"`
@@ -62,7 +62,7 @@ type A2aNegotiationOutput struct {
 }
 
 func (c *Client) A2aNegotiation(ctx context.Context, input A2aNegotiationInput) (A2aNegotiationOutput, error) {
-	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "1480542f9af8d22c75cd1f4396f273579be5fad0f1ab27f399a6f60d3e2cdc25", input)
+	return callAgent[A2aNegotiationOutput](ctx, c, "a2a-negotiation", "d2a1e99821ab42b4f5fda1a06fa2a3a48ca79277d8b7bcc6b94c49f0841d3c0d", input)
 }
 
 type BookingNegotiationInput = string
@@ -329,7 +329,7 @@ type MatchingAngleOutput struct {
 }
 
 func (c *Client) MatchingAngle(ctx context.Context, input MatchingAngleInput) (MatchingAngleOutput, error) {
-	return callAgent[MatchingAngleOutput](ctx, c, "matching-angle", "dfdf24c94db8efebbc3eb3c31e363d5a0a87defb004358f40a2cfb6bf26026bd", input)
+	return callAgent[MatchingAngleOutput](ctx, c, "matching-angle", "3d14c08024273faa9fdf398c0631f6acf4c27f4a770024bbab5a5aba5aedb142", input)
 }
 
 type MatchingGateInput struct {

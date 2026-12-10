@@ -126,7 +126,7 @@ func (w *Worker) checkCandidate(ctx context.Context, scan matchScan, order order
 		return nil
 	}
 	c.what, c.why = "", ""
-	if err = c.evaluate(ctx, client, brief, terms.Preferences, slots); err != nil {
+	if err = c.evaluate(ctx, client, brief, slots); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

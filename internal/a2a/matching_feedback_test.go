@@ -212,24 +212,11 @@ func TestMatchingTiesAndPriceNotes(t *testing.T) {
 	}
 }
 
-func TestSharedSuggestionsUsePublicEvidence(t *testing.T) {
-	b := matchBrief{publicText: "一起摄影", privateText: []string{"预算最多八百", "只想找熟人", "我周三要请假"}}
-	for _, tc := range []struct {
-		note, quote string
-		share       bool
-	}{
-		{"这位卖家擅长街头人像", "街头人像", true},
-		{"一起摄影", "街头人像", true},
-		{"我周三要请假", "街头人像", false},
-		{"预算最多八百", "街头人像", false},
-		{"只想找熟人", "街头人像", false},
-		{"按卖家的底价六百安排", "街头人像", false},
-		{"这位卖家擅长街头人像", "买家私下介绍", false},
-	} {
-		c := candidate{person: publicPerson{Tags: []string{"街头人像"}}}
-		c.setSharedAngle(agent.MatchingAngleOutput{Why: &tc.note, Basis: &[]string{tc.quote}}, b, []string{"底价六百", "摄影"})
-		if (c.angle() == tc.note) != tc.share {
-			t.Fatal(tc, c.angle())
-		}
+func TestSharedExcerptsComeFromIndividualPublicFields(t *testing.T) {
+	seller := publicPerson{Name: "小林", Bio: "周末去街拍", Tags: []string{"街头人像", "摄影"}}
+	basis := []string{"只想找熟人", "最多能花八百", "周末去街拍\n街头人像", "街头人像\n摄影", "", "街头人像", "去街拍", " 街头人像 ", "小林"}
+	want := []string{"街头人像", "去街拍", "小林"}
+	if got := seller.verifiedExcerpts(basis); !slices.Equal(got, want) {
+		t.Fatalf("verified excerpts = %q, want %q", got, want)
 	}
 }

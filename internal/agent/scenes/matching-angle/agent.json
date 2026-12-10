@@ -62,12 +62,12 @@
       "what": {
         "type": "string",
         "minLength": 1,
-        "description": "Only when open is true: the concrete thing the two would do, one sentence in Simplified Chinese. Both brokers read it. Omit this key when open is false."
+        "description": "When open is true, describe the concrete activity in one sentence in Simplified Chinese for internal ranking. Omit when open is false."
       },
       "why": {
         "type": "string",
         "minLength": 1,
-        "description": "What in the seller's public profile connects them to this request, one sentence in Simplified Chinese. Both brokers read it. Omit this key when nothing in particular connects."
+        "description": "For internal ranking, explain in one sentence in Simplified Chinese what connects the seller to the request. Omit when nothing in particular connects."
       },
       "basis": {
         "type": "array",
@@ -76,7 +76,7 @@
           "type": "string",
           "minLength": 1
         },
-        "description": "The pieces of the seller's public profile the note rests on, copied character for character. Omit this key when nothing in particular connects."
+        "description": "Verbatim excerpts for the two brokers. Copy each from a single public seller profile field or tag. Only verified excerpts reach the brokers. Omit when there is no relevant excerpt."
       }
     },
     "required": [

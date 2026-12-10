@@ -47,13 +47,13 @@ type slotView struct {
 }
 
 type brief struct {
-	Angle         string        `json:"angle,omitempty"`
-	Now           string        `json:"now"`
-	Request       publicRequest `json:"request"`
-	Buyer         publicPerson  `json:"buyer"`
-	Seller        publicPerson  `json:"seller"`
-	Slots         []slotView    `json:"slots"`
-	ClientPrivate any           `json:"client_private"`
+	PublicExcerpts []string      `json:"public_excerpts,omitempty"`
+	Now            string        `json:"now"`
+	Request        publicRequest `json:"request"`
+	Buyer          publicPerson  `json:"buyer"`
+	Seller         publicPerson  `json:"seller"`
+	Slots          []slotView    `json:"slots"`
+	ClientPrivate  any           `json:"client_private"`
 }
 
 type tableView struct {
@@ -119,13 +119,13 @@ func viewSlots(slots []calendar.Slot) []slotView {
 func (c Case) brief(side Side, slots []calendar.Slot) *brief {
 	now := c.Now.In(beijing)
 	return &brief{
-		Angle:         c.Angle,
-		Now:           now.Format("2006-01-02 15:04 ") + weekdays[now.Weekday()],
-		Request:       c.Request.inBeijing(),
-		Buyer:         c.Buyer,
-		Seller:        c.Seller,
-		Slots:         viewSlots(slots),
-		ClientPrivate: c.private(side),
+		PublicExcerpts: c.PublicExcerpts,
+		Now:            now.Format("2006-01-02 15:04 ") + weekdays[now.Weekday()],
+		Request:        c.Request.inBeijing(),
+		Buyer:          c.Buyer,
+		Seller:         c.Seller,
+		Slots:          viewSlots(slots),
+		ClientPrivate:  c.private(side),
 	}
 }
 

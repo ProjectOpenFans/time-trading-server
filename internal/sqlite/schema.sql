@@ -216,7 +216,6 @@ CREATE TABLE IF NOT EXISTS a2a_jobs (
     buy_request_id INTEGER NOT NULL REFERENCES buy_request_publications(buy_request_id),
     seller_id INTEGER NOT NULL REFERENCES users(id),
     scan_id INTEGER REFERENCES matching_scans(id),
-    angle TEXT NOT NULL DEFAULT '',
     claim TEXT,
     lease_until INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
@@ -253,6 +252,7 @@ CREATE TABLE IF NOT EXISTS matching_candidates (
     state TEXT NOT NULL CHECK (state IN ('no_slots','blocked','failed','passed','negotiating','booked','declined','price','lost_slots','a2a_failed','full')),
     what TEXT NOT NULL DEFAULT '',
     why TEXT NOT NULL DEFAULT '',
+    public_excerpts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(public_excerpts) AND json_type(public_excerpts) = 'array'),
     material_hash TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (buy_request_id,seller_id)
 ) STRICT;

@@ -41,7 +41,7 @@ type job struct {
 	claim             string
 	windows           []calendar.Slot
 	open              bool
-	angle             string
+	publicExcerpts    []string
 }
 
 func (j job) active(ctx context.Context, q calendar.Executor, now time.Time) error {
@@ -65,15 +65,17 @@ func (w *Worker) claim(ctx context.Context) (job, error) {
 	err := sqlite.WithWrite(ctx, w.db, func(conn *sql.Conn) error {
 		now := w.now()
 		var dialogue, round string
+		var excerpts []byte
 		var started int64
-		err := conn.QueryRowContext(ctx, `SELECT j.buy_request_id,r.buyer_id,j.seller_id,p.order_dialogue,j.attempts,r.target_user_id IS NULL,j.angle,
+		err := conn.QueryRowContext(ctx, `SELECT j.buy_request_id,r.buyer_id,j.seller_id,p.order_dialogue,j.attempts,r.target_user_id IS NULL,coalesce(c.public_excerpts,'[]'),
 				coalesce(s.round,''),coalesce(s.started_at,0)
             FROM a2a_jobs j JOIN buy_request_publications p ON p.buy_request_id=j.buy_request_id JOIN buy_requests r ON r.id=j.buy_request_id
 			LEFT JOIN matching_scans s ON s.id=j.scan_id
+			LEFT JOIN matching_candidates c ON j.scan_id IS NOT NULL AND c.buy_request_id=j.buy_request_id AND c.seller_id=j.seller_id
             WHERE j.lease_until<=?1 AND p.matching_closed_at IS NULL
               AND (SELECT count(*) FROM a2a_jobs active WHERE active.buy_request_id=j.buy_request_id AND active.lease_until>?1)<5
             ORDER BY j.lease_until,j.buy_request_id,j.seller_id LIMIT 1`, now.Unix()).
-			Scan(&j.id, &j.buyer, &j.seller, &dialogue, &j.attempts, &j.open, &j.angle, &round, &started)
+			Scan(&j.id, &j.buyer, &j.seller, &dialogue, &j.attempts, &j.open, &excerpts, &round, &started)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -81,6 +83,9 @@ func (w *Worker) claim(ctx context.Context) (job, error) {
 			return err
 		}
 		j.dialogue = json.RawMessage(dialogue)
+		if err := json.Unmarshal(excerpts, &j.publicExcerpts); err != nil {
+			return err
+		}
 		j.windows, err = buyrequest.TimeWindows(ctx, conn, j.id)
 		if err != nil {
 			return err

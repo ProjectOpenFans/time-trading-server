@@ -107,6 +107,10 @@ func (w *Worker) keepScan(ctx context.Context, scan matchScan, cancel context.Ca
 }
 
 func (w *Worker) storeCandidate(ctx context.Context, scan matchScan, c candidate, materialHash string) error {
+	excerpts, err := json.Marshal(c.person.verifiedExcerpts(c.basis))
+	if err != nil {
+		return err
+	}
 	return sqlite.WithWrite(ctx, w.db, func(conn *sql.Conn) error {
 		if err := scan.active(ctx, conn, w.now()); err != nil {
 			return err
@@ -114,9 +118,9 @@ func (w *Worker) storeCandidate(ctx context.Context, scan matchScan, c candidate
 		if !w.now().Before(scan.windowEnd) {
 			return context.DeadlineExceeded
 		}
-		_, err := conn.ExecContext(ctx, `INSERT INTO matching_candidates(buy_request_id,seller_id,state,what,why,material_hash) VALUES(?,?,?,?,?,?)
-			ON CONFLICT(buy_request_id,seller_id) DO UPDATE SET state=excluded.state,what=excluded.what,why=excluded.why,material_hash=excluded.material_hash
-			WHERE matching_candidates.state IN ('no_slots','failed','passed')`, scan.request, c.id, c.state, c.what, c.why, materialHash)
+		_, err := conn.ExecContext(ctx, `INSERT INTO matching_candidates(buy_request_id,seller_id,state,what,why,public_excerpts,material_hash) VALUES(?,?,?,?,?,?,?)
+			ON CONFLICT(buy_request_id,seller_id) DO UPDATE SET state=excluded.state,what=excluded.what,why=excluded.why,public_excerpts=excluded.public_excerpts,material_hash=excluded.material_hash
+			WHERE matching_candidates.state IN ('no_slots','failed','passed')`, scan.request, c.id, c.state, c.what, c.why, string(excerpts), materialHash)
 		return err
 	})
 }
@@ -145,7 +149,7 @@ func (w *Worker) finishScan(ctx context.Context, scan matchScan, state string, c
 			if n == 0 {
 				continue
 			}
-			if _, err = conn.ExecContext(ctx, "INSERT INTO a2a_jobs(buy_request_id,seller_id,angle,scan_id) VALUES(?,?,?,?)", scan.request, c.id, c.angle(), scan.id); err != nil {
+			if _, err = conn.ExecContext(ctx, "INSERT INTO a2a_jobs(buy_request_id,seller_id,scan_id) VALUES(?,?,?)", scan.request, c.id, scan.id); err != nil {
 				return err
 			}
 		}

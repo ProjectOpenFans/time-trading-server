@@ -240,7 +240,7 @@ func TestReverseAndFinalScanUseTheirOwnWindows(t *testing.T) {
 	want = []calendar.Slot{mid, far}
 	scanNext(t, f, true)
 	j, err := f.claim(t.Context())
-	if err != nil || j.seller != 4 || !slices.Equal(j.windows, want) || j.angle != "" {
+	if err != nil || j.seller != 4 || !slices.Equal(j.windows, want) || len(j.publicExcerpts) != 0 {
 		t.Fatal(j, err)
 	}
 	revised, err := f.agree(t.Context(), j, Contract{Slot: near}, nil)

@@ -36,8 +36,6 @@ type matchBrief struct {
 	id                      int64
 	now                     string
 	request, buyer, private jsonObject
-	privateText             []string
-	publicText              string
 }
 
 func makeMatchBrief(id int64, order orderMaterials, now time.Time) (matchBrief, error) {
@@ -50,62 +48,27 @@ func makeMatchBrief(id int64, order orderMaterials, now time.Time) (matchBrief, 
 		return b, err
 	}
 	b.private, err = object(order.instructions)
-	if err != nil {
-		return b, err
-	}
-	var dialogue []struct{ Text string }
-	if err := json.Unmarshal(order.instructions.OrderDialogue, &dialogue); err != nil {
-		return b, err
-	}
-	b.privateText = []string{order.instructions.Requirements, order.instructions.Notes}
-	for _, msg := range dialogue {
-		b.privateText = append(b.privateText, msg.Text)
-	}
-	b.publicText = strings.Join([]string{order.request.Title, order.request.Details, order.request.Location, order.buyer.profileText()}, "\n")
-	return b, nil
+	return b, err
 }
 
 type candidate struct {
 	id               int64
 	state, what, why string
+	basis            []string
 	person           publicPerson
 	private          jsonObject
 }
 
-func (c candidate) angle() string {
-	return strings.TrimSpace(c.what + "\n" + c.why)
-}
-
-func (p publicPerson) profileText() string {
-	return strings.Join([]string{p.Name, p.Handle, p.City, p.Gender, p.Bio, strings.Join(p.Tags, "\n")}, "\n")
-}
-
-func (c *candidate) setSharedAngle(angle agent.MatchingAngleOutput, b matchBrief, preferences []string) {
-	if angle.Basis == nil || len(*angle.Basis) == 0 {
-		return
-	}
-	seller := c.person.profileText()
-	for _, quote := range *angle.Basis {
-		if strings.TrimSpace(quote) == "" || !strings.Contains(seller, quote) {
-			return
+func (p publicPerson) verifiedExcerpts(basis []string) []string {
+	fields := append([]string{p.Name, p.Handle, p.City, p.Gender, p.Bio}, p.Tags...)
+	excerpts := []string{}
+	for _, quote := range basis {
+		quote = strings.TrimSpace(quote)
+		if quote != "" && !slices.Contains(excerpts, quote) && slices.ContainsFunc(fields, func(field string) bool { return strings.Contains(field, quote) }) {
+			excerpts = append(excerpts, quote)
 		}
 	}
-	var what, why string
-	if angle.What != nil {
-		what = strings.TrimSpace(*angle.What)
-	}
-	if angle.Why != nil {
-		why = strings.TrimSpace(*angle.Why)
-	}
-	public, note := b.publicText+"\n"+seller, what+"\n"+why
-	privateOnly := func(phrase string) bool {
-		phrase = strings.TrimSpace(phrase)
-		return phrase != "" && strings.Contains(note, phrase) && !strings.Contains(public, phrase)
-	}
-	if slices.ContainsFunc(b.privateText, privateOnly) || slices.ContainsFunc(preferences, privateOnly) {
-		return
-	}
-	c.what, c.why = what, why
+	return excerpts
 }
 
 func retryMatch[T any](ctx context.Context, call func() (T, error)) (T, error) {
@@ -126,7 +89,7 @@ func publicLead(lead *string, p publicPerson) *string {
 	return nil
 }
 
-func (c *candidate) evaluate(ctx context.Context, client *agent.Client, b matchBrief, preferences []string, slots []calendar.Slot) error {
+func (c *candidate) evaluate(ctx context.Context, client *agent.Client, b matchBrief, slots []calendar.Slot) error {
 	if client == nil {
 		return llm.ErrNotConfigured
 	}
@@ -174,7 +137,15 @@ func (c *candidate) evaluate(ctx context.Context, client *agent.Client, b matchB
 		return err
 	}
 	c.state = "passed"
-	c.setSharedAngle(angle, b, preferences)
+	if angle.What != nil {
+		c.what = strings.TrimSpace(*angle.What)
+	}
+	if angle.Why != nil {
+		c.why = strings.TrimSpace(*angle.Why)
+	}
+	if angle.Basis != nil {
+		c.basis = *angle.Basis
+	}
 	return nil
 }
 

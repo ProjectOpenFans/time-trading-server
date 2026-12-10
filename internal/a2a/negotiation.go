@@ -66,14 +66,14 @@ func (c Contract) sameTerms(other Contract) bool {
 }
 
 type Case struct {
-	Now           time.Time
-	Angle         string
-	Request       publicRequest
-	Buyer         publicPerson
-	Seller        publicPerson
-	Slots         []calendar.Slot
-	BuyerPrivate  buyerMaterials
-	SellerPrivate sellerMaterials
+	Now            time.Time
+	PublicExcerpts []string
+	Request        publicRequest
+	Buyer          publicPerson
+	Seller         publicPerson
+	Slots          []calendar.Slot
+	BuyerPrivate   buyerMaterials
+	SellerPrivate  sellerMaterials
 }
 
 func (c Case) private(side Side) any {
